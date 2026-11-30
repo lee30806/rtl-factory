@@ -72,7 +72,7 @@
    "aes": 8
   },
   "grader": "원본 verification/ Verilator TB (*_testbench.sv + *_stimulus_gen.sv + *_ref.sv): 'Hint: Output ... mismatches' 없음. JasperGold 형식 검증은 하지 않음",
-  "prompt": "원본 <모듈>.md 본문 그대로 (problems.jsonl이 붙이는 defines 문서와 pymtl 변환본의 추가 안내문은 넣지 않음). 그림 75장은 figures/로 SPEC 작성자에게 첨부",
+  "prompt": "원본 <모듈>.md 본문 그대로 (problems.jsonl이 붙이는 defines 문서와 pymtl 변환본의 추가 안내문은 넣지 않음). 그림 77장(본문 링크 75장 + sd_cmd_master 미링크 2장)은 figures/로 SPEC 작성자에게 첨부하며 누락 시 원본 저장소에서 자동 복구",
   "role": "산업 IP·멀티모달 명세 (블록도·FSM 그림), 시스템 레벨 통합",
   "exclude": {},
   "flagged": {

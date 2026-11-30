@@ -15,7 +15,7 @@ from experiments.bench.common.lec import yosys_lec
 from experiments.bench.common.modules import module_names
 from experiments.bench.common.schema import BenchItem, BenchResult
 from pipeline.importer.sources import SourceError
-from experiments.bench.common.to_spec import _read_header_text, ensure_header, extract_header_l1, generate_spec, strip_to_header
+from experiments.bench.common.to_spec import _read_header_text, attachment_inputs, ensure_header, extract_header_l1, generate_spec, strip_to_header
 from pipeline.agents import roles as roles_mod, spec_writer
 from pipeline.agents.task import RUNS, QuotaExceeded, Task, TaskResult, run_task
 from pipeline.emitter.sdc import emit_sdc
@@ -941,11 +941,13 @@ def run_standalone_item(
     raw_text = _read_header_text(item.header_sv)
     clean_hdr = strip_to_header(raw_text, item.top)
     out_rel = f"out/{item.top}.sv"
+    standalone_inputs: dict[str, str | Path] = {"prompt.txt": item.prompt_text, "header.sv": clean_hdr}
+    standalone_inputs.update(attachment_inputs(item.attachments))
     task = Task(
         "author",
         f"standalone/{item.id}",
         STANDALONE_TASK.format(top=item.top),
-        inputs={"prompt.txt": item.prompt_text, "header.sv": clean_hdr},
+        inputs=standalone_inputs,
         tools=False,
         outputs=[out_rel],
         write_scope=["out/"],

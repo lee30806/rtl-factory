@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from experiments.bench.common.schema import BenchItem
-from experiments.bench.common.to_spec import with_prompt_appendix
+from experiments.bench.common.to_spec import attachment_inputs, with_prompt_appendix
 from pipeline.agents import roles as roles_mod, spec_writer
 from pipeline.agents.task import RUNS, Task, TaskResult, run_task
 from pipeline.spec.parse import load as load_spec
@@ -123,6 +123,7 @@ def make_task(item: BenchItem, trigger: str, spec_path: Path, tables: str, heade
         "tb": Path(tb_dir),
         "internal.json": json.dumps(internal, ensure_ascii=False, indent=1),
     }
+    inputs.update(attachment_inputs(item.attachments))
     for ck, c in candidates.items():
         for f in c["rtl"]:
             inputs[f"candidates/{ck}/rtl/{Path(f).name}"] = Path(f)

@@ -51,13 +51,53 @@ def raw_doc(raw_root: Path, domain: str, module: str) -> Path:
     return p
 
 
+def ensure_figure(doc: Path, rel_link: str) -> Path:
+    """명세가 참조하는 그림 파일이 로컬에서 누락된 경우, 로컬 git 저장소 또는 원본 데이터셋(HuggingFace/GitHub)에서 자동 복구한다."""
+    import urllib.parse
+    import urllib.request
+    clean_rel = rel_link.split("?")[0].replace("%20", " ").lstrip("./")
+    p = doc.parent / clean_rel
+    if p.exists():
+        return p
+    raw_root = doc.parents[2]
+    try:
+        repo_rel = p.resolve().relative_to(raw_root.resolve()).as_posix()
+    except ValueError:
+        return p
+    if (raw_root / ".git").exists():
+        subprocess.run(["git", "-C", str(raw_root), "checkout", "-q", "--", repo_rel], check=False)
+        if p.exists():
+            return p
+    quoted = "/".join(urllib.parse.quote(seg) for seg in repo_rel.split("/"))
+    for base_url in (
+        "https://huggingface.co/datasets/Pengwei-Jin/RealBench/resolve/main",
+        "https://raw.githubusercontent.com/IPRC-DIP/RealBench/main",
+    ):
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            urllib.request.urlretrieve(f"{base_url}/{quoted}", p)
+            if p.exists() and p.stat().st_size > 0:
+                return p
+        except Exception:
+            if p.exists():
+                p.unlink(missing_ok=True)
+    return p
+
+
 def figures_of(doc: Path, text: str) -> list[Path]:
-    """명세가 참조하는 그림 가운데 실제로 있는 파일 (경로의 %20은 공백)."""
+    """명세가 참조하는 그림(누락 시 원본에서 자동 복구)과 figures/<하위폴더>/ 안의 미링크 그림(sd_cmd_master fig5, fig6 등)을 수집한다."""
     out: list[Path] = []
     for rel in _FIG_RE.findall(text):
-        p = doc.parent / rel.replace("%20", " ")
+        if rel.startswith(("http://", "https://")):
+            continue
+        p = ensure_figure(doc, rel)
         if p.exists() and p not in out:
             out.append(p)
+    fig_dir = doc.parent / "figures"
+    if fig_dir.is_dir():
+        for sub_img in sorted(fig_dir.glob("*/*")):
+            if sub_img.is_file() and sub_img.suffix.lower() in (".png", ".jpg", ".jpeg") and sub_img not in out:
+                out.append(sub_img)
     return out
 
 
@@ -77,7 +117,10 @@ def to_item(rec: dict, raw_root: Path, src_root: Path) -> BenchItem:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
     doc = raw_doc(raw_root, domain, module)
-    prompt = doc.read_text(encoding="utf-8", errors="replace")
+    raw_prompt_txt = doc.read_text(encoding="utf-8", errors="replace")
+    fig_list = [str(f) for f in figures_of(doc, raw_prompt_txt)]
+    from experiments.bench.common.figure_to_nl import inject_figure_descriptions
+    prompt, _ = inject_figure_descriptions(raw_prompt_txt, fig_paths=fig_list, module_name=module)
     incs = sorted({str((d / rel).parent) for rel in h["files"] if rel.startswith("rtl/include/")})
     tb = sorted(rel for rel in h["files"] if rel.startswith("tb/"))
     testbench = [rel for rel in tb if rel.endswith("_testbench.sv")]
@@ -111,7 +154,7 @@ def to_item(rec: dict, raw_root: Path, src_root: Path) -> BenchItem:
         incdirs=incs + [str(d / "tb"), str(d)],
         cells=[str(d / c) for c in cells],
         reference_rtl=[str(d / r) for r in refs],
-        attachments=[str(f) for f in figures_of(doc, prompt)],
+        attachments=fig_list,
         eval=EvalSpec(kind="realbench", tb_files=[str(d / r) for r in testbench + stimulus],
                       extra={"harness_dir": str(d), "tb_top": tb_top.group(1) if tb_top else "tb",
                              "tb_side": [str(d / r) for r in tb if _is_tb_side(r)], "level": level, "domain": domain}),

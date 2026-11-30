@@ -451,7 +451,7 @@ def infer_reset_and_clock_traits(prompt_text: str, clk_port: str, rst_port: str 
         re.search(
             rf"async(?:hronous|hronously)?\s+(?:[\w-]+\s+){{0,2}}(?:reset|fifo|circuit|cdc|clear|init\w*|method|signal)"
             rf"|\b(?:reset|rst|{rl})\b[^.\n]{{0,50}}?\basync(?:hronous|hronously)\b"
-            rf"|reset[^\n]{{0,40}}\n+(?:\s*[-*+]\s*[^\n]+\n)*?\s*[-*+]?\s*type\s*:\s*asynchronous\b"
+            rf"|reset[^\n]{{0,40}}\n+(?:[ \t]*[-*+][ \t]+[^\n]+\n){{0,8}}[ \t]*[-*+]?[ \t]*type[ \t]*:[ \t]*asynchronous\b"
             rf"|(?:immediately|instantly)\s+(?:resets?|clears?|initializes?|forces?)[^.\n]{{0,80}}?(?:regardless|independent)\s+of\s+(?:the\s+)?clock"
             rf"|비동기\s*(?:fifo|리셋)|(?:or|,)\s*(?:posedge|negedge)?\s*{rl}\b|negedge\s+{rl}\b"
             rf"|(?:falling|rising|negative|positive)\s+edge\s+of\s+(?:the\s+)?(?:[\w-]+\s+){{0,4}}\(?{rl}\b"
@@ -466,7 +466,7 @@ def infer_reset_and_clock_traits(prompt_text: str, clk_port: str, rst_port: str 
         rf"\bsync(?:hronous|hronously)?\s+(?:[\w-]+\s+){{0,2}}reset\b"
         rf"|\b(?:reset|rst|{rl})\b[^.\n]{{0,40}}\bsynchronous(?:ly)?\s+(?:to|with)\b"
         rf"|\b(?:reset|rst|{rl})\b[^.\n]{{0,40}}\bsynchroni[sz]ed\s+(?:to|with)\b"
-        rf"|reset[^\n]{{0,40}}\n+(?:\s*[-*+]\s*[^\n]+\n)*?\s*[-*+]?\s*type\s*:\s*synchronous\b"
+        rf"|reset[^\n]{{0,40}}\n+(?:[ \t]*[-*+][ \t]+[^\n]+\n){{0,8}}[ \t]*[-*+]?[ \t]*type[ \t]*:[ \t]*synchronous\b"
         rf"|동기\s*리셋|리셋\s*동기\s*\|\s*동기", text_low)))
     if hint_low and not re.search(rf"(?:or|,)\s*(?:posedge|negedge)?\s*{rl}\b", hint_low) and re.search(rf"always\s*@\s*\(\s*(?:posedge|negedge)\s+{ck_l}\s*\)", hint_low):
         is_async = False
@@ -906,6 +906,26 @@ def header_check(top: str):
     return _check
 
 
+def attachment_inputs(attachments: list[str]) -> dict[str, Path]:
+    """명세가 참조하는 그림(attachments)을 figures/<이름> 및 원문 상대 경로(figures/<하위폴더>/<이름>, readme_files/..., docs/images/... 등)로 매핑한다."""
+    out: dict[str, Path] = {}
+    for f in attachments:
+        p = Path(f)
+        if not p.exists():
+            continue
+        out[f"figures/{p.name}"] = p
+        parts = p.parts
+        for anchor in ("figures", "readme_files", "docs", "Doc", "Docs", "images"):
+            if anchor in parts:
+                idx = len(parts) - 1 - parts[::-1].index(anchor)
+                rel = "/".join(parts[idx:])
+                out[rel] = p
+                if anchor != "figures":
+                    out[f"figures/{'/'.join(parts[idx + 1:])}"] = p
+                break
+    return out
+
+
 def ensure_header(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isolate: bool = True) -> TaskResult | None:
     """헤더가 없는 문제(CVDP)는 HeaderWriter 에이전트가 프롬프트만 보고 헤더를 쓴다. 한 번 쓴 헤더는 work_dir에 남겨 다시 쓰지 않는다.
     테스트벤치(채점 기준)는 공식 설정대로 헤더 작성에 쓰지 않는다."""
@@ -919,6 +939,7 @@ def ensure_header(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
     for c in item.cells:
         if Path(c).exists():
             inputs[f"cells/{Path(c).name}"] = Path(c)
+    inputs.update(attachment_inputs(item.attachments))
     task = Task("spec_writer", f"bench_header/{item.id}", HEADER_TASK.format(top=item.top, out=HEADER_OUT), inputs=inputs,
                 outputs=[HEADER_OUT], write_scope=["out/"], tools=False)
     task.isolate = isolate
@@ -1093,9 +1114,7 @@ def make_bench_spec_task(item: BenchItem, tables: str, header_text: str, notes: 
         "header.sv": header_text,
         "notes.json": json.dumps(notes, ensure_ascii=False, indent=2),
     }
-    for f in item.attachments:   # 명세가 참조하는 그림 (prompt.txt의 ./figures/<이름> 경로와 맞춘다)
-        if Path(f).exists():
-            inputs[f"figures/{Path(f).name}"] = Path(f)
+    inputs.update(attachment_inputs(item.attachments))
     text = BENCH_SPEC_TASK.format(top=item.top, out=OUT)
     return Task("spec_writer", f"bench_spec/{item.id}", text, inputs=inputs, outputs=[OUT], write_scope=["out/"])
 

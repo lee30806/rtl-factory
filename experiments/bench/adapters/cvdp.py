@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from experiments.bench.common.modules import merge_candidate, modules_in_files
+from experiments.bench.common.modules import drop_modules, merge_candidate, module_names, modules_in_files
 from experiments.bench.common.schema import BenchItem, EvalSpec
 
 ROOT = next((d for d in Path(__file__).resolve().parents if (d / "build" / "datasets").exists()), Path(__file__).resolve().parents[3])
@@ -28,6 +28,132 @@ RAW_DEFAULT = ROOT / "build" / "datasets" / "CVDP_raw"
 CIDS = ("cid003", "cid005")
 _MODULE_HDR_RE = re.compile(r"(?<![\w.])module\s+([A-Za-z_]\w*)\s*(?:#\s*\([\s\S]*?\)\s*)?\([\s\S]*?\)\s*;")
 _DOC_SUFFIXES = (".md", ".txt", ".rst", ".json", ".csv", ".yaml", ".yml")
+_FIG_SUFFIXES = (".png", ".jpg", ".jpeg", ".svg", ".gif", ".pdf")
+_MD_FIG_RE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+_HF_BUNDLE_BASE = "https://huggingface.co/datasets/nvidia/cvdp-benchmark-dataset/resolve/main/cvdp_v1.1.0_agentic_heavy_code_generation_public"
+
+
+def _is_heavy_context(ctx: dict) -> bool:
+    return isinstance(ctx, dict) and set(ctx.keys()) == {"repo", "commit"} and isinstance(ctx.get("repo"), str)
+
+
+def _is_lfs_pointer(bfile: Path) -> bool:
+    return bfile.exists() and bfile.stat().st_size < 1000 and bfile.read_bytes()[:100].startswith(b"version https://git-lfs.github.com/spec/v1")
+
+
+def ensure_heavy_bundle(raw_dir: Path, repo: str) -> Path:
+    """agentic_heavy용 Git bundle 파일이 없거나 Git LFS 포인터 상태이면 HuggingFace 원본 데이터셋에서 자동 다운로드한다."""
+    import urllib.request
+    bdir = Path(raw_dir) / "cvdp_v1.1.0_agentic_heavy_code_generation_public"
+    bfile = bdir / f"{repo}.bundle"
+    if not bfile.exists() or _is_lfs_pointer(bfile):
+        bdir.mkdir(parents=True, exist_ok=True)
+        url = f"{_HF_BUNDLE_BASE}/{repo}.bundle"
+        urllib.request.urlretrieve(url, bfile)
+    return bfile
+
+
+def unpack_heavy_bundle(
+    raw_dir: Path,
+    repo: str,
+    commit: str,
+    dst_dir: Path,
+    prompt: str,
+    env: dict[str, str],
+) -> tuple[dict[str, str], list[str]]:
+    """agentic_heavy Git bundle의 context-<commit[:8]> 트리를 풀어 관련 RTL, 명세 문서, 그림(figure) 파일을 dst_dir에 복원한다."""
+    import io
+    import tarfile
+    import tempfile
+    bfile = ensure_heavy_bundle(raw_dir, repo)
+    if not bfile.exists() or _is_lfs_pointer(bfile):
+        return {}, []
+    tree_files: dict[str, bytes] = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "-q", "--bare", tmp], check=True)
+        ref = f"refs/heads/context-{commit[:8]}"
+        subprocess.run(["git", "-C", tmp, "fetch", "-q", str(bfile), f"{ref}:refs/heads/ctx"], check=True)
+        raw_tar = subprocess.check_output(["git", "-C", tmp, "archive", "--format=tar", "ctx"])
+        with tarfile.open(fileobj=io.BytesIO(raw_tar), mode="r:") as tf:
+            for m in tf.getmembers():
+                if not m.isfile() or m.name.endswith(".gitkeep"):
+                    continue
+                ef = tf.extractfile(m)
+                if ef is None:
+                    continue
+                rel = m.name[len("external/"):] if m.name.startswith("external/") else m.name
+                tree_files[rel] = ef.read()
+
+    v_sources = [s.replace("/code/", "") for s in env.get("VERILOG_SOURCES", "").split()]
+    selected_rtl: list[str] = []
+    for vs in v_sources:
+        if vs in tree_files and vs not in selected_rtl:
+            selected_rtl.append(vs)
+    for rel in sorted(tree_files):
+        if rel.endswith((".v", ".sv", ".vh", ".svh")) and rel in prompt and rel not in selected_rtl:
+            selected_rtl.append(rel)
+    rtl_dirs = {str(Path(r).parent) for r in selected_rtl}
+    for rel in sorted(tree_files):
+        if rel.endswith((".vh", ".svh")) and str(Path(rel).parent) in rtl_dirs and rel not in selected_rtl:
+            selected_rtl.append(rel)
+
+    selected_docs: list[str] = []
+    prompt_lower = prompt.lower()
+    for rel in sorted(tree_files):
+        if rel.lower().endswith(_DOC_SUFFIXES):
+            base = Path(rel).name.lower()
+            alt_base = base.replace("specs_", "spec_")
+            if (rel.lower() in prompt_lower or base in prompt_lower or alt_base in prompt_lower
+                    or base.startswith(("spec_", "specs_"))):
+                selected_docs.append(rel)
+    if "docs/user_manual.doc" in prompt_lower and "docs/source/load_store_unit.rst" in tree_files:
+        if "docs/source/load_store_unit.rst" not in selected_docs:
+            selected_docs.append("docs/source/load_store_unit.rst")
+    if not selected_docs:
+        for cand in ("usb_cdc/README.md", "docs/hardware.md", "README.md"):
+            if cand in tree_files and cand not in selected_docs:
+                selected_docs.append(cand)
+
+    selected_figs: list[str] = []
+    for dpath in selected_docs:
+        dtxt = tree_files[dpath].decode("utf-8", errors="replace")
+        for link in _MD_FIG_RE.findall(dtxt):
+            if link.startswith(("http://", "https://")):
+                continue
+            clean = link.split("?")[0].replace("%20", " ")
+            parts: list[str] = []
+            for part in (Path(dpath).parent / clean).as_posix().split("/"):
+                if part in ("", "."):
+                    continue
+                elif part == "..":
+                    if parts:
+                        parts.pop()
+                else:
+                    parts.append(part)
+            norm_p = "/".join(parts)
+            if norm_p in tree_files and norm_p.lower().endswith(_FIG_SUFFIXES) and norm_p not in selected_figs:
+                selected_figs.append(norm_p)
+    for rel in sorted(tree_files):
+        if rel.lower().endswith(_FIG_SUFFIXES):
+            if any(seg in rel for seg in ("Doc/", "readme_files/", "docs/images/")) and rel not in selected_figs:
+                selected_figs.append(rel)
+
+    ctx_map: dict[str, str] = {}
+    for rel in [*selected_rtl, *selected_docs]:
+        text = tree_files[rel].decode("utf-8", errors="replace")
+        ctx_map[rel] = text
+        p = dst_dir / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+
+    fig_paths: list[str] = []
+    for rel in selected_figs:
+        p = dst_dir / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(tree_files[rel])
+        fig_paths.append(str(p))
+
+    return ctx_map, fig_paths
 
 
 def _norm(rec: dict) -> dict:
@@ -38,8 +164,10 @@ def _norm(rec: dict) -> dict:
                 "context": rec["input"].get("context", {}) or {}, "targets": list((rec.get("output") or {}).get("context", {}) or {}),
                 "files": h.get("files", h), "track": "nonagentic"}
     h = rec["harness"]
-    return {"id": rec["id"], "categories": rec["categories"], "prompt": rec["prompt"], "context": rec.get("context", {}) or {},
-            "targets": list(rec.get("patch", {}) or {}), "files": h.get("files", h), "track": "agentic"}
+    ctx = rec.get("context", {}) or {}
+    track = "agentic_heavy" if _is_heavy_context(ctx) else "agentic"
+    return {"id": rec["id"], "categories": rec["categories"], "prompt": rec["prompt"], "context": ctx,
+            "targets": list(rec.get("patch", {}) or {}), "files": h.get("files", h), "track": track}
 
 
 def parse_env(text: str) -> dict[str, str]:
@@ -70,7 +198,7 @@ def load_records(raw_dir: Path, cids: tuple[str, ...] = CIDS) -> list[dict]:
             r = json.loads(ln)
             if r.get("categories", [""])[0] in cids and r["id"] not in seen:
                 seen.add(r["id"])
-                recs.append(_norm(r) | {"source_file": f.name})
+                recs.append(_norm(r) | {"source_file": f.name, "raw_dir": str(Path(raw_dir).resolve())})
     return recs
 
 
@@ -89,32 +217,68 @@ def to_item(rec: dict, src_root: Path) -> BenchItem:
     top = env.get("TOPLEVEL", "")
     if not top:
         raise ValueError(f"CVDP 레코드에 TOPLEVEL이 없음: {n['id']}")
-    for rel, text in {**n["context"], **n["files"]}.items():
+    for rel, text in n["files"].items():
         p = d / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
-    rtl_ctx = [rel for rel in n["context"] if rel.endswith((".v", ".sv", ".svh", ".vh")) and rel not in n["targets"]]
-    docs = [rel for rel in n["context"] if rel not in rtl_ctx and rel.lower().endswith(_DOC_SUFFIXES)]
+    if _is_heavy_context(n["context"]):
+        raw_dir = Path(rec.get("raw_dir") or RAW_DEFAULT)
+        ctx_files, attachments = unpack_heavy_bundle(
+            raw_dir, n["context"]["repo"], n["context"]["commit"], d, n["prompt"], env
+        )
+    else:
+        ctx_files = dict(n["context"])
+        attachments = []
+        for rel, text in ctx_files.items():
+            p = d / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+
+    rtl_ctx = [rel for rel in ctx_files if rel.endswith((".v", ".sv", ".svh", ".vh")) and rel not in n["targets"]]
+    target_rtl_ctx = [
+        rel for rel in ctx_files
+        if rel.endswith((".v", ".sv", ".svh", ".vh")) and rel in n["targets"] and str(ctx_files[rel]).strip()
+    ]
+    docs = [
+        rel for rel in ctx_files
+        if rel not in rtl_ctx and rel not in target_rtl_ctx and rel.lower().endswith(_DOC_SUFFIXES)
+    ]
     prompt = n["prompt"].strip()
     for rel in docs:
-        prompt += f"\n\n---\n## 제공 문서 `{rel}`\n\n{n['context'][rel].strip()}\n"
+        prompt += f"\n\n---\n## 제공 문서 `{rel}`\n\n{ctx_files[rel].strip()}\n"
     if rtl_ctx:
         prompt += "\n\n---\n## 제공 RTL (재사용 셀, 수정하지 않는다)\n" + "\n".join(f"- `{rel}`" for rel in rtl_ctx) + "\n"
+    for rel in target_rtl_ctx:
+        prompt += f"\n\n---\n## 기존 RTL (수정 또는 통합 대상) `{rel}`\n\n```systemverilog\n{ctx_files[rel].strip()}\n```\n"
+    if attachments or "![" in prompt:
+        from experiments.bench.common.figure_to_nl import inject_figure_descriptions
+        prompt, _ = inject_figure_descriptions(prompt, fig_paths=attachments, module_name=top)
     cells = [str(d / rel) for rel in rtl_ctx if rel.endswith((".v", ".sv"))]
-    incs = sorted({str((d / rel).parent) for rel in n["context"] if rel.endswith((".svh", ".vh", ".v", ".sv"))})
+    for rel in target_rtl_ctx:
+        if rel.endswith((".v", ".sv")) and top not in module_names(ctx_files[rel]):
+            cells.append(str(d / rel))
+    incs = sorted({str((d / rel).parent) for rel in ctx_files if rel.endswith((".svh", ".vh", ".v", ".sv"))})
     tests = sorted(rel for rel in n["files"] if rel.startswith("src/") and rel.endswith(".py"))
+    hdr = header_from_prompt(prompt, top)
+    if not hdr:
+        for rel in target_rtl_ctx:
+            hdr = header_from_prompt(ctx_files[rel], top)
+            if hdr:
+                break
     return BenchItem(
         benchmark="cvdp",
         id=n["id"],
         category=n["categories"][0],
         top=top,
         prompt_text=prompt,
-        header_sv=header_from_prompt(n["prompt"], top),
+        header_sv=hdr,
         incdirs=incs,
         cells=cells,
-        attachments=[],
+        attachments=attachments,
         eval=EvalSpec(kind="cvdp", tb_files=[str(d / t) for t in tests],
-                      extra={"harness_dir": str(d), "env": env, "targets": n["targets"], "context_rtl": [str(d / r) for r in rtl_ctx],
+                      extra={"harness_dir": str(d), "env": env, "targets": n["targets"],
+                             "context_rtl": [str(d / r) for r in rtl_ctx],
+                             "target_context_rtl": [str(d / r) for r in target_rtl_ctx],
                              "track": n["track"], "difficulty": n["categories"][1] if len(n["categories"]) > 1 else "",
                              "source_file": rec.get("source_file", "")}),
     )
@@ -158,6 +322,14 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(p, dst)
     text, dropped = merge_candidate([Path(p) for p in sv_files], modules_in_files(ctx_rtl))
+    cand_mods = set(module_names(text))
+    for p_str in x.get("target_context_rtl", []):
+        tp = Path(p_str)
+        if tp.is_file():
+            kept, _ = drop_modules(tp.read_text(encoding="utf-8", errors="replace"), cand_mods | modules_in_files(ctx_rtl))
+            if module_names(kept):
+                text = text + "\n\n" + kept
+                cand_mods |= set(module_names(kept))
     targets = x.get("targets") or [f"rtl/{item.top}.sv"]
     cand = eval_dir / targets[0]
     cand.parent.mkdir(parents=True, exist_ok=True)
