@@ -122,6 +122,7 @@ body와 cond를 Python 문법으로 쓴다. 실행되는 Python이 아니라 사
 
 - `comb` body의 대입은 blocking, `seq` body의 대입은 non-blocking으로 옮겨진다. `seq` 안에서 대입한 값은 다음 클럭부터 보인다.
 - `reads`와 `writes`는 툴이 계산해 채운다. 쓰지 않아도 된다.
+- 원문의 파라미터·신호 이름이 Python 예약어(`del`, `is`, `from`, `class`, `lambda` 등)여도 원문 이름 그대로 쓴다 (`logic [del-1:0]`, `del - 1`). 툴이 알아서 처리하므로 이름을 바꾸지 않는다.
 - 문장: `x = e`, `x[i] = e`, `x[hi:lo] = e`, `x += e`(+ - & | ^ << >>), `if/elif/else`, `for i in range(N)`, `pass`.
 - 식: `+ - * & | ^ ~ << >>`, 비교 하나(`a == b`, 사슬 비교 금지), `and or not`, `a if c else b`, `x[i]`, `x[hi:lo]`(SV처럼 양 끝 포함).
 - 메모리(`memory` 블록의 `name`): `mem[addr]`로 한 워드씩 읽고 쓴다. 쓰기는 `seq`에서만 (`if wr_en:` / `    mem[wr_addr] = wr_word`). 워드의 일부는 워드를 신호에 받은 뒤 고른다.

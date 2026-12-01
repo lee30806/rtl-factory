@@ -246,3 +246,15 @@ def test_out_of_range_constant_select_is_frag_error():
     with pytest.raises(FragError, match=r"a\[32\]"):
         lower_body("y = a[15:0]\ny[0] = a[32]", "comb", wd)
     assert "선언 범위" in " ".join(i.message for i in validate(Module(raw)))   # V4 항목으로 Author에게 감
+
+
+def test_python_keyword_names_are_allowed_as_original_names():
+    """원문 파라미터가 `del`처럼 Python 예약어여도 폭 식과 본문에서 그대로 읽는다 (2026-12 dram_controller V4 오류)."""
+    from pipeline.ir.pyfrag import const_int, parse_body, parse_expr, type_width, _const_expr
+    assert const_int(_const_expr("del-1"), {"del": 14}) == 13
+    assert type_width("logic [del-1:0]", {"del": 14}, {}) == 14
+    e = parse_expr("del - 1")
+    assert e.left.id == "del"
+    b = parse_body("from_ = 0\nif is_ok:\n    x = del + 1\n")
+    assert b[1].body[0].value.left.id == "del"
+    assert parse_expr("'del is a word'").value == "del is a word"

@@ -33,9 +33,53 @@
 from __future__ import annotations
 
 import ast
+import io
+import keyword
 import re
 import textwrap
+import tokenize
 from dataclasses import dataclass, field
+
+# Python 조각 문법이 쓰는 예약어. 나머지 Python 예약어(`del`, `is`, `from`, `class`, `lambda` 등)는 SV에서 흔한 이름(파라미터 `del`)이라
+# 원문 그대로 신호·파라미터 이름으로 쓸 수 있게, 파싱 때만 다른 글자로 바꿨다가 AST에서 원래 이름으로 되돌린다.
+_PY_GRAMMAR_KW = {"and", "or", "not", "if", "elif", "else", "for", "in", "return", "pass", "True", "False"}
+_KW_PREFIX, _KW_SUFFIX = "__pykw_", "__"
+
+
+def _mangle_keywords(src: str, expr: bool = False) -> str:
+    """조각 문법이 쓰지 않는 Python 예약어 이름 토큰을 `__pykw_<이름>__`로 바꾼다 (문자열 안은 건드리지 않음, 줄·열 유지)."""
+    try:
+        toks = list(tokenize.generate_tokens(io.StringIO(src).readline))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return src
+    lines = src.splitlines(keepends=True)
+    skip = {tokenize.NL, tokenize.COMMENT, tokenize.INDENT, tokenize.DEDENT}
+    sig = [t for t in toks if t.type not in skip]
+    starts = {tokenize.NEWLINE, tokenize.ENCODING}
+    for i in range(len(sig) - 1, -1, -1):
+        t = sig[i]
+        if t.type != tokenize.NAME or not keyword.iskeyword(t.string) or t.string in _PY_GRAMMAR_KW or t.string == "None":
+            continue
+        at_start = not expr and (i == 0 or sig[i - 1].type in starts)   # 식(eval)에는 문장이 없다
+        nxt = sig[i + 1].string if i + 1 < len(sig) else ""
+        # 문장 맨 앞의 예약어(`while a:` 같은 지원 안 하는 문장)는 그대로 두어 지금처럼 보고한다. 대입 대상 이름(`from = x`, `from[3] = x`)은 이름이다.
+        if at_start and not (nxt in ("=", "[", ".") or (len(nxt) >= 2 and nxt.endswith("=") and nxt not in ("==", "!=", "<=", ">="))):
+            continue
+        (r, c0), (_, c1) = t.start, t.end
+        lines[r - 1] = lines[r - 1][:c0] + _KW_PREFIX + t.string + _KW_SUFFIX + lines[r - 1][c1:]
+    return "".join(lines)
+
+
+def _unmangle_keywords(tree):
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and n.id.startswith(_KW_PREFIX) and n.id.endswith(_KW_SUFFIX):
+            n.id = n.id[len(_KW_PREFIX):-len(_KW_SUFFIX)]
+    return tree
+
+
+def _py_parse(src: str, mode: str = "exec"):
+    return _unmangle_keywords(ast.parse(_mangle_keywords(src, expr=mode == "eval"), mode=mode))
+
 
 HELPERS = {"cat", "rep", "u", "any_bits", "all_bits", "parity"}
 _BIN = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.BitAnd: "&", ast.BitOr: "|", ast.BitXor: "^",
@@ -111,7 +155,7 @@ def _const_expr(src: str) -> ast.expr:
     """타입 범위와 깊이 같은 상수식. `$clog2(N)`도 읽는다 (동결된 L1의 포트 타입에 흔함: 2026-10-22 axis_async_fifo R6에서
     Python 후보가 `logic [$clog2(DEPTH):0]` 때문에 매번 실패). 그 밖에 Python 식으로 읽을 수 없는 SV 식은 FragError."""
     try:
-        return ast.parse(src.strip().replace("$clog2(", _CLOG2 + "("), mode="eval").body
+        return _py_parse(src.strip().replace("$clog2(", _CLOG2 + "("), mode="eval").body
     except SyntaxError:
         raise FragError(f"Python 조각 모듈이 읽을 수 없는 상수식: {src.strip()} (정수와 파라미터의 + - * 식, $clog2만. "
                         "그 밖의 값은 local 파라미터로 두고 그 이름을 씀)") from None
@@ -425,14 +469,14 @@ class Lowered:
 
 def parse_body(src: str) -> list[ast.stmt]:
     try:
-        return ast.parse(textwrap.dedent(src).strip("\n")).body
+        return _py_parse(textwrap.dedent(src).strip("\n")).body
     except SyntaxError as e:
         raise FragError(f"문법 오류: {e.msg}", e.lineno) from None
 
 
 def parse_expr(src: str) -> ast.expr:
     try:
-        return ast.parse(src.strip(), mode="eval").body
+        return _py_parse(src.strip(), mode="eval").body
     except SyntaxError as e:
         raise FragError(f"문법 오류: {e.msg}", e.lineno) from None
 
