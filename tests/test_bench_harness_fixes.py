@@ -164,12 +164,16 @@ def test_i2c_domain_reset_is_the_async_one(tmp_path: Path):
     assert any("리셋이 여럿" in x for x in notes["lessons"])
 
 
-@needs_cv
-def test_fpu_header_extracts_without_rejected_cell(tmp_path: Path):
-    extract_header_l1 = ts.extract_header_l1
-    it = next(i for i in cv.load_chipverilog(CV_JSONL, tmp_path / "src") if i.id == "cvdp_chipverilog_fpu_0004")
-    l1, _, notes = extract_header_l1(it, tmp_path / "x")
-    assert len(l1["ports"]) >= 10 and any("셀 없이 헤더를 추출" in x for x in notes["lessons"])
+def test_header_extracts_without_rejected_cell(tmp_path: Path):
+    """제공 셀만 slang이 거부하면 (ANSI 출력 포트를 본문에서 다시 `reg`로 선언) 셀 없이 헤더를 추출한다."""
+    cell = tmp_path / "cellx.v"
+    cell.write_text("module cellx(input clk, input d, output reg q);\n  reg q;\n  always @(posedge clk) q <= d;\nendmodule\n")
+    header = "module t(input clk, input d, output q);\nendmodule\n"
+    it = bench_schema.BenchItem("chipverilog", "x", "multi_module", "t", "q follows d on the rising edge of clk.", header,
+                                cells=[str(cell)])
+    l1, _, notes = ts.extract_header_l1(it, tmp_path / "x")
+    assert [p["name"] for p in l1["ports"] if p["name"] != "clk"] == ["d", "q"]
+    assert any("셀 없이 헤더를 추출" in x and "cellx.v" in x for x in notes["lessons"])
 
 
 def test_header_directives_go_to_top_file_end_not_grader(tmp_path: Path):
