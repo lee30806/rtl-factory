@@ -1,0 +1,28 @@
+{
+  "agents": [
+    {
+      "_note": "2026-12-04 사용자 지정: Pi(brew pi-coding-agent 1.7.0) + Kapitsa(brew kapitsa 0.2.42) 로컬 모델 qwen3.5-9b:q4. Kapitsa 서버는 brew services(kapitsa serve, ~/.cache/kapitsa/serve.json: --private --model 9b:q4 --context 128k --slots 2)로 127.0.0.1:8000에 상시 실행. Pi provider는 PI_CODING_AGENT_DIR의 models.json(원본: config/agents/pi-kapitsa.models.json, 저장소는 샌드박스가 막으므로 저장소 밖에 복사). Author와 Verifier가 같은 모델이라 MODEL_FAMILY 경고가 난다",
+      "name": "pi-kapitsa-author",
+      "family": "Qwen",
+      "runtime": "pi",
+      "command": ["pi", "-p", "--no-session", "--offline", "--no-context-files", "--no-extensions", "--no-skills",
+                  "--no-prompt-templates", "--no-mcp", "--model", "kapitsa/{model}", "{prompt}"],
+      "model": "qwen3.5-9b:q4",
+      "env": {"PI_CODING_AGENT_DIR": "~/.config/rtl-factory/pi-kapitsa"},
+      "vision": true,
+      "timeout_s": 3600
+    },
+    {
+      "_note": "Verifier, Architect, Arbiter, SpecWriter용. pi-kapitsa-author와 같은 설정",
+      "name": "pi-kapitsa-verifier",
+      "family": "Qwen",
+      "runtime": "pi",
+      "command": ["pi", "-p", "--no-session", "--offline", "--no-context-files", "--no-extensions", "--no-skills",
+                  "--no-prompt-templates", "--no-mcp", "--model", "kapitsa/{model}", "{prompt}"],
+      "model": "qwen3.5-9b:q4",
+      "env": {"PI_CODING_AGENT_DIR": "~/.config/rtl-factory/pi-kapitsa"},
+      "vision": true,
+      "timeout_s": 3600
+    }
+  ]
+}

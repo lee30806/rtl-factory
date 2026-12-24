@@ -1,0 +1,23 @@
+{
+  "$schema": "https://pi.dev/schemas/models.schema.json",
+  "providers": {
+    "kapitsa": {
+      "name": "Kapitsa",
+      "baseUrl": "http://127.0.0.1:8000",
+      "api": "anthropic-messages",
+      "apiKey": "kapitsa-local",
+      "models": [
+        {
+          "id": "qwen3.5-9b:q4",
+          "name": "qwen3.5-9b:q4 (Kapitsa)",
+          "reasoning": true,
+          "input": ["text", "image"],
+          "contextWindow": 131072,
+          "maxTokens": 131072,
+          "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+          "compat": {"forceAdaptiveThinking": true, "allowEmptySignature": true}
+        }
+      ]
+    }
+  }
+}

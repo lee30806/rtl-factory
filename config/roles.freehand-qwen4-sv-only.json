@@ -1,0 +1,47 @@
+{
+  "_note": "SV-only copy of roles.freehand-qwen4-final.json (author count 1, no Python candidate).",
+  "agents": "config/agents/agents.freehand-qwen4-allnothink.json",
+  "first_pass": true,
+  "roles": {
+    "architect": {
+      "agent": "freehand-qwen4-verifier-nothink",
+      "count": 1
+    },
+    "author": {
+      "agent": "freehand-qwen4-author-nothink",
+      "count": 1,
+      "langs": [
+        "sv"
+      ]
+    },
+    "verifier": {
+      "agent": "freehand-qwen4-verifier-nothink",
+      "count": 2
+    },
+    "repair": {
+      "agent": "freehand-qwen4-author-nothink",
+      "count": 1
+    },
+    "arbiter": {
+      "agent": "freehand-qwen4-verifier-nothink",
+      "count": 1
+    },
+    "porter": {
+      "agent": "freehand-qwen4-author-nothink",
+      "count": 1
+    },
+    "spec_writer": {
+      "agent": "freehand-qwen4-verifier-nothink",
+      "count": 1
+    }
+  },
+  "limits": {
+    "repair_per_candidate": 3,
+    "arbiter_after_repeats": 2,
+    "agent_retries": 1,
+    "budget_agent_runs": 60,
+    "porter_fix": 3,
+    "spec_revise": 3,
+    "spec_retries": 6
+  }
+}

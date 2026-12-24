@@ -1,0 +1,38 @@
+{
+  "agents": [
+    {
+      "_note": "Thinking off (reasoning_effort=off): the freehand-nothink wrapper uses the ~/.freehand-nothink settings (request_extra). 2026-12-14",
+      "name": "freehand-qwen4-author-nothink",
+      "family": "Qwen",
+      "runtime": "freehand",
+      "command": [
+        "freehand-nothink",
+        "-p",
+        "{prompt}",
+        "--effort",
+        "low"
+      ],
+      "model": "qwen4-35b-a3b",
+      "env": {},
+      "vision": false,
+      "timeout_s": 3600
+    },
+    {
+      "_note": "Thinking off (reasoning_effort=off): the freehand-nothink wrapper uses the ~/.freehand-nothink settings (request_extra). 2026-12-14",
+      "name": "freehand-qwen4-verifier-nothink",
+      "family": "Qwen",
+      "runtime": "freehand",
+      "command": [
+        "freehand-nothink",
+        "-p",
+        "{prompt}",
+        "--effort",
+        "low"
+      ],
+      "model": "qwen4-35b-a3b",
+      "env": {},
+      "vision": false,
+      "timeout_s": 3600
+    }
+  ]
+}
