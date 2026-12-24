@@ -97,7 +97,7 @@ With the fixed SPEC, the pipeline rebuilds the RTL and internal tests from scrat
      - **Avoid 1-cycle latency distortion:** do not use the vague phrase "next cycle"; describe clock edges and register stage counts concretely, as in "registered at clock edge Tn where the input transition is first sampled and held for 1 cycle until Tn+1 (no extra 2-stage flip-flop delay)".
 4. In section 10, for each changed requirement add `- Q-xx {alarm} 외부 테스트벤치 근거로 <요구사항 ID>를 바꿈: <무엇을 어떻게>. 근거: <파일과 시각, 기대값>`
    (changed <requirement ID> based on the external testbench: <what and how>. Evidence: <file and time, expected value>), numbering after the existing questions. If you followed behavior that differs from standard or looks like a testbench defect, record that judgment too.
-5. Write the changes and fix rationale to `{changes}` as a JSON array. One item has the form below.
+5. Write the changes and fix rationale to `{changes}` as a JSON array. One item has the form below. For a change to the section 2 table, use `"reqs": ["2절"]`.
    {{"reqs": ["changed or added requirement ID"], "before": "previous sentence (empty string if newly added)", "after": "new sentence",
     "evidence": "basis in the external testbench (file, time or cycle, expected value)", "reason": "fix rationale (which cause from step 2, and why it is fixed this way)"}}
 6. Fix until `python3 tools/pl.py spec_gate {out} --tables tables.md --top {top}` gives `"ok": true`.
@@ -173,7 +173,8 @@ def check(top_l1: dict, prev_text: str, item: BenchItem | None = None):
                 continue
             if not c.get("reqs"):
                 errs.append(f"{CHANGES}[{i}]: 바꾼 요구사항 ID(reqs)가 없음")
-            errs += [f"{CHANGES}[{i}]: 고친 SPEC에 없는 요구사항 {r}" for r in c.get("reqs") or [] if r not in known]
+            errs += [f"{CHANGES}[{i}]: 고친 SPEC에 없는 요구사항 {r}" for r in c.get("reqs") or []
+                     if r not in known and not str(r).startswith("2절")]   # 2절 표(리셋 동기·극성) 수정은 요구사항 ID가 없다
             for k in ("after", "evidence", "reason"):
                 if not str(c.get(k, "")).strip():
                     errs.append(f"{CHANGES}[{i}]: {k}가 비어 있음")

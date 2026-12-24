@@ -25,6 +25,8 @@ KW_OPEN = '`begin_keywords "1364-2005" '
 KW_CLOSE = "\n`end_keywords\n"
 DEFINE_RE = re.compile(r"^[ \t]*`define[ \t]+([A-Za-z_][A-Za-z0-9_$]*)(\([^)]*\))?[ \t]*((?:[^\n\\]|\\\n|\\.)*)", re.M)
 INCLUDE_RE = re.compile(r'`include[ \t]+"([^"]+)"')
+DIRECTIVE_RE = re.compile(r"`(ifdef|ifndef|elsif|else|endif|define|undef|include)\b(?:[ \t]+([A-Za-z_][A-Za-z0-9_$]*))?")
+COMMENT_RE = re.compile(r'("(?:\\.|[^"\\\n])*")|//[^\n]*|/\*.*?\*/', re.S)
 NUM_RE = re.compile(r"^(?:\d[\d_]*|\d*\s*'[sS]?[bBoOdDhH]\s*[0-9a-fA-F_xXzZ?]+)$")
 CONST_EXPR_RE = re.compile(r"^[\s\d_'sSbBoOdDhHa-fA-FxXzZ?()+\-*/%<>&|^~`A-Za-z0-9_$]+$")
 
@@ -181,20 +183,44 @@ class Design:
 
     def _scan_macros(self) -> None:
         seen: set[Path] = set()
+        defined: set[str] = set(self.inp.defines)
 
         def scan(f: Path):
             if f in seen:
                 return
             seen.add(f)
             text = f.read_text(encoding="utf-8", errors="replace")
-            for m in DEFINE_RE.finditer(text):
-                value = re.sub(r"\\\n", " ", m.group(3)).split("//")[0].strip()
-                line = text.count("\n", 0, m.start()) + 1
-                self.macros.setdefault(m.group(1), Macro(m.group(1), value, str(f), line, bool(m.group(2))))
-            for name in INCLUDE_RE.findall(text):
-                p = _resolve_include(name, f, self.incdirs)
-                if p:
-                    scan(p)
+            # 주석 속 지시문은 보지 않는다 (줄 번호가 유지되게 줄바꿈은 남김)
+            text = COMMENT_RE.sub(lambda m: m.group(1) or "\n" * m.group(0).count("\n"), text)
+            conds: list[tuple[bool, bool]] = []   # `ifdef 층마다 (지금 갈래가 켜짐, 이 층에서 켜진 갈래가 있었음)
+            pos = 0
+            while d := DIRECTIVE_RE.search(text, pos):
+                pos = d.end()
+                kind, name = d.group(1), d.group(2)
+                outer = all(c[0] for c in conds[:-1])
+                if kind in ("ifdef", "ifndef"):
+                    on = (name in defined) == (kind == "ifdef")
+                    conds.append((on, on))
+                elif kind in ("elsif", "else") and conds:
+                    taken = conds[-1][1]
+                    on = not taken and (kind == "else" or name in defined)
+                    conds[-1] = (on, taken or on)
+                elif kind == "endif" and conds:
+                    conds.pop()
+                elif not (outer and all(c[0] for c in conds[-1:])):
+                    continue
+                elif kind == "define" and (m := DEFINE_RE.match(text, text.rfind("\n", 0, d.start()) + 1)):
+                    pos = m.end()   # 여러 줄 본문 안의 지시문은 건너뜀
+                    defined.add(m.group(1))
+                    if m.group(1) not in self.macros or self.macros[m.group(1)].file != "-D":
+                        value = re.sub(r"\\\n", " ", m.group(3)).strip()
+                        line = text.count("\n", 0, m.start()) + 1
+                        self.macros[m.group(1)] = Macro(m.group(1), value, str(f), line, bool(m.group(2)))
+                elif kind == "undef":
+                    defined.discard(name)
+                elif kind == "include" and (inc := INCLUDE_RE.match(text, d.start())):
+                    if p := _resolve_include(inc.group(1), f, self.incdirs):
+                        scan(p)
 
         for k, v in self.inp.defines.items():
             self.macros[k] = Macro(k, v, "-D", 0)

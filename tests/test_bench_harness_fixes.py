@@ -176,6 +176,18 @@ def test_header_extracts_without_rejected_cell(tmp_path: Path):
     assert any("셀 없이 헤더를 추출" in x and "cellx.v" in x for x in notes["lessons"])
 
 
+def test_conditional_macros_use_the_active_branch(tmp_path: Path):
+    """`ifdef로 갈리는 매크로는 켜진 갈래의 값을 쓴다 (e203 config.v: 주석 처리된 16비트 갈래가 아니라 32비트)."""
+    from pipeline.importer.sources import Design, Inputs
+    (tmp_path / "cfg.v").write_text("//`define USE16\n/* `define USE16 */\n`define USE32\n"
+                                    "`ifdef USE16\n `define W 16\n`elsif USE32\n `define W 32\n`else\n `define W 8\n`endif\n"
+                                    "`ifndef USE32\n `define X 1\n`endif\n")
+    top = tmp_path / "t.sv"
+    top.write_text('`include "cfg.v"\nmodule t(input [`W-1:0] a, output [`W-1:0] y);\n  assign y = a;\nendmodule\n')
+    macros = Design(Inputs([top], "t", {}, [tmp_path], {})).macros
+    assert macros["W"].value == "32" and "X" not in macros
+
+
 def test_header_directives_go_to_top_file_end_not_grader(tmp_path: Path):
     """헤더의 `define은 채점기가 아니라 rtl-factory 방출 단계가 Block Top 파일 끝에 넣는다 (소스맵 줄 번호 유지)."""
     BenchItem = bench_schema.BenchItem
