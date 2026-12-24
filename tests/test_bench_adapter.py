@@ -426,12 +426,20 @@ def test_ext_fix_check_requires_change_reasons_and_alarm(tmp_path: Path):
     assert any("reason" in e for e in chk(work(_revised_spec(tmp_path), [{**CHANGE[0], "reason": ""}])))
     assert any("없는 요구사항" in e for e in chk(work(_revised_spec(tmp_path), [{**CHANGE[0], "reqs": ["ADP-99"]}])))
     assert any("하나 이상" in e for e in chk(work(_revised_spec(tmp_path), [])))
+    # 요구사항이 아닌 곳의 수정: 시나리오·질문 ID, 절 번호는 받고, 없는 ID는 거절
+    assert chk(work(_revised_spec(tmp_path), [{**CHANGE[0], "reqs": ["SC-01", "Q-02", "2절", "8절 SC-01", "10절 Q-01"]}])) == []
+    assert len(chk(work(_revised_spec(tmp_path), [{**CHANGE[0], "reqs": ["SC-99", "Q-99", "11절"]}]))) == 3
+    w = work(_revised_spec(tmp_path), [{**CHANGE[0], "reqs": ["SC-09"]}])
+    md = (w / "out" / "spec.md").read_text(encoding="utf-8")
+    (w / "out" / "spec.md").write_text(md.replace("\n## 9.", "\n### SC-09 종류 없는 제목\n\n## 9."), encoding="utf-8")
+    assert chk(w) == []
 
 
 def test_ext_fix_revise_spec_with_agent_hides_reference_rtl(tmp_path: Path):
     """SpecWriter가 외부 TB, 후보 RTL, 로그를 받아 SPEC을 고친다. 정답 RTL은 작업 디렉터리에 들어가지 않는다."""
     from experiments.bench.common import ext_fix
     from experiments.bench.common.runner import _prepare_iverilog_tb
+    from experiments.bench.common.to_spec import with_prompt_appendix
 
     item, top_l1, tables = _axis_item_and_l1(tmp_path)
     src = tmp_path / "ds"
@@ -452,6 +460,17 @@ def test_ext_fix_revise_spec_with_agent_hides_reference_rtl(tmp_path: Path):
     task = ext_fix.make_task(item, "external_fail", G / "block_spec.md", tables, "module axis_adapter; endmodule", tb_dir, cands, {})
     assert "candidates/c0/sim.log" in task.inputs and "tb" in task.inputs
     assert not any("verified" in k or "upstream" in k for k in task.inputs)
+
+    # 원문 부록은 agent에게 주지 않는다. 부록을 뗀 것과 같은 SPEC은 '바뀌지 않음'이다
+    with_appx = tmp_path / "with_appendix.md"
+    with_appx.write_text(with_prompt_appendix((G / "block_spec.md").read_text(encoding="utf-8"), item.prompt_text), encoding="utf-8")
+    given = ext_fix.make_task(item, "external_fail", with_appx, tables, "", tb_dir, cands, {}).inputs["spec.md"]
+    assert "부록 A" not in given
+    same = {"SpecWriter|from external testbench results": {"out/spec.md": given, "out/changes.json": json.dumps(CHANGE, ensure_ascii=False)}}
+    (tmp_path / "f2").mkdir()
+    unchanged, _, errs, _ = ext_fix.revise_spec(item, tmp_path / "ext0", "external_fail", with_appx, top_l1, tables, "",
+                                                tb_dir, cands, {}, _fake_roles(tmp_path / "f2", same), isolate=False)
+    assert unchanged is None and any("바뀌지 않음" in e for e in errs)
 
     files = {"SpecWriter|from external testbench results": {"out/spec.md": f"@{_revised_spec(tmp_path)}",
                                          "out/changes.json": json.dumps(CHANGE, ensure_ascii=False)}}

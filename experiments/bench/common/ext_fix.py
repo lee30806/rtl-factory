@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from experiments.bench.common.schema import BenchItem
-from experiments.bench.common.to_spec import attachment_inputs, with_prompt_appendix
+from experiments.bench.common.to_spec import attachment_inputs, strip_prompt_appendix, with_prompt_appendix
 from pipeline.agents import roles as roles_mod, spec_writer
 from pipeline.agents.task import RUNS, Task, TaskResult, run_task
 from pipeline.spec.parse import load as load_spec
@@ -26,6 +26,7 @@ from pipeline.spec.parse import load as load_spec
 OUT = "out/spec.md"
 CHANGES = "out/changes.json"
 ALARM = "[SPEC 재검토 알람]"
+_SECTION_REF = re.compile(r"(?:10|[1-9])절")   # 표·본문처럼 ID가 없는 곳의 수정
 
 _HOST_DATASET_PATH_RE = re.compile(
     r"/(?:[^\s\"'`()\[\]{}:;,]*/)*(?:datasets|ChipVerilog|Des|RealBench|RTLLM|cvdp_datasets)(?:/[^\s\"'`()\[\]{}:;,]*)*"
@@ -97,7 +98,7 @@ With the fixed SPEC, the pipeline rebuilds the RTL and internal tests from scrat
      - **Avoid 1-cycle latency distortion:** do not use the vague phrase "next cycle"; describe clock edges and register stage counts concretely, as in "registered at clock edge Tn where the input transition is first sampled and held for 1 cycle until Tn+1 (no extra 2-stage flip-flop delay)".
 4. In section 10, for each changed requirement add `- Q-xx {alarm} 외부 테스트벤치 근거로 <요구사항 ID>를 바꿈: <무엇을 어떻게>. 근거: <파일과 시각, 기대값>`
    (changed <requirement ID> based on the external testbench: <what and how>. Evidence: <file and time, expected value>), numbering after the existing questions. If you followed behavior that differs from standard or looks like a testbench defect, record that judgment too.
-5. Write the changes and fix rationale to `{changes}` as a JSON array. One item has the form below. For a change to the section 2 table, use `"reqs": ["2절"]`.
+5. Write the changes and fix rationale to `{changes}` as a JSON array. One item has the form below. Each entry of `reqs` is a requirement ID, a scenario ID (`SC-xx`) or a question ID (`Q-xx`) that exists in the fixed SPEC. For a change to a place without an ID (a table or sentence), use the section number, such as `"2절"` or `"9절"`.
    {{"reqs": ["changed or added requirement ID"], "before": "previous sentence (empty string if newly added)", "after": "new sentence",
     "evidence": "basis in the external testbench (file, time or cycle, expected value)", "reason": "fix rationale (which cause from step 2, and why it is fixed this way)"}}
 6. Fix until `python3 tools/pl.py spec_gate {out} --tables tables.md --top {top}` gives `"ok": true`.
@@ -116,7 +117,7 @@ def make_task(item: BenchItem, trigger: str, spec_path: Path, tables: str, heade
               tb_dir: Path, candidates: dict[str, dict[str, Any]], internal: dict[str, Any]) -> Task:
     """candidates: {"c0": {"rtl": [Path], "result": dict, "logs": [Path]}}."""
     inputs: dict[str, str | Path] = {
-        "spec.md": Path(spec_path),
+        "spec.md": strip_prompt_appendix(Path(spec_path).read_text(encoding="utf-8")),   # 부록이 있으면 agent가 10절 항목을 그 뒤에 적는다
         "prompt.txt": item.prompt_text,
         "header.sv": header_text,
         "tables.md": tables,
@@ -166,7 +167,8 @@ def check(top_l1: dict, prev_text: str, item: BenchItem | None = None):
                     if str(ref_p) in doc_txt or str(Path(ref_p).resolve()) in doc_txt:
                         errs.append(f"격리 위반 (Zero-Leakage): {doc_name}에 정답 RTL 절대 경로 참조가 포함됨")
                         break
-        known = {r.id for r in spec.requirements}
+        known = {r.id for r in spec.requirements} | {x["id"] for x in spec.scenarios + spec.questions}
+        known |= set(re.findall(r"^###\s+(SC-\d+)\b", spec_raw, re.M))   # 제목에 정상·코너를 빠뜨린 시나리오
         for i, c in enumerate(changes):
             if not isinstance(c, dict):
                 errs.append(f"{CHANGES}[{i}]가 객체가 아님")
@@ -174,7 +176,7 @@ def check(top_l1: dict, prev_text: str, item: BenchItem | None = None):
             if not c.get("reqs"):
                 errs.append(f"{CHANGES}[{i}]: 바꾼 요구사항 ID(reqs)가 없음")
             errs += [f"{CHANGES}[{i}]: 고친 SPEC에 없는 요구사항 {r}" for r in c.get("reqs") or []
-                     if r not in known and not str(r).startswith("2절")]   # 2절 표(리셋 동기·극성) 수정은 요구사항 ID가 없다
+                     if r not in known and not _SECTION_REF.match(str(r))]
             for k in ("after", "evidence", "reason"):
                 if not str(c.get(k, "")).strip():
                     errs.append(f"{CHANGES}[{i}]: {k}가 비어 있음")
@@ -198,7 +200,7 @@ def revise_spec(item: BenchItem, work_dir: Path, trigger: str, spec_path: Path, 
         agent_work, run_root = RUNS / f"bench-extfix-{item.id}-{key}", RUNS
     else:
         agent_work, run_root = work_dir / "agent_work", None
-    prev = Path(spec_path).read_text(encoding="utf-8")
+    prev = strip_prompt_appendix(Path(spec_path).read_text(encoding="utf-8"))
     res = run_task(cfg, task, agent_work, check=check(top_l1, prev, item=item), retries=roles.limits.get("agent_retries", 2), run_root=run_root)
     if not res.ok:
         return None, [], res.errors, res
