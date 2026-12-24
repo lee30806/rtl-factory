@@ -25,18 +25,18 @@ from pipeline.spec.wavejson import expand, flatten, parse_wavejson, render
 
 TASK_VERSION = "1"
 TASK = """\
-# 과제: 타이밍 다이어그램을 WaveJSON으로 변환
+# Task: convert a timing diagram to WaveJSON
 
-`{image}`은 디지털 회로 규격서의 타이밍 다이어그램이다. 그림을 보고 WaveDrom의 WaveJSON으로 변환해 `out/wave.json`에 쓴다.
+`{image}` is a timing diagram from a digital circuit specification. Look at the figure, convert it to WaveDrom WaveJSON, and write it to `out/wave.json`.
 
-## 규칙
-- 파일 내용은 {{"signal": [...]}} 형태의 JSON 객체 하나다.
-- 신호 이름은 그림에 적힌 그대로 쓴다.
-- wave 문자열의 한 글자가 한 클럭 사이클(클럭이 없으면 그림의 한 구간)이다. 모든 신호의 wave 길이를 같게 맞춘다.
-- 클럭은 p(상승 에지 시작)와 '.', 0/1 레벨은 0과 1, 값이 바뀌는 버스는 '='와 data 라벨, 알 수 없는 값은 x, 고임피던스나 놓인 선은 z를 쓴다.
-- 앞과 같은 값이 이어지면 '.'을 쓴다.
-- 그림에서 읽을 수 없는 부분은 지어내지 말고 x로 둔다.
-- `out/wave.json` 외의 파일은 만들거나 고치지 않는다.
+## Rules
+- The file content is a single JSON object of the form {{"signal": [...]}}.
+- Write signal names exactly as written in the figure.
+- One character of a wave string is one clock cycle (or one interval of the figure if there is no clock). Make the wave length of every signal the same.
+- Use p (starts with a rising edge) and '.' for clocks, 0 and 1 for 0/1 levels, '=' with data labels for buses whose value changes, x for unknown values, and z for high impedance or released lines.
+- Use '.' when the same value as before continues.
+- Do not invent parts that cannot be read from the figure; leave them as x.
+- Do not create or modify files other than `out/wave.json`.
 """
 
 

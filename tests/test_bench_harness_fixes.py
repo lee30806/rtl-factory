@@ -394,7 +394,7 @@ def test_internal_pipeline_bugfixes_and_sv_testbench_mode(tmp_path: Path):
     ext_cell = tmp_path / "data_mem.v"
     ext_cell.write_text("module data_mem(input clk); endmodule\n", encoding="utf-8")
     vt_py = verifier.make_task("verifier/v0", l1, spec, tb_lang="cocotb", cells=[ext_cell])
-    assert "cells/data_mem.v" in vt_py.inputs and "제공 외부 서브모듈" in vt_py.text
+    assert "cells/data_mem.v" in vt_py.inputs and "Provided external submodules" in vt_py.text
 
     # 2) Arbiter가 SC-01(시나리오 ID)도 근거 요구사항(reqs)으로 허용하고 test.sv도 입력에 넣는지 확인
     arb_work = tmp_path / "arb"
@@ -556,16 +556,16 @@ def test_verifier_check_then_update_guideline():
         guide_path = ROOT / "src" / "rtl_factory" / "pipeline" / "agents" / "prompts" / "tb_guide.md"
     guide_text = guide_path.read_text(encoding="utf-8")
     assert "Check-then-Update" in guide_text
-    assert "선 검증 후 갱신" in guide_text
+    assert "\"Check-then-Update\"" in guide_text
     assert "Update-then-Check" in guide_text
 
     verifier_path = ROOT / "pipeline" / "agents" / "verifier.py"
     if not verifier_path.exists():
         verifier_path = ROOT / "src" / "rtl_factory" / "pipeline" / "agents" / "verifier.py"
     verifier_text = verifier_path.read_text(encoding="utf-8")
-    assert "Check-then-Update 원칙" in verifier_text
-    assert "순차 회로 참조 모델 상태 갱신 순서" in verifier_text
-    assert "Check-then-Update 위반" in verifier_text
+    assert "Check-then-Update principle" in verifier_text
+    assert "State update order of sequential reference models" in verifier_text
+    assert "Check-then-Update violation" in verifier_text
 
 
 def test_dataset_prompt_spec_discrepancy_resolution_guidelines():
@@ -576,30 +576,30 @@ def test_dataset_prompt_spec_discrepancy_resolution_guidelines():
     else:
         from src.rtl_factory.bench.common.to_spec import BENCH_SPEC_TASK
 
-    assert "비활성화/미구현 연산 코드의 아키텍처 디폴트 분기 유지" in BENCH_SPEC_TASK
-    assert "N비트 카운터 자연 순환(Modulo Wrap-around) 기본 원칙" in BENCH_SPEC_TASK
-    assert "미참조 팬텀 포트 처리" in BENCH_SPEC_TASK
+    assert "Keep the architectural default branch for disabled/unimplemented opcodes" in BENCH_SPEC_TASK
+    assert "Default principle of natural N-bit counter wrap-around (modulo)" in BENCH_SPEC_TASK
+    assert "Handling unreferenced phantom ports" in BENCH_SPEC_TASK
 
     ir_guide = ROOT / "pipeline" / "agents" / "prompts" / "ir_guide.md"
     if not ir_guide.exists():
         ir_guide = ROOT / "src" / "rtl_factory" / "pipeline" / "agents" / "prompts" / "ir_guide.md"
     ir_text = ir_guide.read_text(encoding="utf-8")
-    assert "PISO (병렬 입력 직렬 출력) 시프트 레지스터 슬라이싱 오프셋" in ir_text
+    assert "PISO (parallel-in serial-out) shift register slice offset" in ir_text
     assert "tmp[(W-1) - k]" in ir_text
-    assert "N비트 카운터 자연 순환 (Modulo Wrap-around)" in ir_text
+    assert "Natural wrap-around of N-bit counters (modulo)" in ir_text
 
     author = ROOT / "pipeline" / "agents" / "author.py"
     if not author.exists():
         author = ROOT / "src" / "rtl_factory" / "pipeline" / "agents" / "author.py"
     author_text = author.read_text(encoding="utf-8")
-    assert "PISO 시프트 레지스터 인덱싱 준수" in author_text
-    assert "N비트 카운터 자연 순환(Modulo Wrap-around) 준수" in author_text
+    assert "Follow PISO shift register indexing" in author_text
+    assert "Follow natural N-bit counter wrap-around (modulo)" in author_text
 
     repair = ROOT / "pipeline" / "agents" / "repair.py"
     if not repair.exists():
         repair = ROOT / "src" / "rtl_factory" / "pipeline" / "agents" / "repair.py"
     repair_text = repair.read_text(encoding="utf-8")
-    assert "PISO 슬라이싱, 카운터 순환, 미구현 분기 오류 수정" in repair_text
+    assert "Fixing PISO slicing, counter wrap and unimplemented-branch errors" in repair_text
 
 
 def test_co_verify_and_external_tb_priority_guidelines():
@@ -609,11 +609,11 @@ def test_co_verify_and_external_tb_priority_guidelines():
     if not arbiter_path.exists():
         arbiter_path = ROOT / "src" / "rtl_factory" / "pipeline" / "agents" / "arbiter.py"
     arbiter_text = arbiter_path.read_text(encoding="utf-8")
-    assert "외부 테스트벤치는 공식 채점 기준(Ground Truth)이며 최우선 순위(Priority 1)" in arbiter_text
+    assert "the external testbench is the official grading reference (Ground Truth) and has top priority (Priority 1)" in arbiter_text
     assert "external_tb.ok == true" in arbiter_text
     assert "external_tb.ok == false" in arbiter_text
-    assert "반드시 `test_wrong`으로 판정" in arbiter_text
-    assert "반드시 `rtl_wrong`으로 판정" in arbiter_text
+    assert "must judge `test_wrong`" in arbiter_text
+    assert "must judge `rtl_wrong`" in arbiter_text
 
     scheduler_path = ROOT / "pipeline" / "scheduler" / "run.py"
     if not scheduler_path.exists():
@@ -630,8 +630,8 @@ def test_no_web_search_and_spec_first_guidelines():
     if not runner_path.exists():
         runner_path = ROOT / "src" / "rtl_factory" / "pipeline" / "agents" / "runner.py"
     runner_text = runner_path.read_text(encoding="utf-8")
-    assert "웹 검색(WebSearch, search_web) 및 외부 URL 접근(WebFetch)은 엄격히 금지된다" in runner_text
-    assert "SPEC-First 원칙" in runner_text
+    assert "Web search (WebSearch, search_web) and external URL access (WebFetch) are strictly forbidden" in runner_text
+    assert "SPEC-First principle" in runner_text
 
     claude_json = ROOT / "config" / "agents" / "agents.claude.json"
     if not claude_json.exists():
@@ -647,14 +647,14 @@ def test_no_web_search_and_spec_first_guidelines():
         if not p.exists():
             p = ROOT / "src" / "rtl_factory" / "pipeline" / "agents" / role_file
         txt = p.read_text(encoding="utf-8")
-        assert "NO WebSearch / NO WebFetch" in txt or "웹 검색 및 외부 역공학 절대 금지" in txt
+        assert "NO WebSearch / NO WebFetch" in txt or "Web search and external reverse engineering are absolutely forbidden" in txt
         assert "SPEC-First" in txt
 
     guide_path = ROOT / "pipeline" / "agents" / "prompts" / "ir_guide.md"
     if not guide_path.exists():
         guide_path = ROOT / "src" / "rtl_factory" / "pipeline" / "agents" / "prompts" / "ir_guide.md"
     guide_text = guide_path.read_text(encoding="utf-8")
-    assert "미사용 입력 포트 처리 (L1 보존 및 UNUSEDSIGNAL 경고 방지)" in guide_text
+    assert "Unused input ports (preserving L1 and avoiding UNUSEDSIGNAL warnings)" in guide_text
     assert "unused_sink" in guide_text
 
 
@@ -664,7 +664,7 @@ def test_temporary_scratch_files_auto_cleanup_on_success():
     if not to_spec_p.exists():
         to_spec_p = ROOT / "src" / "rtl_factory" / "bench" / "common" / "to_spec.py"
     to_spec_text = to_spec_p.read_text(encoding="utf-8")
-    assert "쓰기 범위 엄수 및 임시 파일 정리" in to_spec_text
+    assert "Strictly keep the write scope and clean up temporary files" in to_spec_text
 
     task_p = ROOT / "pipeline" / "agents" / "task.py"
     if not task_p.exists():
@@ -681,20 +681,20 @@ def test_spec_priority_over_schema_and_dynamic_reset():
         if not p.exists():
             p = ROOT / "src" / "rtl_factory" / "pipeline" / "agents" / role_file
         txt = p.read_text(encoding="utf-8")
-        assert "스펙 요구사항 최우선 원칙" in txt
+        assert "SPEC requirements take top priority" in txt
         assert "SPEC-First vs Schema/Lint Constraints" in txt
 
     guide_path = ROOT / "pipeline" / "agents" / "prompts" / "ir_guide.md"
     if not guide_path.exists():
         guide_path = ROOT / "src" / "rtl_factory" / "pipeline" / "agents" / "prompts" / "ir_guide.md"
     guide_text = guide_path.read_text(encoding="utf-8")
-    assert "동적 리셋 및 스펙-스키마 충돌 시 스펙 최우선 원칙" in guide_text
+    assert "Dynamic resets and SPEC priority over the schema" in guide_text
 
     to_spec_p = ROOT / "experiments" / "bench" / "common" / "to_spec.py"
     if not to_spec_p.exists():
         to_spec_p = ROOT / "src" / "rtl_factory" / "bench" / "common" / "to_spec.py"
     to_spec_text = to_spec_p.read_text(encoding="utf-8")
-    assert "스펙 요구사항 최우선 원칙 (SPEC-First vs Schema/Lint Constraints):" in to_spec_text
+    assert "SPEC requirements take top priority (SPEC-First vs Schema/Lint Constraints):" in to_spec_text
 
     # probe.py에서 localparam 대신 wire로 reset을 검사하여 dynamic ternary reset 표현식을 통과시키는지 검증
     probe_p = ROOT / "pipeline" / "validator" / "probe.py"

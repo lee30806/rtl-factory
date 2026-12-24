@@ -1,104 +1,106 @@
-# SPEC 읽기 안내
+# SPEC Reading Guide
 
-`spec.md`를 읽는 모든 에이전트(Architect, Author, Verifier, Repair, Arbiter)가 SPEC을 열기 전에 먼저 읽는 문서다.
-SPEC은 "SPEC 작성 템플릿"의 10개 섹션으로 쓰여 있고, 각 절은 서로 다른 목적과 구속력을 가진다. 절의 목적을 모르고 읽으면
-비표준 구조를 "교정"하거나, 추정값을 임의로 바꾸거나, 10절을 선택 사항으로 넘기는 실수가 난다. 아래는 절마다
-(1) 무엇이 적혀 있는가, (2) 왜 그 절이 있는가, (3) 구현·검증할 때 어떻게 쓰는가와 구속력이다.
+Every agent that reads `spec.md` (Architect, Author, Verifier, Repair, Arbiter) reads this document before opening the SPEC.
+The SPEC is written in the 10 sections of the "SPEC authoring template", and each section has a different purpose and binding force. Reading without knowing a section's purpose
+leads to mistakes such as "correcting" a non-standard structure, arbitrarily changing an estimated value, or skipping section 10 as optional. Below, for each section:
+(1) what it contains, (2) why the section exists, (3) how to use it when implementing and verifying, and its binding force.
 
-구속력 용어
-- **계약**: 그대로 구현하고 검증한다. 어기면 설계가 실패로 판정된다.
-- **제약**: 구현 방식의 한계. 결과가 같아도 어기면 실패다.
-- **근거**: 왜 그 값인지. 값 자체를 바꾸는 권한은 주지 않는다.
-- **참조**: 해석이 갈릴 때 보는 자료. 계약과 어긋나면 계약이 우선한다.
+The SPEC itself may be written in Korean. Markers quoted below in Korean (e.g. `(필수)`, `미정의:`) appear in the SPEC exactly as shown.
 
-## 1. 목적과 범위 — 참조
+Binding-force terms
+- **Contract**: implement and verify as written. Violating it makes the design fail.
+- **Constraint**: a limit on how it is implemented. Violating it is a failure even if the result is the same.
+- **Rationale**: why a value is what it is. It grants no authority to change the value itself.
+- **Reference**: material to consult when interpretations diverge. If it conflicts with a contract, the contract wins.
 
-무엇을 하는 블록인지, 무엇이 범위 밖인지. 벤치마크 SPEC에는 `### 동작 흐름` 소절로 원문의 처리 순서 서술이 요약 없이 옮겨져 있다.
-이 절은 5~7절 요구사항이 어떤 그림의 일부인지 알려 주는 문맥이다. 요구사항 문장이 두 가지로 읽히면 이 절로 뜻을 정한다.
-범위 밖 항목은 구현하지 않는다. 범위 밖이라고 적힌 것을 "있으면 좋다"고 넣지 않는다.
+## 1. Purpose and scope — Reference
 
-## 2. 클럭, 리셋, 전력 / 3. 인터페이스 / 4. 파라미터 — 계약 (기계 생성, 변경 불가)
+What the block does and what is out of scope. In benchmark SPECs, the `### 동작 흐름` (operation flow) subsection carries the original text's description of the processing order, unsummarized.
+This section is the context telling you which picture the requirements in sections 5–7 are part of. If a requirement sentence can be read two ways, settle its meaning with this section.
+Do not implement out-of-scope items. Do not add something stated as out of scope because it would be "nice to have".
 
-모듈 헤더에서 결정론적으로 만든 표다. 포트 이름, 폭, 방향, 클럭 도메인, 리셋 극성과 동기 여부, 파라미터 기본값이 여기서 확정된다.
-Block Top의 L1은 이 표에서 나오고, 하니스와 외부 테스트벤치는 이 인터페이스로 인스턴스한다.
-- 2절의 리셋 동기 칸이 `동기`면 레지스터 출력은 리셋을 본 다음 에지에 바뀐다. `비동기`면 리셋 인가 즉시 바뀐다. 7절 문장은 이 칸을 따라 쓰여 있다.
-- 2절이 도메인 `없음`, 관계 `조합 블록` 한 행이면 클럭과 리셋이 없는 조합 블록이다. 레지스터를 두지 않는다.
-- 4절 파라미터 값이 1절이나 원문의 구체 수치와 어긋나면 파라미터가 계약이다 (TB가 헤더로 인스턴스한다).
+## 2. Clock, reset, power / 3. Interface / 4. Parameters — Contract (machine-generated, immutable)
 
-## 5. 기능 요구사항 — 계약
+Tables generated deterministically from the module header. Port names, widths, directions, clock domains, reset polarity and synchronicity, and parameter defaults are fixed here.
+The Block Top's L1 comes from these tables, and the harness and external testbench instantiate using this interface.
+- If the reset-sync column in section 2 is `동기` (synchronous), register outputs change on the edge after reset is seen. If `비동기` (asynchronous), they change immediately when reset is asserted. Section 7 sentences are written according to this column.
+- If section 2 has a single row with domain `없음` (none) and relation `조합 블록` (combinational block), it is a combinational block with no clock or reset. Do not use registers.
+- If a section 4 parameter value conflicts with a concrete number in section 1 or the original text, the parameter is the contract (the TB instantiates with the header).
 
-`- ID (필수) 문장` 한 줄이 요구사항 하나다. (권장)과 (허용)은 어겨도 실패가 아니지만 다른 (필수)와 충돌하지 않으면 따른다.
-- **요구사항 줄 바로 아래의 `| 조건 | 출력 |` 표는 그 요구사항의 일부다.** 행 하나가 조건 하나의 출력값이며, 표의 모든 행을 구현한다.
-  주소 맵, 레지스터 비트 맵, 명령·상태 비트, 연산 코드 분기, FSM 전이가 이 형태로 온다. 행을 하나라도 빼면 그 조건에서 실패한다.
-- 요구사항에 적힌 내부 신호 이름(원문이 이름 붙인 레지스터, 선택 신호)은 포트처럼 노출할 필요는 없지만, 그 신호가 정하는 값과 타이밍은 지키고
-  **이름도 원문 그대로 쓴다.** 원본 IP의 테스트벤치가 계층 경로로 내부 신호를 직접 읽는 경우가 있다.
-- **기본값·미매핑·"그 외" 행은 추정일 수 있다** (10절 LESSON에 근거가 있다). 그래도 (필수)로 확정된 값이므로 그대로 구현한다.
-  더 자연스러운 값이 떠올라도 바꾸지 않는다. 바꾸는 권한은 외부 TB 실패 뒤의 SPEC 보정 단계에만 있다.
-- `- ID 미정의: ...` 줄은 "정하지 않는다"는 뜻이다. Verifier는 그 입력을 기대값으로 검사하지 않고, Author는 단순한 쪽을 고른다.
-  벤치마크 SPEC에서는 출력의 미정의가 금지되어 리셋 없는 도메인의 첫 값과 한쪽만 리셋했을 때 외에는 나오지 않는다.
+## 5. Functional requirements — Contract
 
-## 6. 타이밍과 성능 — 계약 (단 수와 지연은 채점 기대값)
+One line `- ID (필수) sentence` is one requirement. `(권장)` (recommended) and `(허용)` (permitted) are not failures if violated, but follow them unless they conflict with another `(필수)` (mandatory).
+- **A `| 조건 | 출력 |` (condition | output) table right below a requirement line is part of that requirement.** Each row is the output value for one condition; implement every row of the table.
+  Address maps, register bit maps, command/status bits, opcode branches and FSM transitions come in this form. Missing even one row fails under that condition.
+- Internal signal names written in requirements (registers or select signals named by the original text) need not be exposed like ports, but keep the values and timing those signals define,
+  **and use the names exactly as in the original.** The original IP's testbench sometimes reads internal signals directly via hierarchical paths.
+- **Default, unmapped and "otherwise" rows may be estimates** (section 10 LESSON gives the rationale). They are still fixed as `(필수)`, so implement them as-is.
+  Do not change them even if a more natural value comes to mind. Only the SPEC correction stage after an external TB failure has authority to change them.
+- A `- ID 미정의: ...` (undefined) line means "not specified". The Verifier does not check expected values for that input, and the Author picks the simpler option.
+  In benchmark SPECs, undefined outputs are forbidden, so they appear only for the first value of a reset-less domain and when only one side is reset.
 
-입력 샘플 에지에서 출력 갱신 에지까지의 지연, 처리율, backpressure 동작.
-- **지연 사이클 수와 레지스터 단 수가 적혀 있으면 그 수가 채점 기대값이다.** 벤치마크 TB와 등가 채점은 사이클 단위로 비교하므로,
-  표준 관행(한 단 적은 파이프라인, 선행 계산으로 당긴 플래그, 플래그에 추가 레지스터)으로 바꾸면 맞는 기능도 실패한다.
-  "표준과 다르다"고 느껴지는 지연은 대부분 10절에 `[SPEC 재검토 알람]`으로 "표준과 다르지만 원문이 명시한 구조"라고 적혀 있다.
-- "구현에 따름(검증하지 않음)"이라고 적힌 지연만 자유다. 그 밖의 수치는 모두 고정이다.
-- 결과 플래그 기준 문장("o_en=1인 사이클의 result는 ... 순서대로")은 지연은 자유, 순서와 짝은 고정이라는 뜻이다.
+## 6. Timing and performance — Contract (stage counts and latencies are grading expectations)
 
-## 7. 예외와 코너 케이스 — 계약
+Latency from the input sampling edge to the output update edge, throughput, and backpressure behavior.
+- **If a latency cycle count or register stage count is written, that number is the grading expectation.** The benchmark TB and equivalence grading compare cycle by cycle,
+  so changing to standard practice (one fewer pipeline stage, a flag pulled earlier by precomputation, an extra register on a flag) fails even correct functionality.
+  Latencies that feel "non-standard" are mostly recorded in section 10 under `[SPEC 재검토 알람]` (SPEC review alarm) as "differs from standard but explicitly specified by the original".
+- Only latencies marked "구현에 따름(검증하지 않음)" (implementation-defined, not verified) are free. All other numbers are fixed.
+- A result-flag sentence ("result in cycles where o_en=1 ... in order") means latency is free but order and pairing are fixed.
 
-리셋 중과 리셋 직후의 출력값, 경계 입력(최댓값, 0, 넘침, 0으로 나누기), 비정렬·비정의 입력, 가득 참·비어 있음.
-- 리셋값은 채점 대상이다. 등가 채점은 리셋 직후부터 비교한다. 7절이 정한 리셋값과 다른 초기값을 쓰지 않는다.
-- 플래그가 서는 시점과 그때까지 받히는 개수는
-  6절·9절 구조에서 계산된 값이다. 이상적인 수치로 고치지 않는다.
+## 7. Exceptions and corner cases — Contract
 
-## 8. 예시 시나리오 — 참조 (Verifier에게는 기대값의 출발점)
+Output values during and right after reset, boundary inputs (maximum, 0, overflow, divide by zero), misaligned/undefined inputs, full/empty.
+- Reset values are graded. Equivalence grading compares from right after reset. Do not use initial values different from the reset values section 7 defines.
+- The point at which a flag rises and the number accepted until then
+  are values computed from the structure in sections 6 and 9. Do not change them to idealized numbers.
 
-입력 시퀀스와 기대 출력 시퀀스 표. 5~7절 요구사항을 구체 값으로 보인 것이다.
-- Author: 요구사항 해석을 확인하는 데 쓴다. 시나리오가 요구사항과 어긋나 보이면 요구사항이 우선하고 Arbiter가 판정한다.
-- Verifier: 테스트의 첫 기대값으로 쓴다. 시나리오가 전체는 아니다. 요구사항마다 테스트가 필요하다.
+## 8. Example scenarios — Reference (the starting point for expected values for the Verifier)
 
-## 9. 구현 제약 — 제약
+Tables of input sequences and expected output sequences. They show the requirements of sections 5–7 with concrete values.
+- Author: use them to confirm your interpretation of the requirements. If a scenario seems to conflict with a requirement, the requirement wins and the Arbiter decides.
+- Verifier: use them as the first expected values of your tests. The scenarios are not exhaustive. Every requirement needs a test.
 
-`### 필수 구조`와 `### 금지 사항`, 매크로·include·상수, 하위 셀 인스턴스화, 구현 종류(합성 / 시뮬레이션 모델).
-- **필수 구조는 결과가 같아도 지킨다.** 등가 채점은 정답의 레지스터 구성이 만드는 사이클 동작을 그대로 기대하고,
-  하위 셀 재사용은 정답과 같은 셀로 채점되기 때문이다. `#### 원문 명시 레지스터와 단 구성` 소절의 레지스터와 단은
-  모두 두고, 단 번호와 갱신 조건을 똑같이 둔다. 이름은 원문 이름을 그대로 쓴다 (원본 TB가 계층 경로로 읽는 경우가 있다).
-- **인스턴스 이름과 저장소 이름:** 원문이 하위 모듈 인스턴스 이름("instantiated as <이름>")이나 메모리·레지스터 배열 이름을 말하면 그 이름 그대로, 원문이 말한 계층 위치(최상위 바로 아래 등)에 둔다. 9절 `#### 원문 명시 인스턴스` 소절에 목록이 있다.
-- 매크로 정의와 include 지시문은 RTL 최상단에 빠짐없이 둔다. 채점은 제공 include로 컴파일한다.
-- 구성 매크로로 갈리는 두 구성 중 무엇을 골랐는지 여기 적혀 있다. 다른 쪽을 구현하지 않는다.
-- 금지 사항(래치, task, 시스템 task, 클럭 게이팅)은 Validator가 막지만 적혀 있으면 그대로 지킨다.
+## 9. Implementation constraints — Constraint
 
-## 10. 열린 질문 — 근거 (선택 사항이 아니다)
+`### 필수 구조` (required structure) and `### 금지 사항` (prohibitions), macros/includes/constants, submodule cell instantiation, implementation kind (synthesis / simulation model).
+- **Keep the required structure even if the result would be the same.** Equivalence grading expects exactly the cycle behavior produced by the reference's register organization,
+  and submodule cell reuse is graded with the same cells as the reference. Keep all registers and stages in the `#### 원문 명시 레지스터와 단 구성` (registers and stages specified by the original) subsection,
+  with identical stage numbers and update conditions. Use the original names as-is (the original TB sometimes reads them via hierarchical paths).
+- **Instance names and storage names:** if the original text gives a submodule instance name ("instantiated as <name>") or a memory/register array name, use that name exactly, at the hierarchy position the original states (e.g. directly under the top). The list is in the section 9 `#### 원문 명시 인스턴스` (instances specified by the original) subsection.
+- Put all macro definitions and include directives at the very top of the RTL. Grading compiles with the provided includes.
+- Which of two configurations selected by a configuration macro was chosen is recorded here. Do not implement the other one.
+- Prohibitions (latches, tasks, system tasks, clock gating) are blocked by the Validator, but if written here, follow them as-is.
 
-세 종류의 줄이 있고 뜻이 다르다.
-- `- Q-xx [LESSON] ...`: **5~9절에 (필수)로 확정한 값 가운데 원문이 말하지 않아 SpecWriter가 추정한 것**과 그 근거다.
-  "추정"이라고 적혀 있어도 그 값은 이미 계약이다. Author는 그대로 구현하고 Verifier는 그대로 검사한다.
-  대안 해석이 함께 적혀 있고 후보를 둘 이상 내는 상황이면, 첫 후보는 확정값을, 다른 후보는 대안을 구현해 외부 TB가 고르게 할 수 있다.
-  Repair는 외부 TB 실패가 LESSON의 추정값에서 났는지 먼저 본다. 추정값이 틀렸으면 patch로 고치지 않고
-  `request_interface_change`로 SPEC 보정 단계에 넘긴다 (SPEC이 정한 값을 IR에서 몰래 바꾸면 SPEC과 설계가 어긋난다).
-- `- Q-xx [SPEC 재검토 알람] ...`: **표준 관행과 다르지만 원문이 명시해서 그대로 둔 구조**와 그 영향이다.
-  Author가 "교정"하면 안 된다는 뜻이다. 사람이 다시 볼 항목이지 에이전트가 고칠 항목이 아니다.
-- 표시 없는 `- Q-xx ...`: 원문에서 뜻을 알 수 없어 사람에게 묻는 질문. 답이 없으면 5~9절의 값을 따른다.
+## 10. Open questions — Rationale (not optional)
 
-## 부록 A. 원문 명세 — 참조 (벤치마크 SPEC에만 있음)
+There are three kinds of lines, with different meanings.
+- `- Q-xx [LESSON] ...`: **values fixed as `(필수)` in sections 5–9 that the original did not state and the SpecWriter estimated**, with the rationale.
+  Even if marked "추정" (estimate), the value is already a contract. The Author implements it as-is and the Verifier checks it as-is.
+  If an alternative interpretation is listed and there are two or more candidates, the first candidate may implement the fixed value and another the alternative, letting the external TB choose.
+  Repair first checks whether an external TB failure came from a LESSON estimate. If the estimate was wrong, do not fix it with a patch;
+  hand it to the SPEC correction stage with `request_interface_change` (secretly changing a SPEC-defined value in the IR makes the SPEC and the design diverge).
+- `- Q-xx [SPEC 재검토 알람] ...` (SPEC review alarm): **a structure that differs from standard practice but is kept because the original explicitly specifies it**, and its impact.
+  It means the Author must not "correct" it. It is an item for a human to review, not for an agent to fix.
+- Unmarked `- Q-xx ...`: a question to a human because the meaning cannot be determined from the original. Without an answer, follow the values in sections 5–9.
 
-벤치마크 원문(`prompt.txt`) 전문이다. 채점은 이 원문으로 만든 정답과 비교한다.
-- 우선순위: 5~9절 계약이 먼저다. 원문과 SPEC이 어긋나면 SPEC을 따르고, 어긋남을 Arbiter나 Repair가 발견하면 SPEC 보정 단계로 넘긴다.
-- SPEC이 침묵한 세부(레지스터 비트, 디코드의 한 행, 내부 신호 식, 처리 순서)는 원문을 따른다. "SPEC에 없으니 자유"가 아니다.
-- 원문의 영어 식별자와 비트 범위 표기가 5~9절 문장과 다르게 보여도 같은 것이면 원문 표기를 그대로 쓴다.
-- 원문에 담긴 코드 조각, 표, 추가 안내문도 원문의 일부다. 단, 원문 안에 "추가 엔지니어링 안내" 같은 변환본 삽입이 모듈 선언과 어긋나면
-  모듈 선언과 2~4절 표가 우선한다 (1절이나 10절에 그 판단이 적혀 있다).
+## Appendix A. Original specification — Reference (only in benchmark SPECs)
 
-## 역할별 사용법
+The full benchmark original text (`prompt.txt`). Grading compares against a reference built from this original.
+- Priority: the contracts in sections 5–9 come first. If the original and the SPEC diverge, follow the SPEC; if the Arbiter or Repair finds the divergence, hand it to the SPEC correction stage.
+- For details the SPEC is silent on (register bits, one row of a decode, internal signal expressions, processing order), follow the original. "Not in the SPEC, so it's free" does not apply.
+- If the original's English identifiers and bit-range notation look different from the sentences in sections 5–9 but refer to the same thing, use the original's notation as-is.
+- Code snippets, tables and additional notes in the original are part of the original. However, if an insertion in a converted version inside the original, such as "additional engineering notes", conflicts with the module declaration,
+  the module declaration and the tables in sections 2–4 take precedence (that judgment is recorded in section 1 or 10).
 
-- **Architect**: 1절로 분할 단위를 정하고, 6절 지연과 9절 필수 구조를 하위 모듈 계약(`contracts`)에 나눈다. 분할이 6절 지연을 바꾸면 안 된다.
-- **Author**: 5~7절과 9절이 계약, 1절과 부록이 문맥, 10절이 근거다. 10절을 읽고 "추정값"과 "비표준 구조"가 어디인지 알고 나서 5~9절을 구현한다.
-  둘 다 바꾸지 않는다. SPEC이 정하지 않은 세부만 단순한 쪽을 고르고, 부록이 그 세부를 정하면 부록을 따른다.
-- **Verifier**: 5~7절 요구사항마다 테스트를 쓴다. LESSON의 추정값도 검사 대상이다 (추정이라고 빼지 않는다). `미정의:` 줄의 입력은
-  기대값을 두지 않는다. 8절은 첫 기대값이다.
-- **Repair**: 실패 지점이 5~9절의 어느 문장인지 찾고, 그 문장이 10절 LESSON의 추정값이면 IR을 고치지 않고 SPEC 보정으로 넘긴다.
-  외부 TB가 SPEC이 정하지 않은 동작을 기대하면 그 동작을 IR에 넣는다. SPEC이 정한 동작은 TB에 맞춰 바꾸지 않는다.
-- **Arbiter**: 요구사항과 테스트가 어긋날 때 5~9절 문장을 근거로 판정한다. 그 문장이 LESSON 추정값이면 판정에 "추정값"임을 적어
-  SPEC 보정 단계가 먼저 뒤집어 볼 수 있게 한다.
+## Usage by role
+
+- **Architect**: decide partitioning units from section 1, and distribute the section 6 latencies and section 9 required structure into submodule contracts (`contracts`). Partitioning must not change section 6 latencies.
+- **Author**: sections 5–7 and 9 are contracts, section 1 and the appendix are context, section 10 is rationale. Read section 10 to learn where the "estimated values" and "non-standard structures" are before implementing sections 5–9.
+  Change neither. Pick the simpler option only for details the SPEC does not define, and if the appendix defines such a detail, follow the appendix.
+- **Verifier**: write tests for every requirement in sections 5–7. LESSON estimates are also checked (do not skip them for being estimates). Inputs on `미정의:` lines
+  get no expected values. Section 8 gives the first expected values.
+- **Repair**: find which sentence in sections 5–9 the failure point corresponds to; if that sentence is a section 10 LESSON estimate, do not fix the IR but hand it to SPEC correction.
+  If the external TB expects behavior the SPEC does not define, put that behavior in the IR. Do not change SPEC-defined behavior to match the TB.
+- **Arbiter**: when a requirement and a test diverge, decide based on the sentences in sections 5–9. If that sentence is a LESSON estimate, note "estimate" in the verdict
+  so the SPEC correction stage can review overturning it first.

@@ -21,24 +21,24 @@ from pipeline.spec.parse import Spec, load
 KINDS = {"ambiguous": "모호한 문장", "contradiction": "서로 모순되는 요구사항", "missing_corner": "빠진 코너 케이스"}
 
 TASK = """\
-# 과제: SPEC 검토 질문 작성
+# Task: write SPEC review questions
 
-`spec.md`는 하드웨어 블록의 SPEC이다. RTL을 쓰는 사람과 검증하는 사람이 같은 SPEC을 다르게 읽을 수 있는 곳을 찾아
-작성자에게 보낼 질문으로 만든다.
+`spec.md` is the SPEC of a hardware block. Find places where the person writing the RTL and the person verifying it could read the same SPEC differently,
+and turn them into questions to send to the author.
 
-## 찾을 것
-- ambiguous: 둘 이상으로 해석되는 요구사항 문장 (수치, 조건, 순서가 빠짐)
-- contradiction: 서로 맞지 않는 요구사항
-- missing_corner: 정의되지 않았고 "미정의"로도 표시되지 않은 코너 케이스
+## What to look for
+- ambiguous: requirement sentences that can be interpreted in two or more ways (missing numbers, conditions or ordering)
+- contradiction: requirements that are inconsistent with each other
+- missing_corner: corner cases that are not defined and not marked as "미정의" (undefined) either
 
-## 결과
-`out/questions.json`에 아래 형태의 JSON 하나를 쓴다. 질문은 {max_items}개 이하로, 중요한 것부터 쓴다.
+## Result
+Write one JSON of the form below to `out/questions.json`. Write at most {max_items} questions, most important first. Write `question` and `why` in Korean, the language of `spec.md`.
 
-{{"items": [{{"kind": "ambiguous|contradiction|missing_corner", "refs": ["관련 요구사항 ID"], "question": "작성자에게 묻는 문장", "why": "그렇게 본 이유"}}]}}
+{{"items": [{{"kind": "ambiguous|contradiction|missing_corner", "refs": ["related requirement ID"], "question": "sentence asking the author", "why": "why you see it that way"}}]}}
 
-- refs에는 spec.md에 실제로 있는 요구사항 ID만 쓴다 (예: FR-BUS-01, TR-07, EX-02). 관련 ID가 없으면 빈 목록.
-- 10번 섹션(열린 질문)에 이미 있는 것은 다시 쓰지 않는다.
-- `out/questions.json` 외의 파일은 만들거나 고치지 않는다.
+- In refs, use only requirement IDs that actually exist in spec.md (e.g. FR-BUS-01, TR-07, EX-02). If there are no related IDs, an empty list.
+- Do not repeat what is already in section 10 (open questions).
+- Do not create or modify files other than `out/questions.json`.
 """
 
 

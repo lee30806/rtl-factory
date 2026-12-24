@@ -36,7 +36,7 @@ import shutil
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from pipeline.agents import arbiter, architect, author, repair, roles as roles_mod, sim_model, verifier
@@ -61,6 +61,10 @@ STUB_CELLS = sorted((ROOT / "pipeline" / "emitter" / "stubs").glob("*.sv"))   # 
 
 class BudgetExceeded(RuntimeError):
     pass
+
+
+class Cancelled(RuntimeError):
+    """다른 후보가 먼저 통과해 이 후보의 작업을 멈춤 (roles.first_pass)."""
 
 
 class Run:
@@ -88,6 +92,7 @@ class Run:
         (self.dir / "modules").mkdir(exist_ok=True)
         (self.dir / "tasks").mkdir(exist_ok=True)
         self.lock = threading.Lock()
+        self._tl = threading.local()   # 스레드별 취소 신호 (race)
         self.state_path = self.dir / "state.json"
         if self.state_path.exists():
             self.state = json.loads(self.state_path.read_text(encoding="utf-8"))
@@ -157,6 +162,7 @@ class Run:
             {"status": "author", "repairs": 0, "hashes": [], "history": []}
 
     def save_mod(self, key: str, st: dict) -> None:
+        self._check_cancel()   # 취소된 후보는 상태를 남기지 않는다 (이미 고른 결과를 바꾸지 않도록)
         self._write(self.dir / "modules" / f"{key.replace('/', '__')}.json", st)
 
     def modules(self) -> dict[str, dict]:
@@ -185,19 +191,67 @@ class Run:
         key = hashlib.sha256(str(self.dir.resolve()).encode()).hexdigest()[:8]
         return RUNS / f"{self.dir.name}-{key}" / task_name.replace("/", "__")
 
+    def _check_cancel(self) -> None:
+        if (ev := getattr(self._tl, "cancel", None)) is not None and ev.is_set():
+            raise Cancelled()
+
+    def race(self, items: list, fn, won) -> dict:
+        """items를 병렬로 fn(item)에 돌린다. roles.first_pass이면 won(item, 결과)이 참인 첫 항목이 나오는 즉시
+        나머지 항목의 에이전트를 멈추고 기다리지 않는다. 끝난 항목의 결과를 {item: 결과}로 돌려준다."""
+        if not self.roles.first_pass or len(items) < 2:
+            with ThreadPoolExecutor(max(1, len(items))) as ex:
+                return dict(zip(items, ex.map(fn, items)))
+        cancels = {i: threading.Event() for i in items}
+
+        def job(i):
+            self._tl.cancel = cancels[i]
+            try:
+                return fn(i)
+            except Cancelled:
+                return None
+
+        ex = ThreadPoolExecutor(len(items))
+        futs = {ex.submit(job, i): i for i in items}
+        done: dict = {}
+        try:
+            for f in as_completed(futs):
+                i = futs[f]
+                done[i] = f.result()
+                if done[i] is not None and won(i, done[i]):
+                    rest = [j for j in items if j not in done]
+                    if rest:
+                        self.event("first_pass", f"{i} 통과: 나머지 {rest}를 기다리지 않고 멈춤")
+                    break
+        finally:
+            for e in cancels.values():
+                e.set()
+            ex.shutdown(wait=False, cancel_futures=True)
+        return {i: r for i, r in done.items() if r is not None}
+
+    def in_thread(self, fn):
+        """race 안에서 새 스레드를 띄울 때 취소 신호를 넘긴다."""
+        ev = getattr(self._tl, "cancel", None)
+
+        def wrapped(*a):
+            self._tl.cancel = ev
+            return fn(*a)
+        return wrapped
+
     def agent(self, role: str, task, check) -> TaskResult:
         rec = self.dir / "tasks" / f"{task.name.replace('/', '__')}.json"
         if rec.exists():
             return TaskResult(**json.loads(rec.read_text(encoding="utf-8")))
+        self._check_cancel()
         with self.lock:
             if self.state["agent_runs"] >= self.roles.limits.get("budget_agent_runs", 10**9):
                 raise BudgetExceeded(f"에이전트 실행 예산 {self.roles.limits['budget_agent_runs']}회를 다 씀")
         task.isolate = self.isolate
         work = self.work_dir(task.name)
         res = run_task(self.roles.agents[role], task, work, check=check, retries=self.roles.limits.get("agent_retries", 1),
-                       run_root=RUNS if self.isolate else None)
+                       run_root=RUNS if self.isolate else None, cancel=getattr(self._tl, "cancel", None))
         with self.lock:
             self.state["agent_runs"] += res.attempts
+        self._check_cancel()   # 멈춘 작업은 기록하지 않는다 (이어서 실행하면 다시 돈다)
         self._write(rec, res.to_dict())
         self.event("agent", f"{task.name}: {'통과' if res.ok else '실패'} ({res.duration_s}s, {res.attempts}회)")
         self.save()
@@ -510,9 +564,9 @@ class Run:
             self.finish_step("verifiers", tbs)
             return tbs
         names = [f"verifier/v{k}" for k in range(self.roles.counts.get("verifier", 1))]
-        with ThreadPoolExecutor(len(names)) as ex:
-            results = list(ex.map(lambda n: self.agent("verifier", verifier.make_task(n, l1, self.spec_path, tb_lang=self.tb_lang, cells=self.cells),
-                                                       verifier.check(l1, tb_lang=self.tb_lang, cells=self.cells)), names))
+        done = self.race(names, lambda n: self.agent("verifier", verifier.make_task(n, l1, self.spec_path, tb_lang=self.tb_lang, cells=self.cells),
+                                                     verifier.check(l1, tb_lang=self.tb_lang, cells=self.cells)), lambda n, r: r.ok)
+        results = [done[n] for n in names if n in done]
         tbs = [r.outputs[verifier.out_rel(l1["module"], self.tb_lang)] for r in results if r.ok]
         if (ws := self.roles.warnings()) and self.roles_changed():
             for w in ws:
@@ -1132,17 +1186,25 @@ class Run:
         자식부터(여기서는 Block Top의 자식 한 단계)."""
         mods = [n for n, c in tree["children"].items() if c.get("role") == "module"]
         n = self.state.get("author_count") or self.roles.counts.get("author", 1)
-        jobs = [(m, c) for m in mods for c in range(n)]
-        with ThreadPoolExecutor(max(1, len(jobs))) as ex:
-            list(ex.map(lambda mc: self.author_step(mc[0], mc[1], tree), jobs))
-        with ThreadPoolExecutor(max(1, n)) as ex:
-            list(ex.map(lambda c: self.candidate_loop(c, mods, tree, tbs), range(n)))
+        if self.roles.first_pass:
+            # 후보 묶음마다 Author에서 검증까지 이어 돌리고, 먼저 모두 통과한 묶음이 나오면 나머지 묶음은 멈춘다
+            def bundle(c):
+                with ThreadPoolExecutor(max(1, len(mods))) as ex:
+                    list(ex.map(self.in_thread(lambda m: self.author_step(m, c, tree)), mods))
+                return self.candidate_loop(c, mods, tree, tbs)
+            self.race(list(range(n)), bundle, lambda c, sts: all(st["status"] == "pass" for st in sts.values()))
+        else:
+            jobs = [(m, c) for m in mods for c in range(n)]
+            with ThreadPoolExecutor(max(1, len(jobs))) as ex:
+                list(ex.map(lambda mc: self.author_step(mc[0], mc[1], tree), jobs))
+            with ThreadPoolExecutor(max(1, n)) as ex:
+                list(ex.map(lambda c: self.candidate_loop(c, mods, tree, tbs), range(n)))
         allst = self.modules()
         with self.lock:   # 이전 실행(승인 대기 등)에서 남은 결과는 이번 판정으로 바꾼다
             self.state["review"] = [r for r in self.state["review"] if r["code"] not in ("MODULE_FAILED", "BEST_REVISION")]
         # 묶음 c는 모든 모듈의 c번 후보가 함께 통과해야 쓸 수 있다
         ok = sorted([(sum(allst[f"{m}/c{c}"]["repairs"] for m in mods), sum(allst[f"{m}/c{c}"].get("lint", 0) for m in mods), c)
-                     for c in range(n) if all(allst[f"{m}/c{c}"]["status"] == "pass" for m in mods)])
+                     for c in range(n) if all(allst.get(f"{m}/c{c}", {}).get("status") == "pass" for m in mods)])   # 멈춘 후보는 기록이 없을 수 있음
         chosen = {}
         if not ok:
             for m in mods:

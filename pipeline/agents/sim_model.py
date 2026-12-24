@@ -20,44 +20,44 @@ PASS, FAIL = "TEST PASSED", "TEST FAILED"
 SIM_TIMEOUT_S = 60
 
 AUTHOR_TASK = """\
-# 과제: {top} 시뮬레이션 모델 작성
+# Task: write the {top} simulation model
 
-너는 RTL 생성 파이프라인의 Author 에이전트다. 이 설계는 합성하지 않는 시뮬레이션 모델이다. `spec.md`를 따라 동작 모델을 `{out}`에 쓴다.
+You are the Author agent of an RTL generation pipeline. This design is a non-synthesizable simulation model. Following `spec.md`, write a behavioral model to `{out}`.
 
-## 입력
-- `spec_guide.md`: SPEC 읽기 안내. `spec.md`보다 먼저 읽는다
-- `spec.md`: SPEC. 5~7절의 동작과 9절의 구현 제약을 따른다
-- `l1.json`: 모듈 이름, 파라미터, 포트. 그대로 지킨다
+## Inputs
+- `spec_guide.md`: the SPEC reading guide. Read it before `spec.md`
+- `spec.md`: the SPEC. Follow the behavior in sections 5–7 and the implementation constraints in section 9
+- `l1.json`: module name, parameters, ports. Keep them exactly
 {repair}
-## 규칙
-- `initial`, `#` 지연, `always`/`forever`를 쓸 수 있다. 합성 RTL 규칙은 적용되지 않는다.
-- 출력은 비블로킹 대입(`<=`)으로 바꾼다. 출력이 바뀌는 바로 그 시각에 값을 읽는 테스트벤치가 바뀌기 전 값을 보게 하기 위해서다.
-- 첫 줄에 `` `timescale 1ns/1ps``를 쓴다. 모델을 테스트벤치보다 먼저 컴파일하므로 없으면 시간 단위가 테스트벤치와 달라진다.
-- 시간은 파라미터로 계산하고, 파일 하나에 `{top}` 모듈 하나를 쓴다. `$finish`, 테스트벤치, 마크다운 울타리는 넣지 않는다.
-- `{out}` 외의 파일은 만들거나 고치지 않는다.
+## Rules
+- You may use `initial`, `#` delays, and `always`/`forever`. Synthesizable RTL rules do not apply.
+- Change outputs with non-blocking assignments (`<=`). This makes a testbench that reads a value at the very moment an output changes see the value before the change.
+- Write `` `timescale 1ns/1ps`` on the first line. The model is compiled before the testbench, so without it the time unit differs from the testbench's.
+- Compute times from parameters, and write one `{top}` module per file. Do not include `$finish`, a testbench, or markdown fences.
+- Do not create or modify files other than `{out}`.
 """
 
-REPAIR_NOTE = """- `prev.sv`: 앞서 쓴 모델
-- `failures.json`: 테스트벤치별 실패 로그. `prev.sv`에서 시작해 원인을 고친 모델 전체를 쓴다
+REPAIR_NOTE = """- `prev.sv`: the model you wrote earlier
+- `failures.json`: failure logs per testbench. Starting from `prev.sv`, write the whole model with the cause fixed
 """
 
 VERIFIER_TASK = """\
-# 과제: {top} 시뮬레이션 모델의 테스트벤치 작성
+# Task: write a testbench for the {top} simulation model
 
-너는 RTL 생성 파이프라인의 Verifier 에이전트다. 설계의 구현을 보지 않고 `spec.md`만으로 자체 판정 테스트벤치를 `{out}`에 쓴다.
+You are the Verifier agent of an RTL generation pipeline. Without seeing the design's implementation, write a self-checking testbench to `{out}` from `spec.md` alone.
 
-## 입력
-- `spec_guide.md`: SPEC 읽기 안내. `spec.md`보다 먼저 읽는다
-- `spec.md`: SPEC. 5~8절의 필수 요구사항을 검사한다
-- `l1.json`: 모듈 이름, 파라미터, 포트
+## Inputs
+- `spec_guide.md`: the SPEC reading guide. Read it before `spec.md`
+- `spec.md`: the SPEC. Check the mandatory requirements in sections 5–8
+- `l1.json`: module name, parameters, ports
 
-## 규칙
-- 최상위 모듈 이름은 `{top}_tb`이고 `{top}`을 인스턴스한다. 첫 줄에 `` `timescale 1ns/1ps``를 쓴다.
-- 출력이 바뀌는 시각과 겹치지 않는 시각에 값을 읽는다 (같은 시각에 읽으면 시뮬레이터 순서에 따라 결과가 달라진다).
-- 요구사항이 정한 값과 시간을 여러 주기 또는 여러 입력에 걸쳐 확인한다. 값이 시간에 따라 바뀌어야 하면 바뀌는 것을 확인한다.
-- 모든 검사가 맞으면 `$display("{passed}")`를, 틀리면 `$display("{failed}: <시각, 기대값, 실제값>")`를 내고 `$finish`로 끝낸다.
-  모델이 멈춰도 끝나도록 시뮬레이션 시간 상한을 둔다. `$fatal`, 파일 입출력은 쓰지 않는다.
-- `{out}` 외의 파일은 만들거나 고치지 않는다.
+## Rules
+- The top-level module name is `{top}_tb` and it instantiates `{top}`. Write `` `timescale 1ns/1ps`` on the first line.
+- Read values at times that do not coincide with output changes (reading at the same time gives results that depend on simulator ordering).
+- Confirm the values and times the requirements define across multiple periods or multiple inputs. If a value must change over time, confirm that it changes.
+- If all checks pass, print `$display("{passed}")`; otherwise print `$display("{failed}: <time, expected, actual>")`, and end with `$finish`.
+  Put an upper bound on simulation time so it ends even if the model stalls. Do not use `$fatal` or file I/O.
+- Do not create or modify files other than `{out}`.
 """
 
 

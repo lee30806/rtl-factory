@@ -181,6 +181,9 @@ def main(argv: list[str] | None = None) -> int:
         roles.tb_lang = args.tb_lang
     out_dir = args.out.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
+    # 데이터셋과 결과(정답 사본 _src, 채점 로그)를 저장소 밖에 두어도 에이전트가 읽지 못하게 한다
+    outside = [os.environ.get("CHIPDEPT_DENY", ""), str(out_dir), str(args.dataset.resolve()) if args.dataset else ""]
+    os.environ["CHIPDEPT_DENY"] = os.pathsep.join(p for p in outside if p)
 
     if args.bench == "rtl_benchls":
         if args.mode not in ("harness", "standalone"):

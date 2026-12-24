@@ -14,16 +14,18 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 KICKOFF = (
-    "작업 디렉터리의 TASK.md를 읽고 지시대로 수행하라. "
-    "웹 검색(WebSearch, search_web) 및 외부 URL 접근(WebFetch)은 엄격히 금지된다. "
-    "작업 디렉터리의 로컬 파일만 참조하여 SPEC-First 원칙에 따라 연역적으로 수행하고, 끝나면 종료하라."
+    "Read TASK.md in the working directory and do as it instructs. "
+    "Web search (WebSearch, search_web) and external URL access (WebFetch) are strictly forbidden. "
+    "Refer only to local files in the working directory, work deductively by the SPEC-First principle, and exit when done."
 )
 
 
@@ -40,14 +42,14 @@ class AgentConfig:
 
 
 def load_agents(path: str | Path) -> list[AgentConfig]:
-    """env 값의 {config_dir}은 설정 파일이 있는 디렉터리로 바꾼다."""
+    """env 값의 {config_dir}은 설정 파일이 있는 디렉터리로, 앞의 ~는 홈 디렉터리로 바꾼다."""
     path = Path(path).resolve()
     raw = json.loads(path.read_text(encoding="utf-8"))
     agents = []
     for a in raw["agents"]:
         # "_"로 시작하는 키는 설명용 메모로 보고 무시한다.
         a = {k: v for k, v in a.items() if not k.startswith("_")}
-        a["env"] = {k: v.replace("{config_dir}", str(path.parent)) for k, v in a.get("env", {}).items()}
+        a["env"] = {k: os.path.expanduser(v.replace("{config_dir}", str(path.parent))) for k, v in a.get("env", {}).items()}
         agents.append(AgentConfig(**a))
     return agents
 
@@ -70,26 +72,28 @@ class IsolationUnavailable(RuntimeError):
     pass
 
 
-def sandbox_profile(deny: list[Path], allow: list[Path]) -> str:
-    """macOS sandbox-exec 프로필: deny 아래는 읽기·쓰기 금지, 그 안의 allow만 허용 (뒤의 규칙이 이김)."""
+def sandbox_profile(deny: list[Path], allow: list[Path], readonly: list[Path] = ()) -> str:
+    """macOS sandbox-exec 프로필: deny 아래는 읽기·쓰기 금지, 그 안의 allow(읽기·쓰기)와 readonly(읽기)만 허용 (뒤의 규칙이 이김)."""
     q = lambda p: str(Path(p).resolve()).replace('"', '\\"')  # noqa: E731
     rules = ["(version 1)", "(allow default)"]
     rules += [f'(deny file-read* file-write* (subpath "{q(p)}"))' for p in deny]
+    rules += [f'(allow file-read* (subpath "{q(p)}"))' for p in readonly]
     rules += [f'(allow file-read* file-write* (subpath "{q(p)}"))' for p in allow]
     return "".join(rules)
 
 
-def isolate(cmd: list[str], deny: list[Path], allow: list[Path]) -> list[str]:
+def isolate(cmd: list[str], deny: list[Path], allow: list[Path], readonly: list[Path] = ()) -> list[str]:
     """에이전트 프로세스가 deny(저장소, 다른 후보의 작업 디렉터리 등)를 보지 못하게 감싼다.
     격리는 지침이 아니라 파일 시스템으로 강제한다. 수단이 없으면 실행하지 않는다."""
     if sys.platform == "darwin" and shutil.which("sandbox-exec"):
-        return ["sandbox-exec", "-p", sandbox_profile(deny, allow), *cmd]
+        return ["sandbox-exec", "-p", sandbox_profile(deny, allow, readonly), *cmd]
     raise IsolationUnavailable("이 OS에서 쓸 격리 수단이 없음 (macOS sandbox-exec. Linux는 bubblewrap 등으로 추가 예정)")
 
 
 def run_agent(cfg: AgentConfig, workdir: Path, task: str, extra: dict[str, str] | None = None,
-              sandbox: tuple[list[Path], list[Path]] | None = None) -> AgentRun:
-    """TASK.md를 쓰고 agent를 workdir에서 실행한다. sandbox=(deny, allow)를 주면 파일 시스템 격리 안에서 실행한다."""
+              sandbox: tuple[list[Path], ...] | None = None, cancel: threading.Event | None = None) -> AgentRun:
+    """TASK.md를 쓰고 agent를 workdir에서 실행한다. sandbox=(deny, allow[, readonly])를 주면 파일 시스템 격리 안에서 실행한다.
+    cancel이 켜지면 agent 프로세스 그룹을 바로 끝낸다 (다른 후보가 먼저 통과한 경우)."""
     prompt_file = workdir / "TASK.md"
     prompt_file.write_text(task, encoding="utf-8")
     subs = {"prompt": KICKOFF, "task": task, "prompt_file": str(prompt_file), "workdir": str(workdir), "model": cfg.model,
@@ -106,13 +110,20 @@ def run_agent(cfg: AgentConfig, workdir: Path, task: str, extra: dict[str, str] 
 
     t0 = time.monotonic()
     try:
-        p = subprocess.run(cmd, cwd=workdir, env=env, capture_output=True, text=True,
-                           timeout=cfg.timeout_s, stdin=subprocess.DEVNULL)
-        rc, timed_out, out, err = p.returncode, False, p.stdout, p.stderr
-    except subprocess.TimeoutExpired as e:
-        rc, timed_out = None, True
-        out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
-        err = e.stderr.decode(errors="replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
+        p = subprocess.Popen(cmd, cwd=workdir, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             stdin=subprocess.DEVNULL, start_new_session=True)
+        while True:
+            try:
+                out, err = p.communicate(timeout=1)
+                rc, timed_out = p.returncode, False
+                break
+            except subprocess.TimeoutExpired:
+                cancelled = cancel is not None and cancel.is_set()
+                if cancelled or time.monotonic() - t0 > cfg.timeout_s:
+                    os.killpg(p.pid, signal.SIGKILL)
+                    out, err = p.communicate()
+                    rc, timed_out = None, not cancelled
+                    break
     except FileNotFoundError as e:
         rc, timed_out, out, err = 127, False, "", str(e)
     return AgentRun(rc, timed_out, time.monotonic() - t0, out[-4000:], err[-4000:], parse_usage(out))

@@ -20,86 +20,86 @@ GUIDE = ROOT / "pipeline" / "agents" / "prompts" / "ir_guide.md"
 OUT = "out/patches.json"
 
 TASK = """\
-# 과제: {module} 모듈의 실패 고치기
+# Task: fix the failures of the {module} module
 
-너는 RTL 생성 파이프라인의 Repair 에이전트다. 검증에서 실패한 IR을 고치는 patch 목록을 쓴다.
+You are the Repair agent of an RTL generation pipeline. You write a list of patches that fix an IR that failed verification.
 
-## 핵심 원칙 (SPEC-First & 웹 검색 금지)
-1. **SPEC은 유일한 진실 원천(Single Source of Truth)이다.**
-   - 무엇이 맞는 동작인지는 오직 `spec.md`가 결정한다.
-   - 외부 테스트벤치나 내부 검증에서 불일치가 발생했을 때, `spec.md`에 명시된 요구사항을 RTL이 어긴 경우에만 IR을 수정한다.
-   - 실패 원인이 `spec.md`에 명시되지 않은 미정의 동작(예: 미정의 opcode, 코너 케이스, 리셋 시점의 벡터 계산식 등)이거나, SPEC의 요구사항과 외부 TB의 기대값이 서로 충돌하는 경우, **절대로 자의적으로 땜질 패치를 작성하지 마라**.
-   - 이 경우 반드시 `{out}`에 `[{{"op": "request_interface_change", "reason": "[SPEC-TB 불일치] ..."}}]`를 써서 SPEC 보정 단계(`ext_fix`)로 넘겨라. SPEC이 먼저 공식 개정되어야 비로소 올바른 수리가 가능하다.
-2. **웹 검색 및 외부 역공학 절대 금지 (NO WebSearch / NO WebFetch / Zero-Leakage Isolation)**:
-   - `search_web`, `WebSearch`, `WebFetch` 등 웹 검색이나 외부 네트워크 접근 도구를 절대로 호출하지 마라.
-   - 현재 작업 디렉터리(`.`) 바깥의 호스트 파일 시스템(상위 디렉터리 `..`, `/Users/...`, `build/datasets/...`, 원본/정답 RTL 파일 등)을 탐색하거나 읽는 행위는 엄격히 금지된다.
-   - 모든 분석과 수리는 오직 현재 작업 디렉터리에 제공된 로컬 파일(`spec.md`, `ir.json`, `failure.json`, `guide.md` 등)에 기반하여 연역적으로만 수행하라.
-3. **미사용 입력 포트 처리 (L1 동결 보존)**:
-   - SPEC에 선언되었으나 내부 로직에서 사용되지 않는 미사용 입력 포트(예: `genpc_stop_prefetch`)로 인해 Verilator `UNUSEDSIGNAL` 린트 경고가 발생할 경우, 포트를 삭제하라는 `request_interface_change`를 내지 마라 (동결된 L1 위반).
-   - 대신 내부 블록에서 `unused_sink = ^unused_port` 또는 `unused_sink = unused_port[0] ^ unused_port[1]`와 같이 더미 비트 연산을 추가하여 린트 경고를 제거하고 L1 인터페이스를 온전히 보존하라.
-4. **스펙 요구사항 최우선 원칙 (SPEC-First vs Schema/Lint Constraints)**:
-   - **SPEC 요구사항과 IR 스키마 또는 정적 린트 규칙 간에 충돌이 발생할 경우, 항상 SPEC 요구사항을 최우선으로 반영한다.**
-   - SPEC이 런타임 입력 신호(예: `except_prefix`)에 따라 달라지는 동적 리셋 값이나 복합 초기화 수식을 요구할 경우, 스키마나 린트 제약을 핑계로 상수로 임의 축소하거나 `request_interface_change`를 내지 마라.
-   - 신호 선언의 `reset` 필드에 동적 삼항 연산식(`(except_prefix ? val1 : val2)`)을 직접 기술하거나, 순차 블록 내부에서 SPEC이 명시한 동작을 그대로 구현하여 SPEC의 요구사항을 반드시 온전히 충족시켜야 한다.
+## Core principles (SPEC-First & no web search)
+1. **The SPEC is the Single Source of Truth.**
+   - Only `spec.md` decides what the correct behavior is.
+   - When a mismatch occurs in the external testbench or internal verification, modify the IR only if the RTL violated a requirement stated in `spec.md`.
+   - If the cause of failure is undefined behavior not stated in `spec.md` (e.g. undefined opcodes, corner cases, vector formulas at reset time), or the SPEC requirements and the external TB's expected values conflict, **never write an arbitrary makeshift patch**.
+   - In that case, always write `[{{"op": "request_interface_change", "reason": "[SPEC-TB mismatch] ..."}}]` to `{out}` to hand it to the SPEC correction stage (`ext_fix`). A correct repair is possible only after the SPEC is formally revised first.
+2. **Web search and external reverse engineering are absolutely forbidden (NO WebSearch / NO WebFetch / Zero-Leakage Isolation)**:
+   - Never call web search or external network tools such as `search_web`, `WebSearch` or `WebFetch`.
+   - Exploring or reading the host file system outside the current working directory (`.`) (parent directory `..`, `/Users/...`, `build/datasets/...`, original/reference RTL files, etc.) is strictly forbidden.
+   - Do all analysis and repair deductively, based only on the local files provided in the current working directory (`spec.md`, `ir.json`, `failure.json`, `guide.md`, etc.).
+3. **Unused input ports (preserve the frozen L1)**:
+   - If an unused input port declared in the SPEC but not used by internal logic (e.g. `genpc_stop_prefetch`) causes a Verilator `UNUSEDSIGNAL` lint warning, do not issue a `request_interface_change` to delete the port (that violates the frozen L1).
+   - Instead, add a dummy bit operation in an internal block, such as `unused_sink = ^unused_port` or `unused_sink = unused_port[0] ^ unused_port[1]`, to clear the lint warning and keep the L1 interface intact.
+4. **SPEC requirements take top priority (SPEC-First vs Schema/Lint Constraints)**:
+   - **When the SPEC requirements conflict with the IR schema or static lint rules, always give the SPEC requirements top priority.**
+   - If the SPEC requires a dynamic reset value or compound initialization expression that depends on a runtime input signal (e.g. `except_prefix`), do not arbitrarily reduce it to a constant or issue `request_interface_change` on the pretext of schema or lint constraints.
+   - Write the dynamic ternary expression (`(except_prefix ? val1 : val2)`) directly in the signal declaration's `reset` field, or implement the SPEC-stated behavior as-is inside the sequential block, so that the SPEC requirement is fully met.
 
-## 입력
-- `ir.json`: 지금 IR
-- `failure.json`: 실패 리포트. `classified`는 실패 유형과 대상 노드, `report`는 첫 불일치(기댓값과 실제값),
-  그 전후의 FSM 상태, 불일치 출력의 팬인 노드와 신호 값, 관련 SPEC 구절이다.
-  `arbiter_verdict`가 있으면 Arbiter가 SPEC을 근거로 판정한 **수정 사유**(`reason`, `reqs`, `proposal`)다.
-  `classified` 항목에 `external_tb`가 있으면 외부 테스트벤치(채점 기준) 실패다: `external_tb.tb_files`가 테스트 원문과 기대값 파일,
-  `external_tb.diagnosis`가 출력 패턴 진단, `spec_gaps`가 SPEC이 정하지 않은 동작 목록이다. 실패한 검사의 입력이 미정의 동작에
-  해당하면(예: 특수값, 리셋 직후, 비어 있을 때 읽기) 테스트의 기대값을 맞는 동작으로 보고 그 동작을 IR에 넣는다.
-  SPEC이 정한 동작은 테스트에 맞추려고 바꾸지 않는다. 실패가 SPEC이 정한 동작과 테스트 기대값의 차이에서 났으면 patch 대신
-  `{out}`에 `[{{"op": "request_interface_change", "reason": "[SPEC-TB 불일치] ..."}}]`를 써서 SPEC 보정 단계로 넘긴다
-- `history.json`: 이전에 적용한 patch (같은 patch를 반복하지 않는다)
-- `spec_guide.md`: SPEC 읽기 안내. 절마다 목적과 구속력이 적혀 있다. `spec.md`보다 먼저 읽는다
-- `spec.md`: SPEC. 무엇이 맞는 동작인지는 SPEC이 정한다. 실패 지점의 요구사항이 10절 [LESSON]의 추정값이면(원문이 말하지 않아
-  SpecWriter가 정한 값) IR을 TB에 맞춰 고치지 않고 `request_interface_change`(사유 `[SPEC-TB 불일치] ...`)로 SPEC 보정에 넘긴다
-- `guide.md`: IR 작성 안내. IR의 `lang`이 `py`면 body와 cond는 Python 조각이다 (안내의 "Python 조각" 절).
-  실패 메시지에 "Python 조각 N번째 줄"이 있으면 그 조각의 N번째 줄이 방출된 RTL의 오류 위치다
+## Inputs
+- `ir.json`: the current IR
+- `failure.json`: the failure report. `classified` gives the failure type and target node; `report` gives the first mismatch (expected and actual values),
+  the FSM states around it, the fan-in nodes of the mismatched output with their signal values, and the relevant SPEC passages.
+  If `arbiter_verdict` is present, it is the **fix rationale** (`reason`, `reqs`, `proposal`) the Arbiter decided based on the SPEC.
+  If a `classified` entry has `external_tb`, it is an external testbench (grading reference) failure: `external_tb.tb_files` are the test source and expected-value files,
+  `external_tb.diagnosis` is the output pattern diagnosis, and `spec_gaps` lists behaviors the SPEC does not define. If the input of the failed check falls under undefined
+  behavior (e.g. special values, right after reset, reading when empty), treat the test's expected value as the correct behavior and put that behavior in the IR.
+  Do not change SPEC-defined behavior to match the test. If the failure comes from a difference between SPEC-defined behavior and the test's expected value, instead of a patch
+  write `[{{"op": "request_interface_change", "reason": "[SPEC-TB mismatch] ..."}}]` to `{out}` to hand it to the SPEC correction stage
+- `history.json`: previously applied patches (do not repeat the same patch)
+- `spec_guide.md`: the SPEC reading guide. It states each section's purpose and binding force. Read it before `spec.md`
+- `spec.md`: the SPEC. The SPEC decides what the correct behavior is. If the requirement at the failure point is a section 10 [LESSON] estimate (a value the SpecWriter set because the original
+  did not state it), do not fix the IR to match the TB; hand it to SPEC correction with `request_interface_change` (reason `[SPEC-TB mismatch] ...`)
+- `guide.md`: the IR authoring guide. If the IR's `lang` is `py`, body and cond are Python fragments (the guide's "Python fragments" section).
+  If a failure message contains "Python 조각 N번째 줄" (Python fragment line N), line N of that fragment is the error location in the emitted RTL
 
-## 할 일
-1. `failure.json`의 실패(및 `arbiter_verdict`의 수정 사유)를 SPEC과 비교해 원인 노드를 찾는다. 팬인 노드 가운데에서 찾는다.
-   `arbiter_verdict`가 있으면 이미 Arbiter가 테스트가 아니라 RTL 쪽을 고쳐야 한다고 판정한 것이므로, 그 수정 사유(`reason`)를 반드시 반영해 IR을 수정한다.
-2. 고치는 patch 목록을 `{out}`에 JSON 배열로 쓴다 (빈 배열 `[]`은 허용되지 않는다). patch 하나는 아래 형식이다.
+## What to do
+1. Compare the failure in `failure.json` (and the fix rationale in `arbiter_verdict`) with the SPEC to find the cause node. Look among the fan-in nodes.
+   If `arbiter_verdict` is present, the Arbiter has already decided that the RTL side, not the test, must be fixed, so always reflect its fix rationale (`reason`) when modifying the IR.
+2. Write the list of fixing patches to `{out}` as a JSON array (an empty array `[]` is not allowed). One patch has one of the forms below.
    - `{{"op": "set", "target": "blocks/<id>", "field": "body", "value": "..."}}`
    - `{{"op": "set", "target": "blocks/<id>/transitions/<id>", "field": "cond", "value": "..."}}`
    - `{{"op": "add", "target": "signals", "value": {{...}}}}`, `{{"op": "remove", "target": "signals/<name>"}}`
    - `{{"op": "set", "target": "functions/<name>", "field": "body", "value": "..."}}`, `{{"op": "set", "target": "assertions/<id>", "field": "expr", "value": "..."}}`
-3. `python3 tools/pl.py patch ir.json {out}`가 `"ok": true`가 될 때까지 고친다. 이 도구는 patch를 적용해 보고 검사만 한다.
+3. Fix until `python3 tools/pl.py patch ir.json {out}` gives `"ok": true`. This tool only tries applying the patches and checks them.
 
-## 규칙
-- 고칠 수 있는 것은 types, signals, blocks, functions, assertions, connections이다. L1(ports, params, domains)과 인스턴스는 고칠 수 없다.
-- 실패가 IR의 SVA(`assertions/<id>`)이면 RTL이 그 성질을 어긴 것이다. 먼저 SPEC과 비교해 성질이 맞는지 보고, 맞으면 동작 블록을 고치고
-  성질이 SPEC과 다르면 그 속성을 고친다. 테스트를 통과시키려고 속성을 지우거나 약하게 만들지 않는다.
-  L1을 바꿔야 한다고 판단되면 patch 대신 `{out}`에 `[{{"op": "request_interface_change", "reason": "..."}}]`를 쓴다.
-- lint waiver나 검사를 끄는 주석을 넣지 않는다.
-- **타이밍 및 지연 사이클(Latency) 불일치 수정:**
-  - 실패 리포트에서 출력이 기대값보다 **1사이클 늦게(Late)** 나오는 경우: 중간 쉬프트 레지스터(예: `d1`, `d2`)가 불필요하게 2단 이상 누적되었는지 확인하고, 입력 샘플링 에지에서 곧바로 출력을 등록하도록 단 수를 줄인다.
-  - 출력이 기대값보다 **1사이클 일찍(Early)** 나오거나 클럭 에지 전에 먼저 글리치로 사라지는 경우: 조합 논리로 직접 출력되고 있는지 확인하고, 클럭 에지에서 등록되는 순차 논리(`seq`)로 전환한다.
-- **PISO 슬라이싱, 카운터 순환, 미구현 분기 오류 수정:**
-  - PISO 직렬 출력이 1비트씩 밀려 나오는 경우: 비트 카운터 슬라이스 인덱스가 `tmp[(W-1) - k]` 대신 `tmp[(W-2) - k]`로 작성되었는지 확인하고 수정한다.
-  - 카운터가 특정 값 이후 멈추거나 출력이 0으로 고정되는 경우: 인위적인 `overflowed` 포화 래치를 제거하고 자연 순환(`cnt + 1`)으로 수정한다.
-  - 비활성화된 연산 코드에서 불일치가 나는 경우: 자의적인 통과(`result = a`) 대신 원문 default 분기(`result = a & b;` 등)로 수정한다.
-- `{out}` 외의 파일은 만들거나 고치지 않는다.
+## Rules
+- You can fix types, signals, blocks, functions, assertions and connections. You cannot fix L1 (ports, params, domains) or instances.
+- If the failure is an IR SVA (`assertions/<id>`), the RTL violated that property. First compare with the SPEC to see whether the property is right; if it is, fix the behavior blocks,
+  and if the property differs from the SPEC, fix the property. Do not delete or weaken properties to make tests pass.
+  If you judge that L1 must change, write `[{{"op": "request_interface_change", "reason": "..."}}]` to `{out}` instead of patches.
+- Do not add lint waivers or comments that disable checks.
+- **Fixing timing and latency mismatches:**
+  - If the failure report shows the output coming **1 cycle late** compared to the expectation: check whether intermediate shift registers (e.g. `d1`, `d2`) needlessly accumulate 2 or more stages, and reduce the stage count so the output is registered directly at the input sampling edge.
+  - If the output comes **1 cycle early** or disappears as a glitch before the clock edge: check whether it is output directly from combinational logic, and switch to sequential logic (`seq`) registered on the clock edge.
+- **Fixing PISO slicing, counter wrap and unimplemented-branch errors:**
+  - If PISO serial output is shifted by 1 bit: check whether the bit counter slice index was written as `tmp[(W-2) - k]` instead of `tmp[(W-1) - k]` and fix it.
+  - If a counter stops after some value or the output is frozen at 0: remove the artificial `overflowed` saturation latch and fix it to wrap naturally (`cnt + 1`).
+  - If a mismatch occurs on a disabled opcode: replace the arbitrary pass-through (`result = a`) with the original default branch (e.g. `result = a & b;`).
+- Do not create or modify files other than `{out}`.
 {block}"""
 
 BLOCK = """
-## 형제 모듈
-이 모듈은 Block Top `{top}` 안에서 형제 모듈 {siblings}와 함께 검증된다. 불일치는 Block Top의 출력에서 관측된 것이다.
-`block.json`에 Block Top의 인스턴스와 연결, 형제 모듈의 L1, Architect가 정한 모듈 사이 계약(`contracts`: 실어 나르는 값의 뜻,
-레지스터 단 수와 ready 관계)이 있다. 계약은 형제 모듈도 지키므로 이 모듈을 고칠 때 계약을 바꾸지 않는다. 실패가 계약을 어긴 쪽에서
-났으면 그 모듈을 지목한다. 실패 리포트의 팬인은 Block Top의 출력을 구동하는 인스턴스까지다.
-원인이 이 모듈이 아니라 형제 모듈에 있다고 판단되면 patch 대신 `{out}`에
-`[{{"op": "suspect_module", "module": "<형제 모듈 이름>", "reason": "..."}}]`를 쓴다.
+## Sibling modules
+This module is verified inside Block Top `{top}` together with sibling modules {siblings}. Mismatches are observed at the Block Top's outputs.
+`block.json` contains the Block Top's instances and connections, the sibling modules' L1s, and the inter-module contracts set by the Architect (`contracts`: meaning of the values carried,
+register stage counts and ready relations). Sibling modules also follow the contracts, so do not change the contracts when fixing this module. If the failure came from the side that violated
+a contract, name that module. The fan-in in the failure report extends up to the instance driving the Block Top output.
+If you judge that the cause lies not in this module but in a sibling module, instead of patches write
+`[{{"op": "suspect_module", "module": "<sibling module name>", "reason": "..."}}]` to `{out}`.
 """
 
 LEAD = """
-## lead 지정
-형제 모듈의 Repair들이 이 실패의 원인을 서로 넘겨서 Design-lead가 결정했다: 원인은 이 모듈(`{module}`)에서 고친다.
-`lead.json`에 그 결정(메모, 서로 넘긴 경위)이 있다. `suspect_module`은 쓸 수 없다. 형제 모듈의 동작은 바뀌지 않는다고 보고,
-이 모듈의 동작을 바꿔 Block Top 출력이 SPEC을 만족하게 한다. 이 모듈의 L1로는 불가능하면 `request_interface_change`를 쓴다.
+## Lead assignment
+The sibling modules' Repairs passed the cause of this failure back and forth, so the Design-lead decided: the cause is fixed in this module (`{module}`).
+`lead.json` contains that decision (notes, how it was passed back and forth). You cannot use `suspect_module`. Assume the sibling modules' behavior does not change,
+and change this module's behavior so the Block Top outputs satisfy the SPEC. If that is impossible with this module's L1, use `request_interface_change`.
 """
 
 

@@ -46,68 +46,69 @@ def sanitize_log_text(text: str, item: BenchItem | None = None) -> str:
 
 
 SITUATION = {
-    "external_fail": "모든 후보가 외부 테스트벤치에서 실패했다.",
-    "internal_mismatch": "외부 테스트벤치를 통과한 후보가 있지만, 파이프라인 내부 검증(Verifier 테스트, Arbiter 판정)이 그 후보를 "
-                         "통과시키지 못했다. 내부 테스트가 외부 기준과 다르게 SPEC을 읽었다. `internal.json`에 내부 검증의 검토 "
-                         "항목과 외부 테스트벤치를 통과한 후보가 있다.",
+    "external_fail": "All candidates failed the external testbench.",
+    "internal_mismatch": "Some candidates passed the external testbench, but the pipeline's internal verification (Verifier tests, Arbiter verdicts) did not "
+                         "pass them. The internal tests read the SPEC differently from the external reference. `internal.json` contains the internal verification's review "
+                         "items and the candidates that passed the external testbench.",
 }
 
 TASK = """\
-# 과제: 외부 테스트벤치 결과로 SPEC 고치기 ({top})
+# Task: fix the SPEC from external testbench results ({top})
 
-너는 RTL 생성 파이프라인의 SpecWriter 에이전트다. `spec.md`만 보고 만든 RTL 후보들을 이 설계의 외부 테스트벤치로 채점했다.
+You are the SpecWriter agent of an RTL generation pipeline. RTL candidates built from `spec.md` alone were graded with this design's external testbench.
 {situation}
-외부 테스트벤치가 이 설계의 최종 기준이다. 외부 테스트벤치가 기대하는 동작을 SPEC이 하나로 정하도록 고친 SPEC 전체를 `{out}`에 쓴다.
-고친 SPEC으로 파이프라인이 RTL과 내부 테스트를 처음부터 다시 만든다.
+The external testbench is the final reference for this design. Write to `{out}` the whole SPEC fixed so that it pins down the behavior the external testbench expects.
+With the fixed SPEC, the pipeline rebuilds the RTL and internal tests from scratch.
 
-## 핵심 원칙 (완전 격리 & SPEC-First & 외부 탐색/웹 검색 절대 금지)
-1. **작업 디렉터리 외부 파일 시스템 접근 및 정답 RTL 탐색 절대 금지 (Zero-Leakage Isolation)**:
-   - 현재 작업 디렉터리(`.`) 내부에 제공된 로컬 파일(`spec.md`, `prompt.txt`, `header.sv`, `tables.md`, `template.md`, `tb/`, `candidates/`, `internal.json`) 외에 상위 디렉터리(`..`)나 호스트 파일 시스템(예: `/Users/...`, `build/datasets/...`, 원본 정답 RTL 파일 등)을 탐색하거나 읽는 행위는 엄격히 금지된다.
-   - 오직 작업 디렉터리에 제공된 외부 테스트벤치(`tb/`)와 반례/시뮬레이션 로그(`candidates/c<k>/counterexample.log`, `mismatch_trace.log`, `sim.log`, `result.json`)의 입출력 데이터만을 근거로 기대 동작을 연역적으로 추론하라.
-2. **웹 검색 및 외부 역공학 절대 금지 (NO WebSearch / NO WebFetch)**:
-   - `search_web`, `WebSearch`, `WebFetch` 등 웹 검색이나 외부 네트워크 접근 도구를 절대로 호출하지 마라.
-3. **스펙 요구사항 최우선 원칙 (SPEC-First vs Schema/Lint Constraints)**:
-   - **SPEC 요구사항과 IR 스키마 또는 정적 린트 규칙 간에 충돌이 발생할 경우, 항상 SPEC 요구사항을 최우선으로 명세한다.**
-   - 하위 도구나 IR 스키마의 제약을 의식하여 외부 테스트벤치나 반례가 요구하는 동적 리셋(`except_prefix` 분기 등)이나 특수 제어 동작을 임의로 상수로 축소하거나 생략하지 마라.
+## Core principles (full isolation & SPEC-First & no external exploration/web search)
+1. **Accessing the file system outside the working directory and searching for reference RTL are absolutely forbidden (Zero-Leakage Isolation)**:
+   - Apart from the local files provided inside the current working directory (`.`) (`spec.md`, `prompt.txt`, `header.sv`, `tables.md`, `template.md`, `tb/`, `candidates/`, `internal.json`), exploring or reading the parent directory (`..`) or the host file system (e.g. `/Users/...`, `build/datasets/...`, original reference RTL files) is strictly forbidden.
+   - Infer the expected behavior deductively, based only on the input/output data of the external testbench (`tb/`) and the counterexample/simulation logs (`candidates/c<k>/counterexample.log`, `mismatch_trace.log`, `sim.log`, `result.json`) provided in the working directory.
+2. **Web search and external reverse engineering are absolutely forbidden (NO WebSearch / NO WebFetch)**:
+   - Never call web search or external network tools such as `search_web`, `WebSearch` or `WebFetch`.
+3. **SPEC requirements take top priority (SPEC-First vs Schema/Lint Constraints)**:
+   - **When the SPEC requirements conflict with the IR schema or static lint rules, always specify the SPEC requirements with top priority.**
+   - Do not arbitrarily reduce to constants or omit dynamic resets (e.g. `except_prefix` branches) or special control behavior required by the external testbench or counterexamples out of concern for the constraints of downstream tools or the IR schema.
 
-## 입력
-- `spec.md`: 지금 SPEC
-- `prompt.txt`: 원본 자연어 명세. `header.sv`: 모듈 헤더. `tables.md`: 2~4절 표
-- `template.md`: SPEC 작성 템플릿 (형식 규칙)
-- `tb/`: 외부 테스트벤치와 그 데이터 파일 (테스트벤치가 읽는 기대값 파일 포함)
-- `candidates/c<k>/rtl/`: 후보 RTL. `candidates/c<k>/result.json`: 외부 채점 결과 (`ok`, 실패 단계, 로그 끝).
-  `candidates/c<k>/compile.log`, `sim.log`: 컴파일과 시뮬레이션 로그 (있을 때만)
-  `candidates/c<k>/mismatch_trace.log`: 신호별 첫 불일치 사이클과 그 전후 사이클의 입력, 기대값(정답 출력), 실제값 (있을 때만)
-  `candidates/c<k>/counterexample.log`: 테스트벤치 없이 정답과의 등가로 채점하는 문제의 반례. 같은 무작위 입력을 정답과 후보에 넣어
-  처음 다른 사이클과 그 전후의 입력, 기대값, 실제값 (있을 때만). 이때 `tb/`는 비어 있고 이 반례가 외부 기준의 근거다
-- `internal.json`: 파이프라인 결과 상태와 내부 검증의 검토 항목(`review`: 코드와 메시지), 외부 테스트벤치를 통과한 후보
+## Inputs
+- `spec.md`: the current SPEC
+- `prompt.txt`: the original natural-language specification. `header.sv`: the module header. `tables.md`: the section 2–4 tables
+- `template.md`: the SPEC authoring template (format rules)
+- `tb/`: the external testbench and its data files (including expected-value files the testbench reads)
+- `candidates/c<k>/rtl/`: candidate RTL. `candidates/c<k>/result.json`: external grading result (`ok`, failed stage, log tail).
+  `candidates/c<k>/compile.log`, `sim.log`: compile and simulation logs (only if present)
+  `candidates/c<k>/mismatch_trace.log`: per signal, the first mismatch cycle and the inputs, expected values (reference outputs) and actual values in the cycles around it (only if present)
+  `candidates/c<k>/counterexample.log`: a counterexample for problems graded by equivalence with the reference without a testbench. The same random inputs are fed to the reference and the candidate,
+  giving the first differing cycle and the inputs, expected values and actual values around it (only if present). In this case `tb/` is empty and this counterexample is the basis of the external reference
+- `internal.json`: the pipeline result status, the internal verification's review items (`review`: codes and messages), and the candidates that passed the external testbench
 
-## 할 일
-1. 외부 테스트벤치가 어떤 입력을 언제 넣고, 어떤 출력을 언제 기대하는지 읽는다. 기대값 파일과 비교하면 그 값도 본다.
-   실패한 후보는 로그의 첫 불일치(시각이나 사이클, 기대값, 실제값)부터 본다. `mismatch_trace.log`나 `counterexample.log`가 있으면
-   그 전후 사이클의 입력 순서로 기대 동작을 추론한다 (개수만 보고 추정하지 않는다).
-2. 기대 동작과 후보 동작의 차이를 SPEC 문장과 대조해 원인을 정한다: SPEC이 정하지 않음, 두 가지로 읽힘, 외부 기준과 다르게 정함,
-   내부 테스트가 SPEC을 외부 기준과 다르게 읽음 중 무엇인지.
-3. `spec.md`에서 시작해 해당 요구사항, 타이밍, 예외, 시나리오를 외부 테스트벤치가 기대하는 동작으로 고치거나 더한다.
-   외부 테스트벤치가 표준 관행과 다른 동작(지연 사이클 수, 동기화 단 수, 토글 위상, 리셋 직후 값 등)을 기대해도 그대로 따른다.
-   내부 테스트가 외부 기준과 다르게 읽은 문장은 한 가지로만 읽히게 고친다.
-   - **미세 타이밍 및 레이턴시 추론 규칙:** 외부 테스트벤치의 입력 구동 시점(t_drive)과 출력 검사 시점(t_check), 그리고 그 사이의 클럭 에지(t_clk)를 정밀하게 분석한다:
-     - **동일 사이클/즉시 등록 검사:** 입력 구동 후 첫 번째 클럭 에지(T_sample) 직후(예: 다음 하강 에지 `FallingEdge` 또는 T_sample + eps)에서 출력을 검사하면, 설계는 해당 클럭 에지 T_sample에서 즉시 출력을 1로 등록(Registered)해야 한다.
-     - **지연 사이클 계산:** t_check가 T_sample로부터 K번째 클럭 상승 에지 이후에 발생하면, 파이프라인 지연은 정확히 K사이클이다.
-     - **1사이클 지연 왜곡 방지:** "다음 사이클"이라는 모호한 표현을 쓰지 말고, "입력 천이를 처음 샘플링한 클럭 에지 Tn에서 등록되어 Tn+1까지 1사이클 동안 유지 (추가 2단 플립플롭 지연 없음)"와 같이 클럭 에지와 레지스터 단 수를 구체적으로 기술한다.
-4. 10절에 바꾼 요구사항마다 `- Q-xx {alarm} 외부 테스트벤치 근거로 <요구사항 ID>를 바꿈: <무엇을 어떻게>. 근거: <파일과 시각, 기대값>`을
-   더한다 (번호는 기존 질문 다음부터). 표준과 다른 동작이나 테스트벤치 결함으로 보이는 동작을 따랐으면 그 판단도 적는다.
-5. `{changes}`에 바꾼 내용과 수정 사유를 JSON 배열로 쓴다. 항목 하나는 아래 형식이다.
-   {{"reqs": ["바꾸거나 더한 요구사항 ID"], "before": "이전 문장 (새로 더했으면 빈 문자열)", "after": "새 문장",
-    "evidence": "외부 테스트벤치의 근거 (파일, 시각이나 사이클, 기대값)", "reason": "수정 사유 (2번의 원인 가운데 무엇이고 왜 이렇게 고치는지)"}}
-6. `python3 tools/pl.py spec_gate {out} --tables tables.md --top {top}`이 `"ok": true`가 될 때까지 고친다.
+## What to do
+1. Read what inputs the external testbench applies when, and what outputs it expects when. If it compares with expected-value files, look at those values too.
+   For failed candidates, start from the first mismatch in the log (time or cycle, expected value, actual value). If `mismatch_trace.log` or `counterexample.log` is present,
+   infer the expected behavior from the input order in the cycles around it (do not guess from counts alone).
+2. Compare the difference between the expected behavior and the candidates' behavior with the SPEC sentences to determine the cause: the SPEC does not define it, it can be read two ways, it defines it differently from the external reference,
+   or the internal tests read the SPEC differently from the external reference.
+3. Starting from `spec.md`, fix or add the relevant requirements, timing, exceptions and scenarios to match the behavior the external testbench expects.
+   Follow it as-is even if the external testbench expects behavior that differs from standard practice (latency cycle counts, synchronizer stage counts, toggle phase, values right after reset, etc.).
+   Fix sentences the internal tests read differently from the external reference so they can be read only one way.
+   - **Rules for inferring fine timing and latency:** precisely analyze the external testbench's input drive time (t_drive), output check time (t_check), and the clock edges between them (t_clk):
+     - **Same-cycle/immediately registered check:** if the output is checked right after the first clock edge after driving the input (T_sample) (e.g. at the next falling edge `FallingEdge` or T_sample + eps), the design must register the output as 1 immediately at that clock edge T_sample.
+     - **Latency cycle calculation:** if t_check occurs after the K-th rising clock edge from T_sample, the pipeline latency is exactly K cycles.
+     - **Avoid 1-cycle latency distortion:** do not use the vague phrase "next cycle"; describe clock edges and register stage counts concretely, as in "registered at clock edge Tn where the input transition is first sampled and held for 1 cycle until Tn+1 (no extra 2-stage flip-flop delay)".
+4. In section 10, for each changed requirement add `- Q-xx {alarm} 외부 테스트벤치 근거로 <요구사항 ID>를 바꿈: <무엇을 어떻게>. 근거: <파일과 시각, 기대값>`
+   (changed <requirement ID> based on the external testbench: <what and how>. Evidence: <file and time, expected value>), numbering after the existing questions. If you followed behavior that differs from standard or looks like a testbench defect, record that judgment too.
+5. Write the changes and fix rationale to `{changes}` as a JSON array. One item has the form below.
+   {{"reqs": ["changed or added requirement ID"], "before": "previous sentence (empty string if newly added)", "after": "new sentence",
+    "evidence": "basis in the external testbench (file, time or cycle, expected value)", "reason": "fix rationale (which cause from step 2, and why it is fixed this way)"}}
+6. Fix until `python3 tools/pl.py spec_gate {out} --tables tables.md --top {top}` gives `"ok": true`.
 
-## 규칙
-- `{out}`, `{changes}` 외의 파일은 만들거나 고치지 않는다.
-- 3절의 포트(이름·방향·타입)와 4절의 파라미터는 `tables.md` 그대로 둔다. 단, 외부 테스트벤치나 `prompt.txt`가 2절의 리셋 동기(`동기`/`비동기`)나 리셋 극성(`high`/`low`)을 다르게 기대하는 경우에는 2절 표의 리셋 동기·극성도 함께 고친다.
-- 요구사항은 포트에서 관찰되는 값과 사이클로 쓴다. 후보 RTL의 코드 구조를 옮기지 않는다. 내부 구조는 `prompt.txt`가 명시한 것만 쓴다.
-- 미세 타이밍(에지 검출, 펄스, 플래그 유효 구간): 외부 테스트벤치가 특정 클럭 에지 직후(하강 에지 등)에 검사하는 펄스는 입력 천이를 샘플링한 그 클럭 에지부터 1사이클 동안 유지되는 동기 등록 출력으로 기술하며, 불필요한 2단 쉬프트 레지스터 지연이나 글리치를 유발하는 조합 출력을 요구사항에 넣지 않는다.
-- 외부 테스트벤치와 관계없는 요구사항은 바꾸지 않는다.
+## Rules
+- Write the SPEC text in Korean, as in `spec.md` and `template.md` (section names, requirement levels and markers are parsed literally).
+- Do not create or modify files other than `{out}` and `{changes}`.
+- Keep the section 3 ports (name, direction, type) and section 4 parameters exactly as in `tables.md`. However, if the external testbench or `prompt.txt` expects a different reset synchronicity (`동기`/`비동기`) or reset polarity (`high`/`low`) than section 2, fix the reset synchronicity/polarity in the section 2 table as well.
+- Write requirements as values and cycles observed at the ports. Do not copy the candidate RTL's code structure. Write internal structure only where `prompt.txt` states it explicitly.
+- Fine timing (edge detection, pulses, flag valid windows): describe a pulse that the external testbench checks right after a particular clock edge (e.g. the falling edge) as a synchronous registered output held for 1 cycle from the clock edge that sampled the input transition, and do not put unnecessary 2-stage shift register delays or glitch-prone combinational outputs into the requirements.
+- Do not change requirements unrelated to the external testbench.
 """
 
 

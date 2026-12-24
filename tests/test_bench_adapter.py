@@ -453,7 +453,7 @@ def test_ext_fix_revise_spec_with_agent_hides_reference_rtl(tmp_path: Path):
     assert "candidates/c0/sim.log" in task.inputs and "tb" in task.inputs
     assert not any("verified" in k or "upstream" in k for k in task.inputs)
 
-    files = {"SpecWriter|외부 테스트벤치": {"out/spec.md": f"@{_revised_spec(tmp_path)}",
+    files = {"SpecWriter|from external testbench results": {"out/spec.md": f"@{_revised_spec(tmp_path)}",
                                          "out/changes.json": json.dumps(CHANGE, ensure_ascii=False)}}
     new, changes, errs, res = ext_fix.revise_spec(item, tmp_path / "ext1", "external_fail", G / "block_spec.md", top_l1, tables,
                                                   "module axis_adapter; endmodule", tb_dir, cands, {}, _fake_roles(tmp_path, files),
@@ -769,9 +769,9 @@ def test_run_sim_model_path_repairs_and_skips_ir(tmp_path: Path):
     from pipeline.scheduler.run import Run
     from experiments.bench.common.runner import extract_candidate_rtl
     spec = _tick_spec(tmp_path)
-    files = {"Verifier|시뮬레이션 모델": {"out/tick_tb.sv": TICK_TB},
+    files = {"Verifier|simulation model": {"out/tick_tb.sv": TICK_TB},
              "Author|failures.json": {"out/tick.sv": TICK_MODEL},
-             "Author|시뮬레이션 모델": {"out/tick.sv": TICK_STUCK}}
+             "Author|simulation model": {"out/tick.sv": TICK_STUCK}}
     run_dir = tmp_path / "run"
     rep = Run(run_dir, spec, _fake_roles(tmp_path, files), isolate=False).execute()
     assert rep["status"] == "pass" and rep["sim_model"], rep
@@ -785,7 +785,7 @@ def test_run_sim_model_path_repairs_and_skips_ir(tmp_path: Path):
 
 def test_run_sim_model_fails_when_repairs_run_out(tmp_path: Path):
     from pipeline.scheduler.run import Run
-    files = {"Verifier|시뮬레이션 모델": {"out/tick_tb.sv": TICK_TB}, "Author|시뮬레이션 모델": {"out/tick.sv": TICK_STUCK}}
+    files = {"Verifier|simulation model": {"out/tick_tb.sv": TICK_TB}, "Author|simulation model": {"out/tick.sv": TICK_STUCK}}
     rep = Run(tmp_path / "run", _tick_spec(tmp_path), _fake_roles(tmp_path, files), isolate=False).execute()
     assert rep["status"] == "failed" and not rep["chosen"]
     assert rep["candidates"]["tick/c0"]["repairs"] == 2 and "TEST FAILED" in rep["candidates"]["tick/c0"]["reason"]
@@ -806,7 +806,7 @@ def test_bench_sim_model_scores_without_ppa(tmp_path: Path):
 endmodule
 """, encoding="utf-8")
     item = BenchItem("rtllm", "tick", "combinational", "tick", "p", "module tick(output o); endmodule", eval=EvalSpec(tb_files=[str(tb)]))
-    files = {"Verifier|시뮬레이션 모델": {"out/tick_tb.sv": TICK_TB}, "Author|시뮬레이션 모델": {"out/tick.sv": TICK_MODEL}}
+    files = {"Verifier|simulation model": {"out/tick_tb.sv": TICK_TB}, "Author|simulation model": {"out/tick.sv": TICK_MODEL}}
     scored = run_and_score(item, tmp_path / "run", tmp_path / "eval", _tick_spec(tmp_path), _fake_roles(tmp_path, files), [], isolate=False)
     assert scored["bench_pass_chosen"] and scored["ppa_chosen"] is None
     assert scored["candidates"]["c0"]["lang"] == "sim_model" and scored["candidates"]["c0"]["ppa"] is None
@@ -831,7 +831,7 @@ endmodule
     # Verifier 응답을 주지 않아도 skip_verifier=True이면 Author + 외부 TB만으로 통과하고, 첫 시도 실패 시 외부 TB 로그로 수리한다.
     files = {
         "Author|failures.json": {"out/tick.sv": TICK_MODEL},
-        "Author|시뮬레이션 모델": {"out/tick.sv": TICK_STUCK},
+        "Author|simulation model": {"out/tick.sv": TICK_STUCK},
     }
     scored = run_and_score(item, tmp_path / "run", tmp_path / "eval", _tick_spec(tmp_path), _fake_roles(tmp_path, files), [],
                            isolate=False, skip_verifier=True)

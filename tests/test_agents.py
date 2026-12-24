@@ -89,8 +89,8 @@ def test_roles_warn_on_same_family():
     from pipeline.agents.roles import load
 
     roles = load()
-    assert roles.agents["author"].model == "gemini-3.8-flash-medium" and roles.counts["author"] == 2   # 2026-10-23 agy CLI, 모든 역할 같은 모델
-    assert roles.warnings() and "Gemini" in roles.warnings()[0]
+    assert roles.agents["author"].model == "qwen3.5-9b:q4" and roles.counts["author"] == 2   # 2026-12-04 Pi + Kapitsa, 모든 역할 같은 모델
+    assert roles.warnings() and "Qwen" in roles.warnings()[0]
 
 
 # ---------------------------------------------------------------- 도구 CLI (작업 디렉터리에 설치된 사본)
@@ -158,6 +158,7 @@ import shutil  # noqa: E402
 import pytest  # noqa: E402
 
 from pipeline.agents.runner import IsolationUnavailable, isolate, sandbox_profile  # noqa: E402
+from pipeline.agents.task import deny_paths, readonly_paths  # noqa: E402
 
 
 def test_workdir_inside_repo_is_refused():
@@ -177,6 +178,34 @@ def test_sandbox_blocks_repo_and_sibling_candidates(tmp_path):
     p = subprocess.run(isolate(cmd, [ROOT, run], [me]), capture_output=True, text=True)
     assert "own-ok" in p.stdout and "정답" not in p.stdout
     assert "README.md: Operation not permitted" in p.stderr and "answer.ir.json: Operation not permitted" in p.stderr
+
+
+@pytest.mark.skipif(not shutil.which("sandbox-exec"), reason="macOS sandbox-exec 없음")
+def test_deny_paths_cover_datasets_and_sibling_repos(tmp_path, monkeypatch):
+    """패키지가 저장소 하위 폴더(src/x)여도 저장소의 데이터셋, 형제 저장소, CHIPDEPT_DENY를 막고 .venv는 읽게 둔다."""
+    proj = tmp_path / "proj"
+    for rel in ("repo/.git", "repo/src/x", "repo/build/datasets", "repo/.venv", "sibling", "extra"):
+        (proj / rel).mkdir(parents=True)
+    for rel in ("repo/build/datasets/gold.v", "repo/.venv/ok", "sibling/gold.v", "extra/gold.v"):
+        (proj / rel).write_text("SECRET" if rel.endswith("gold.v") else "venv-ok")
+    me = tmp_path / "me"
+    me.mkdir()
+    monkeypatch.setenv("CHIPDEPT_DENY", str(proj / "extra"))
+    monkeypatch.setenv("VIRTUAL_ENV", str(proj / "repo/.venv"))
+    deny = deny_paths(proj / "repo/src/x")
+    cmd = ["/bin/sh", "-c", f"cat {proj}/repo/build/datasets/gold.v {proj}/sibling/gold.v {proj}/extra/gold.v; "
+                            f"cat {proj}/repo/.venv/ok; echo x > {proj}/repo/.venv/new; echo ok > w.txt && echo own-ok"]
+    p = subprocess.run(isolate(cmd, deny, [me], readonly_paths(deny)), cwd=me, capture_output=True, text=True)
+    assert "own-ok" in p.stdout and "venv-ok" in p.stdout and "SECRET" not in p.stdout
+    assert p.stderr.count("Operation not permitted") == 4
+
+
+def test_deny_paths_never_include_home(monkeypatch, tmp_path):
+    home = tmp_path / "home"
+    (home / "repo/.git").mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    deny = deny_paths(home / "repo")
+    assert (home / "repo").resolve() in deny and home.resolve() not in deny
 
 
 def test_profile_and_missing_isolation(monkeypatch):
@@ -264,8 +293,8 @@ def test_architect_contracts_and_module_limit(tmp_path):
     (work / "out" / "assumptions.json").write_text(json.dumps({"assumptions": [{"text": "x", "affects": []}]}))
     assert not any("하위 모듈(role module)" in e for e in architect.check(l1)(work))
     assert any("하위 모듈(role module)이 2개" in e for e in architect.check(l1, max_modules=1)(work))
-    assert "1개 이하" in architect.make_task("architect", l1, ROOT / "IMPLEMENTATION.md", max_modules=1).text
-    assert "개 이하" not in architect.make_task("architect", l1, ROOT / "IMPLEMENTATION.md").text
+    assert "at most 1 submodules" in architect.make_task("architect", l1, ROOT / "IMPLEMENTATION.md", max_modules=1).text
+    assert "Use at most" not in architect.make_task("architect", l1, ROOT / "IMPLEMENTATION.md").text
 
 
 def test_author_gets_contracts():

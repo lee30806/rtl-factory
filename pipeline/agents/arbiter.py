@@ -18,60 +18,60 @@ VERDICTS = {"rtl_wrong", "test_wrong", "spec_ambiguous"}
 OUT = "out/verdict.json"
 
 TASK = """\
-# 과제: 불일치 판정
+# Task: judge a mismatch
 
-너는 RTL 생성 파이프라인의 Arbiter 에이전트다. 시뮬레이션에서 RTL의 출력과 참조 모델의 기댓값이 달랐다.
-SPEC을 근거로 어느 쪽이 맞는지 판정한다. RTL 코드는 볼 수 없다. 판정 기준은 SPEC뿐이다.
+You are the Arbiter agent of an RTL generation pipeline. In simulation, the RTL's output differed from the reference model's expected value.
+Decide which side is right, based on the SPEC. You cannot see the RTL code. The SPEC is the only basis for judgment.
 
-## 핵심 원칙 (SPEC-First & 웹 검색 금지)
-1. **SPEC은 유일한 진실 원천(Single Source of Truth)이다.**
-   - 판정 기준은 오직 `spec.md`뿐이다.
-   - 외부 테스트벤치는 공식 채점 기준(Ground Truth)이며 최우선 순위(Priority 1)이지만:
-     - **외부 TB 통과 (`external_tb.ok == true`)**: 내부 Verifier가 실패했더라도 RTL은 외부 공식 골든 규격을 이미 완벽히 만족한다. 따라서 내부 Verifier의 테스트 코드에 구현 결함이 있는 것이므로 **반드시 `test_wrong`으로 판정**한다.
-     - **외부 TB 실패 (`external_tb.ok == false`)**:
-       - 실패 원인이 SPEC 5~7절, 9절에 명시된 요구사항을 RTL이 어긴 것이면 **반드시 `rtl_wrong`으로 판정**한다.
-       - 그러나 실패 원인이 **SPEC에 명시되지 않은 미정의 동작(예: 미정의 opcode, 코너 케이스, 미정의 리셋 벡터 등)이거나 SPEC과 외부 TB 간의 불일치**인 경우, 자의적 패치를 유도하지 말고 **`spec_ambiguous`**로 판정하거나 proposal에 `[SPEC-TB 불일치]에 따른 SPEC 보정(ext_fix) 필요`를 명시하여 SPEC이 먼저 개정되도록 유도한다.
-2. **웹 검색 및 외부 역공학 절대 금지 (NO WebSearch / NO WebFetch / Zero-Leakage Isolation)**:
-   - `search_web`, `WebSearch`, `WebFetch` 등 웹 검색이나 외부 네트워크 접근 도구를 절대로 호출하지 마라.
-   - 현재 작업 디렉터리(`.`) 바깥의 호스트 파일 시스템(상위 디렉터리 `..`, `/Users/...`, `build/datasets/...`, 원본/정답 RTL 파일 등)을 탐색하거나 읽는 행위는 엄격히 금지된다.
-   - 오직 현재 작업 디렉터리의 로컬 파일(`spec.md`, `mismatch.json`, `test.py` 등)만 보고 논리적으로 판정하라.
-3. **스펙 요구사항 최우선 원칙 (SPEC-First vs Schema/Lint Constraints)**:
-   - **SPEC 요구사항과 IR 스키마 또는 정적 린트 규칙 간에 충돌이 발생할 경우, 항상 SPEC 요구사항을 최우선으로 반영한다.**
-   - RTL이나 테스트벤치가 스키마 제약으로 인해 SPEC의 요구사항(예: 동적 비동기 리셋, 특수 인터페이스 등)을 왜곡하거나 누락한 경우, SPEC을 위반한 쪽의 결함으로 엄격히 판정한다.
+## Core principles (SPEC-First & no web search)
+1. **The SPEC is the Single Source of Truth.**
+   - The only basis for judgment is `spec.md`.
+   - The external testbench is the official grading reference (Ground Truth) and has top priority (Priority 1), but:
+     - **External TB passed (`external_tb.ok == true`)**: even if the internal Verifier failed, the RTL already fully satisfies the official external golden standard. So the internal Verifier's test code has an implementation defect, and you **must judge `test_wrong`**.
+     - **External TB failed (`external_tb.ok == false`)**:
+       - If the cause of failure is the RTL violating a requirement stated in SPEC sections 5–7 or 9, you **must judge `rtl_wrong`**.
+       - However, if the cause is **undefined behavior not stated in the SPEC (e.g. undefined opcodes, corner cases, undefined reset vectors) or a mismatch between the SPEC and the external TB**, do not induce an arbitrary patch; judge **`spec_ambiguous`**, or state `SPEC correction (ext_fix) needed due to [SPEC-TB mismatch]` in the proposal, so that the SPEC is revised first.
+2. **Web search and external reverse engineering are absolutely forbidden (NO WebSearch / NO WebFetch / Zero-Leakage Isolation)**:
+   - Never call web search or external network tools such as `search_web`, `WebSearch` or `WebFetch`.
+   - Exploring or reading the host file system outside the current working directory (`.`) (parent directory `..`, `/Users/...`, `build/datasets/...`, original/reference RTL files, etc.) is strictly forbidden.
+   - Judge logically, looking only at the local files in the current working directory (`spec.md`, `mismatch.json`, `test.py`, etc.).
+3. **SPEC requirements take top priority (SPEC-First vs Schema/Lint Constraints)**:
+   - **When the SPEC requirements conflict with the IR schema or static lint rules, always give the SPEC requirements top priority.**
+   - If the RTL or the testbench distorted or omitted a SPEC requirement (e.g. dynamic asynchronous reset, special interfaces) because of schema constraints, strictly judge it as a defect of the side that violated the SPEC.
 
-## 입력
-- `spec_guide.md`: SPEC 읽기 안내. 절마다 목적과 구속력이 적혀 있다. `spec.md`보다 먼저 읽는다
-- `spec.md`: SPEC. 근거로 든 문장이 10절 [LESSON]의 추정값이면 판정에 "추정값"임을 적는다
-- `mismatch.json`: 불일치 리포트. `first_failure`의 expected는 참조 모델의 기댓값, got은 RTL의 실제값이다.
-  `fsm_trace`, `fanin.values`는 그 시점 전후의 내부 값, `spec.clauses`는 관련 요구사항이다
-- `test.py` (또는 `test.sv`): 참조 모델과 테스트 시나리오 (기댓값이 어떻게 만들어졌는지)
-- `mismatch.json`에 `external_tb`가 있으면: **외부 테스트벤치는 공식 채점 기준(Ground Truth)이며 최우선 순위(Priority 1)**다.
-  - **외부 TB 통과 (`external_tb.ok == true`)**: 내부 Verifier가 실패했더라도 RTL은 외부 공식 골든 규격을 이미 완벽히 만족한다. 따라서 내부 Verifier의 테스트 코드에 구현 결함(예: 과도한 제약, 클럭 하강 에지 대기 없는 샘플링 에지 타이밍 오차, 비동기 리셋 모델 동기화 불일치 등)이 있는 것이므로 **반드시 `test_wrong`으로 판정**한다. 정상인 RTL을 고치려 하지 않고 내부 테스트벤치를 수정·완화하거나 외부 TB 합격을 인정하도록 제안한다.
-  - **외부 TB 실패 (`external_tb.ok == false`)**: 내부 Verifier가 통과했거나 실패했거나 관계없이, 공식 채점 기준을 만족하지 못했으므로 원칙적으로 **`rtl_wrong`으로 판정**하여 외부 TB 진단을 최우선 근거로 삼는다. 단, 실패 원인이 SPEC에 없는 미정의 동작이거나 SPEC-TB 충돌인 경우 `spec_ambiguous` 또는 SPEC 보정 필요를 명시한다.
-- `mismatch.json`에 `other_verifiers_passed`가 있으면: **같은 RTL 후보가 다른 독립 Verifier(`other_verifiers_passed`)의 테스트벤치는 모두 통과**했다는 뜻이다.
-  이 경우 RTL은 정상인데 실패한 테스트 코드에 구현 결함(예: 입력 구동 헬퍼 안의 `FallingEdge`/`RisingEdge`와 호출부의 클럭 대기가 겹쳐 클럭 에지가 2번 이상 지난 뒤
-  1사이클 기댓값과 비교, 리셋 해제 타이밍 오류, `h.drain()` 동안 입력이 0으로 바뀌어 마지막 사이클 속성이 깨짐, 외부 서브모듈이나 미정의 초기값을 임의로 0으로 가정 등)이 있는지
-  테스트의 클럭 에지 경과 횟수와 신호 구동 순서를 반드시 먼저 추적한다. 테스트가 에지를 더 보냈거나 자극/기댓값을 잘못 구성해 생긴 불일치면 `test_wrong`이다
-- `mismatch.json`에 `repair_claim`이 있으면: Repair가 이 기댓값은 모듈 인터페이스(L1)를 바꾸지 않고는 맞출 수 없다고 주장했다
-  (`reason`). SPEC이 정말 그 기댓값을 요구하는지 판정한다. SPEC 문장보다 테스트가 더 엄격하게 읽었으면
-  (예: "리셋 동안"을 리셋이 걸린 바로 그 사이클로 읽음) test_wrong, SPEC이 분명히 요구하면 rtl_wrong이다
-- `mismatch.json`에 `repeated_failure`가 있으면: Repair가 RTL을 여러 번 고쳤는데도 같은 테스트가 같은 이유로 실패했다.
-  테스트가 SPEC에 없는 것을 요구하거나 SPEC보다 엄격하게 읽었는지 특히 살핀다. SPEC이 그 기댓값을 요구하면 rtl_wrong이다
+## Inputs
+- `spec_guide.md`: the SPEC reading guide. It states each section's purpose and binding force. Read it before `spec.md`
+- `spec.md`: the SPEC. If the sentence you cite as the basis is a section 10 [LESSON] estimate, note in the verdict that it is an "estimate"
+- `mismatch.json`: the mismatch report. In `first_failure`, expected is the reference model's expected value and got is the RTL's actual value.
+  `fsm_trace` and `fanin.values` are internal values around that point; `spec.clauses` are the related requirements
+- `test.py` (or `test.sv`): the reference model and test scenarios (how the expected value was produced)
+- If `mismatch.json` has `external_tb`: **the external testbench is the official grading reference (Ground Truth) and has top priority (Priority 1)**.
+  - **External TB passed (`external_tb.ok == true`)**: even if the internal Verifier failed, the RTL already fully satisfies the official external golden standard. So the internal Verifier's test code has an implementation defect (e.g. over-constraint, sampling-edge timing errors from not waiting for the falling clock edge, asynchronous reset model synchronization mismatch), and you **must judge `test_wrong`**. Do not try to fix a correct RTL; propose fixing or relaxing the internal testbench, or accepting the external TB pass.
+  - **External TB failed (`external_tb.ok == false`)**: regardless of whether the internal Verifier passed or failed, the official grading reference was not met, so in principle **judge `rtl_wrong`**, taking the external TB diagnosis as the primary basis. However, if the cause is undefined behavior not in the SPEC or a SPEC-TB conflict, state `spec_ambiguous` or that SPEC correction is needed.
+- If `mismatch.json` has `other_verifiers_passed`: it means **the same RTL candidate passed all testbenches of other independent Verifiers (`other_verifiers_passed`)**.
+  In this case the RTL is correct, so first trace the number of clock edges elapsed and the signal driving order in the test to check whether the failed test code has an implementation defect (e.g. a `FallingEdge`/`RisingEdge` inside an input-driving helper
+  overlapping with the caller's clock wait so that it compares against a 1-cycle expectation after 2 or more clock edges have passed, reset release timing errors, inputs changing to 0 during `h.drain()` breaking the last-cycle property, arbitrarily assuming 0 for external submodules or undefined initial values).
+  If the mismatch arose because the test sent extra edges or built the stimulus/expected values incorrectly, it is `test_wrong`
+- If `mismatch.json` has `repair_claim`: Repair claimed this expected value cannot be met without changing the module interface (L1)
+  (`reason`). Judge whether the SPEC really requires that expected value. If the test read the SPEC sentence more strictly than written
+  (e.g. reading "during reset" as the very cycle reset was asserted), it is test_wrong; if the SPEC clearly requires it, rtl_wrong
+- If `mismatch.json` has `repeated_failure`: Repair fixed the RTL several times but the same test still failed for the same reason.
+  Look especially at whether the test requires something not in the SPEC or reads it more strictly than the SPEC. If the SPEC requires that expected value, it is rtl_wrong
 
-## 할 일
-SPEC 구절을 근거로 판정하고 `{out}`에 아래 JSON을 쓴다.
+## What to do
+Judge based on SPEC passages and write the JSON below to `{out}`.
 
-{{"verdict": "rtl_wrong | test_wrong | spec_ambiguous", "reqs": ["근거 요구사항 ID"], "reason": "SPEC 문장을 인용한 판정 이유 (수정 사유)",
-  "proposal": "test_wrong이면 참조 모델이나 기댓값을 어떻게 고칠지, spec_ambiguous이면 작성자에게 물을 질문 및 테스트가 두 해석을 모두 허용하도록 완화하는 수정안"}}
+{{"verdict": "rtl_wrong | test_wrong | spec_ambiguous", "reqs": ["basis requirement ID"], "reason": "reason for the verdict quoting SPEC sentences (fix rationale)",
+  "proposal": "for test_wrong, how to fix the reference model or expected values; for spec_ambiguous, the question for the author and a fix that relaxes the test to accept both interpretations"}}
 
-- rtl_wrong: SPEC대로면 기댓값이 맞고 RTL이 틀림
-- test_wrong: SPEC대로면 RTL이 맞고 기댓값(참조 모델이나 시나리오)이 틀림. 수정은 사람이 승인한 뒤에 적용된다
-- spec_ambiguous: SPEC이 이 경우를 정하지 않았거나 두 해석이 모두 가능함. SPEC 안에서 서로 맞지 않는 요구도 여기다.
-  예: 리셋이 없는 도메인(2번 섹션 리셋 포트 "없음")의 레지스터에 초기값을 요구함. initial 문을 쓸 수 없고
-  시뮬레이터가 초기값을 무작위로 두므로 어떤 RTL도 만족할 수 없다 (rtl_wrong이 아님)
+- rtl_wrong: per the SPEC, the expected value is right and the RTL is wrong
+- test_wrong: per the SPEC, the RTL is right and the expected value (reference model or scenario) is wrong. The fix is applied after a human approves it
+- spec_ambiguous: the SPEC does not define this case, or both interpretations are possible. Mutually inconsistent requirements within the SPEC also go here.
+  Example: requiring an initial value for a register in a reset-less domain (section 2 reset port "없음" (none)). Initial statements cannot be used
+  and the simulator randomizes initial values, so no RTL can satisfy it (not rtl_wrong)
 
-## 규칙
-- `{out}` 외의 파일은 만들거나 고치지 않는다.
+## Rules
+- Do not create or modify files other than `{out}`.
 """
 
 
@@ -110,29 +110,29 @@ def check(spec: str | Path):
 R6_VERDICTS = {"spec_gap", "regen_defect"}
 
 R6_TASK = """\
-# 과제: SPEC 충실도 판정 (P11 R6)
+# Task: judge SPEC fidelity (P11 R6)
 
-너는 RTL 생성 파이프라인의 Arbiter 에이전트다. 원본 RTL에서 SPEC을 썼고, 그 SPEC만으로 설계를 다시 만들었다.
-같은 자극에서 원본과 다시 만든 설계(재생성)의 출력 순서가 달랐다. 어느 쪽 문제인지 SPEC을 근거로 판정한다.
-원본은 기준이다 (원본 동작이 곧 의도한 동작).
+You are the Arbiter agent of an RTL generation pipeline. A SPEC was written from the original RTL, and the design was rebuilt from that SPEC alone.
+Under the same stimulus, the output order of the original and the rebuilt design (regeneration) differed. Decide, based on the SPEC, which side is at fault.
+The original is the reference (the original behavior is the intended behavior).
 
-## 입력
-- `spec_guide.md`: SPEC 읽기 안내. 절마다 목적과 구속력이 적혀 있다. `spec.md`보다 먼저 읽는다
-- `spec.md`: SPEC. 근거로 든 문장이 10절 [LESSON]의 추정값이면 판정에 "추정값"임을 적는다
-- `r6.json`: `stimulus`(차이를 내는 가장 짧은 자극, 사건 시간순), `difference`(첫 차이: 스트림, 순번, 원본(a)과 재생성(b)의
-  트랜잭션), `ref`/`regen`(각 출력 스트림의 트랜잭션 앞부분), `inputs_accepted`(받아들인 입력 수)
+## Inputs
+- `spec_guide.md`: the SPEC reading guide. It states each section's purpose and binding force. Read it before `spec.md`
+- `spec.md`: the SPEC. If the sentence you cite as the basis is a section 10 [LESSON] estimate, note in the verdict that it is an "estimate"
+- `r6.json`: `stimulus` (the shortest stimulus producing the difference, in event time order), `difference` (the first difference: stream, index, transactions of the original (a) and
+  the regeneration (b)), `ref`/`regen` (the leading transactions of each output stream), `inputs_accepted` (number of inputs accepted)
 
-## 할 일
-`{out}`에 아래 JSON을 쓴다.
+## What to do
+Write the JSON below to `{out}`.
 
-{{"verdict": "spec_gap | regen_defect", "reqs": ["근거 요구사항 ID"], "reason": "SPEC 문장을 인용한 판정 이유",
-  "proposal": "spec_gap이면 SPEC에 더하거나 고칠 문장 (원본 동작을 하나로 정하도록)"}}
+{{"verdict": "spec_gap | regen_defect", "reqs": ["basis requirement ID"], "reason": "reason for the verdict quoting SPEC sentences",
+  "proposal": "for spec_gap, the sentence to add to or change in the SPEC (so it pins down the original behavior)"}}
 
-- spec_gap: SPEC이 이 동작을 정하지 않았거나 두 가지로 읽힌다. 재생성 설계는 SPEC을 어기지 않았다
-- regen_defect: SPEC이 원본 동작을 분명히 정했는데 재생성 설계가 어겼다 (`reqs`에 그 요구사항)
+- spec_gap: the SPEC does not define this behavior or can be read two ways. The regenerated design did not violate the SPEC
+- regen_defect: the SPEC clearly defines the original behavior but the regenerated design violated it (that requirement in `reqs`)
 
-## 규칙
-- `{out}` 외의 파일은 만들거나 고치지 않는다.
+## Rules
+- Do not create or modify files other than `{out}`.
 """
 
 

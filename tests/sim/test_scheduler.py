@@ -73,6 +73,22 @@ def test_spec_to_rtl_with_fake_agents(tmp_path):
     assert sorted(_calls(tmp_path)) == ["Architect", "Author", "Author", "Verifier", "Verifier"]
 
 
+def test_first_pass_stops_slower_candidates(tmp_path):
+    """roles.first_pass: Author 묶음과 Verifier 중 하나가 통과하면 느린 나머지(c1, v1)를 기다리지 않고 멈춘다."""
+    import time
+    roles = _roles(tmp_path, _files(tmp_path))
+    roles.first_pass = True
+    roles.agents["author"].env.update(FAKE_SLOW_IN="__c1,verifier__v1", FAKE_SLOW_S="90")   # 모든 역할이 같은 설정
+    t0 = time.monotonic()
+    rep = Run(tmp_path / "run", SPEC, roles, isolate=False).execute()
+    assert rep["status"] == "pass", json.dumps(rep, ensure_ascii=False)[:2000]
+    assert rep["chosen"] == {"axis_adapter_core": 0}
+    assert time.monotonic() - t0 < 80   # 느린 후보(90초)를 기다리지 않음
+    assert sorted(_calls(tmp_path)) == ["Architect", "Author", "Verifier"]   # 멈춘 후보는 파일을 쓰기 전에 끝남
+    state = json.loads((tmp_path / "run" / "state.json").read_text())
+    assert sum(e["kind"] == "first_pass" for e in state["events"]) == 2
+
+
 def test_resume_after_interruption(tmp_path, monkeypatch):
     files = _files(tmp_path)
     run = Run(tmp_path / "run", SPEC, _roles(tmp_path, files), isolate=False)
@@ -187,7 +203,7 @@ def _files_wrong_v1(tmp_path):
         "    h.add_property('bogus', 'sys', lambda s, c: 'always fails' if c == 30 else None, 'ADP-01')\n    await h.start()\n", 1))
     verdict = {"verdict": "test_wrong", "reqs": ["ADP-01"], "reason": "SPEC에 없는 검사", "proposal": "bogus 속성을 지운다"}
     return {"Architect": f["Architect"], "Author": f["Author"],
-            "Verifier|기댓값 수정": {"out/test_axis_adapter.py": f"@{good}"},
+            "Verifier|fix the expected values": {"out/test_axis_adapter.py": f"@{good}"},
             "Verifier|verifier__v1": {"out/test_axis_adapter.py": f"@{bad}"},
             "Verifier": {"out/test_axis_adapter.py": f"@{good}"},
             "Arbiter": {"out/verdict.json": json.dumps(verdict)}}
@@ -211,7 +227,7 @@ def test_approved_expectation_change_revises_test_and_resumes(tmp_path):
     rep = Run(tmp_path / "run", SPEC, _roles(tmp_path, files), isolate=False).execute()
     assert rep["status"] == "pass", json.dumps(rep, ensure_ascii=False)[:3000]
     calls = _calls(tmp_path)
-    assert calls.count("Verifier|기댓값_수정") == 1 and calls.count("Arbiter") == 2   # 수정 한 번, 다시 판정하지 않음
+    assert calls.count("Verifier|fix_the_expected_values") == 1 and calls.count("Arbiter") == 2   # 수정 한 번, 다시 판정하지 않음
     decisions = {p["id"]: p["decision"]["decision"] for p in rep["pending"]}
     assert list(decisions.values()) == ["approved"]   # 한 번 결정으로 두 후보가 함께 풀림
     exp = [r for r in rep["review"] if r["code"] == "EXPECTATION_CHANGE"]
@@ -231,7 +247,7 @@ def test_rejected_expectation_change_goes_to_repair(tmp_path):
     approve.decide(tmp_path / "run", [p["id"] for p in approve.pending(tmp_path / "run")], "rejected", by="design-lead")
     rep = Run(tmp_path / "run", SPEC, _roles(tmp_path, files), isolate=False).execute()
     calls = _calls(tmp_path)
-    assert calls.count("Arbiter") == 2 and "Verifier|기댓값_수정" not in calls   # 다시 판정하지 않고, 테스트도 고치지 않음
+    assert calls.count("Arbiter") == 2 and "Verifier|fix_the_expected_values" not in calls   # 다시 판정하지 않고, 테스트도 고치지 않음
     # 가짜 Repair는 patch를 쓰지 않으므로 게이트에서 실패한다: Repair로 넘어갔다는 증거
     assert rep["status"] == "failed"
     assert all("Repair 실패" in (c["reason"] or "") for c in rep["candidates"].values())
@@ -255,7 +271,7 @@ def test_candidate_diffsim_finds_test_gap_and_verifier_closes_it(tmp_path):
     files = {"Architect": f["Architect"],
              "Author|author__axis_adapter_core__c1": {"out/axis_adapter_core.ir.json": json.dumps(bad_ir)},
              "Author": {"out/axis_adapter_core.ir.json": json.dumps(good_ir)},
-             "Verifier|후보 간 차분": {"out/test_axis_adapter.py": f"@{good_tb}"},
+             "Verifier|cross-candidate differential": {"out/test_axis_adapter.py": f"@{good_tb}"},
              "Verifier": {"out/test_axis_adapter.py": f"@{weak}"},
              "Arbiter": {"out/verdict.json": json.dumps(verdict)}}
     rep = Run(tmp_path / "run", SPEC, _roles(tmp_path, files), isolate=False).execute()
@@ -263,7 +279,7 @@ def test_candidate_diffsim_finds_test_gap_and_verifier_closes_it(tmp_path):
     assert rep["chosen"] == {"axis_adapter_core": 0}
     assert rep["candidates"]["axis_adapter_core/c1"]["status"] == "failed"   # 보강된 테스트 → Arbiter rtl_wrong → Repair(가짜, 실패)
     calls = _calls(tmp_path)
-    assert calls.count("Verifier|후보_간_차분") == 1 and calls.count("Arbiter") == 1
+    assert calls.count("Verifier|cross-candidate_differential") == 1 and calls.count("Arbiter") == 1
     st = json.loads((tmp_path / "run" / "state.json").read_text())
     d = st["steps"]["candidate_diffsim_r0"]["difference"]
     assert d["mode"] == "steady" and d["difference"]["kind"] == "data"
@@ -291,11 +307,11 @@ def test_augmented_test_that_cannot_split_candidates_is_not_adopted(tmp_path):
     files = {"Architect": f["Architect"],
              "Author|author__axis_adapter_core__c1": {"out/axis_adapter_core.ir.json": json.dumps(bad_ir)},
              "Author": {"out/axis_adapter_core.ir.json": json.dumps(good_ir)},
-             "Verifier|후보 간 차분": {"out/test_axis_adapter.py": f"@{weak2}"},
+             "Verifier|cross-candidate differential": {"out/test_axis_adapter.py": f"@{weak2}"},
              "Verifier": {"out/test_axis_adapter.py": f"@{weak}"}}
     rep = Run(tmp_path / "run", SPEC, _roles(tmp_path, files), isolate=False).execute()
     assert rep["status"] == "pass"
-    assert _calls(tmp_path).count("Verifier|후보_간_차분") == 2   # 두 번 시도
+    assert _calls(tmp_path).count("Verifier|cross-candidate_differential") == 2   # 두 번 시도
     assert any(r["code"] == "CANDIDATE_DIFF" and "가르지 못함" in r["message"] for r in rep["review"])
     st = json.loads((tmp_path / "run" / "state.json").read_text())
     assert "tb_history" not in st   # 채택하지 않음
@@ -335,9 +351,9 @@ def _files_conflict(tmp_path):
     fix = [{"op": "set", "target": "blocks/k_data", "field": "body",
             "value": next(b for b in good["blocks"] if b["id"] == "k_data")["body"]}]
     single = _files(tmp_path)
-    return {"Architect|재구성 요청": single["Architect"], "Architect": f["Architect"],
+    return {"Architect|Restructuring request": single["Architect"], "Architect": f["Architect"],
             "Author|__a1": single["Author"], "Author": f["Author"], "Verifier": f["Verifier"],
-            "Repair|lead 지정": {"out/patches.json": json.dumps(fix)},
+            "Repair|Lead assignment": {"out/patches.json": json.dumps(fix)},
             "Repair|repair__axis_adapter_out": {"out/patches.json": json.dumps(
                 [{"op": "suspect_module", "module": "axis_adapter_core", "reason": "데이터가 core에서 틀림"}])},
             "Repair|repair__axis_adapter_core": {"out/patches.json": json.dumps(
@@ -376,7 +392,7 @@ def test_repair_conflict_lead_pins_module(tmp_path):
     rep = Run(run, SPEC, _roles(tmp_path, files), isolate=False).execute()
     assert rep["status"] == "pass", json.dumps(rep, ensure_ascii=False)[:3000]
     calls = _calls(tmp_path)
-    assert calls.count("Repair|lead_지정") == 2 and calls.count("Architect") == 1   # 지정한 모듈의 Repair만, 재구성 없음
+    assert calls.count("Repair|Lead_assignment") == 2 and calls.count("Architect") == 1   # 지정한 모듈의 Repair만, 재구성 없음
     lead = json.loads((run / "work" / "repair__axis_adapter_core__c0__r1" / "lead.json").read_text())
     assert lead["note"] == "shift 양이 core에서 틀림" and lead["module"] == "axis_adapter_core"
     assert sorted(p["decision"]["module"] for p in rep["pending"]) == ["axis_adapter_core"] * 2
@@ -394,7 +410,7 @@ def test_repair_conflict_lead_requests_architect_revision(tmp_path):
     assert rep["status"] == "pass", json.dumps(rep, ensure_ascii=False)[:3000]
     assert rep["chosen"] == {"axis_adapter_core": 0}
     calls = _calls(tmp_path)
-    assert calls.count("Architect|재구성_요청") == 1 and calls.count("Author|__a1") == 2
+    assert calls.count("Architect|Restructuring_request") == 1 and calls.count("Author|__a1") == 2
     conflict = json.loads((run / "work" / "architect__rev1" / "conflict.json").read_text())
     assert conflict[0]["lead_note"] == "출력 시점과 ready를 한 모듈이 정해야 함" and conflict[0]["chain"][0] == "axis_adapter_out"
     assert (run / "work" / "architect__rev1" / "current" / "axis_adapter_out.ir.json").exists()
@@ -414,7 +430,7 @@ def _files_interface_change(tmp_path, verdict):
     bad = f.pop("Verifier|verifier__v1")
     v = {"verdict": verdict, "reqs": ["ADP-01"], "reason": "SPEC보다 엄격한 기댓값" if verdict == "test_wrong" else "SPEC대로임",
          "proposal": "bogus 속성을 지운다"}
-    return {"Architect": f["Architect"], "Author": f["Author"], "Verifier|기댓값 수정": good, "Verifier": bad,
+    return {"Architect": f["Architect"], "Author": f["Author"], "Verifier|fix the expected values": good, "Verifier": bad,
             "Repair": {"out/patches.json": json.dumps([{"op": "request_interface_change", "reason": "리셋 포트를 읽어야 함"}])},
             "Arbiter|__ic__": {"out/verdict.json": json.dumps(v)}}
 
@@ -437,11 +453,11 @@ def test_interface_change_request_goes_to_arbiter_first(tmp_path):
     approve.decide(run, [p["id"] for p in items if p["verifier"] == 0], "approved", by="design-lead")
     rep = Run(run, SPEC, _roles(tmp_path, files), isolate=False).execute()
     assert rep["status"] == "waiting_approval"
-    assert _calls(tmp_path).count("Verifier|기댓값_수정") == 1
+    assert _calls(tmp_path).count("Verifier|fix_the_expected_values") == 1
     approve.decide(run, [p["id"] for p in approve.pending(run)], "approved", by="design-lead")
     rep = Run(run, SPEC, _roles(tmp_path, files), isolate=False).execute()
     assert rep["status"] == "pass", json.dumps(rep, ensure_ascii=False)[:3000]
-    assert _calls(tmp_path).count("Verifier|기댓값_수정") == 2
+    assert _calls(tmp_path).count("Verifier|fix_the_expected_values") == 2
 
 
 def test_interface_change_stands_when_arbiter_says_rtl_wrong(tmp_path):
@@ -500,7 +516,7 @@ def _files_repeat(tmp_path, verdict):
     body = json.loads(f["Author"]["out/axis_adapter_core.ir.json"])
     k = next(b for b in body["blocks"] if b["id"] == "k_ports")["body"]
     v = {"verdict": verdict, "reqs": ["ADP-01"], "reason": "SPEC에 없는 검사", "proposal": "bogus 속성을 지운다"}
-    files = {"Architect": f["Architect"], "Author": f["Author"], "Verifier|기댓값 수정": good, "Verifier": bad,
+    files = {"Architect": f["Architect"], "Author": f["Author"], "Verifier|fix the expected values": good, "Verifier": bad,
              "Arbiter|__repeat__": {"out/verdict.json": json.dumps(v)}}
     for n in range(5):   # Repair r0, r1, ...: 주석만 다른 body (IR 해시가 매번 다름)
         files[f"Repair|__r{n}"] = {"out/patches.json": json.dumps(
@@ -553,7 +569,7 @@ async def quiet_after_reset(dut):
     h.finish()
 ''')
     files["Verifier"] = {"out/test_axis_adapter.py": f"@{quiet}"}
-    files["Repair|lead 지정"] = {"out/patches.json": json.dumps([
+    files["Repair|Lead assignment"] = {"out/patches.json": json.dumps([
         {"op": "set", "target": "blocks/k_ctl", "field": "body", "value": "m_axis_tvalid <= 1'b1;\ns_axis_tvalid_reg <= 1'b0;"},
         {"op": "set", "target": "blocks/k_ctl", "field": "reads", "value": []}])}
     items = _conflicts(tmp_path, files)
@@ -639,7 +655,7 @@ def test_approved_test_fix_refunds_repairs_and_revives_capped_candidate(tmp_path
     body = json.loads(f["Author"]["out/axis_adapter_core.ir.json"])
     k = next(b for b in body["blocks"] if b["id"] == "k_ports")["body"]
     tw = {"verdict": "test_wrong", "reqs": ["ADP-01"], "reason": "SPEC에 없는 검사", "proposal": "bogus 속성을 지운다"}
-    files = {"Architect": f["Architect"], "Author": f["Author"], "Verifier|기댓값 수정": f["Verifier|기댓값 수정"],
+    files = {"Architect": f["Architect"], "Author": f["Author"], "Verifier|fix the expected values": f["Verifier|fix the expected values"],
              "Verifier|verifier__v1": f["Verifier|verifier__v1"], "Verifier": f["Verifier"],
              "Arbiter|__c0__": {"out/verdict.json": json.dumps({**tw, "verdict": "rtl_wrong", "proposal": ""})},
              "Arbiter|__c1__": {"out/verdict.json": json.dumps(tw)}}

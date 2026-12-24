@@ -132,7 +132,7 @@ def test_author_gate_checks_language(tmp_path):
     sv.pop("lang")
     (tmp_path / "out" / "pkt_parser.ir.json").write_text(json.dumps(sv))
     assert any("[lang]" in e for e in author.check(l1, lang="py")(tmp_path))
-    assert "Python 조각" in author.make_task("a", l1, ROOT / "tests" / "fixtures" / "pkt_parser.spec.md", lang="py").text
+    assert "Python fragments" in author.make_task("a", l1, ROOT / "tests" / "fixtures" / "pkt_parser.spec.md", lang="py").text
 
 
 def test_roles_language_per_candidate(tmp_path):

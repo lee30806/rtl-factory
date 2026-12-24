@@ -25,130 +25,130 @@ from pipeline.tb.gen import harness_config, harness_source
 GUIDE = ROOT / "pipeline" / "agents" / "prompts" / "tb_guide.md"
 
 TASK = """\
-# 과제: {module} 모듈의 참조 모델과 테스트 작성
+# Task: write the reference model and tests for the {module} module
 
-너는 RTL 생성 파이프라인의 Verifier 에이전트다. RTL은 볼 수 없다. SPEC과 인터페이스(L1)만 보고, RTL이 SPEC을
-지키는지 판정할 참조 모델과 테스트를 쓴다.
+You are the Verifier agent of an RTL generation pipeline. You cannot see the RTL. Looking only at the SPEC and the interface (L1), you write a reference model and tests
+that judge whether the RTL follows the SPEC.
 
-## 핵심 원칙 (SPEC-First & 웹 검색 금지)
-1. **SPEC은 유일한 진실 원천(Single Source of Truth)이다.**
-   - 무엇이 맞는 동작인지는 오직 `spec.md`가 결정한다. SPEC이 정하지 않은 동작(미정의)이나 "구현에 따름"으로 명시된 부분은 검사하지 않는다.
-2. **웹 검색 및 외부 역공학 절대 금지 (NO WebSearch / NO WebFetch / Zero-Leakage Isolation)**:
-   - `search_web`, `WebSearch`, `WebFetch` 등 웹 검색이나 외부 네트워크 접근 도구를 절대로 호출하지 마라.
-   - 현재 작업 디렉터리(`.`) 바깥의 호스트 파일 시스템(상위 디렉터리 `..`, `/Users/...`, `build/datasets/...`, 원본/정답 RTL 파일 등)을 탐색하거나 읽는 행위는 엄격히 금지된다.
-   - 오직 현재 작업 디렉터리에 제공된 로컬 파일(`spec.md`, `l1.json`, `tb_guide.md` 등)만 참조하여 참조 모델과 테스트를 작성하라.
-3. **스펙 요구사항 최우선 원칙 (SPEC-First vs Schema/Lint Constraints)**:
-   - **SPEC 요구사항과 IR 스키마 또는 정적 린트 규칙 간에 충돌이 발생할 경우, 항상 SPEC 요구사항을 최우선으로 반영한다.**
-   - 참조 모델과 테스트벤치는 임의의 스키마 단순화가 아닌 SPEC 원문의 엄밀한 요구사항을 기준으로 검증해야 한다.
+## Core principles (SPEC-First & no web search)
+1. **The SPEC is the Single Source of Truth.**
+   - Only `spec.md` decides what the correct behavior is. Do not check behavior the SPEC does not define (undefined) or parts stated as "구현에 따름" (implementation-defined).
+2. **Web search and external reverse engineering are absolutely forbidden (NO WebSearch / NO WebFetch / Zero-Leakage Isolation)**:
+   - Never call web search or external network tools such as `search_web`, `WebSearch` or `WebFetch`.
+   - Exploring or reading the host file system outside the current working directory (`.`) (parent directory `..`, `/Users/...`, `build/datasets/...`, original/reference RTL files, etc.) is strictly forbidden.
+   - Write the reference model and tests referring only to the local files provided in the current working directory (`spec.md`, `l1.json`, `tb_guide.md`, etc.).
+3. **SPEC requirements take top priority (SPEC-First vs Schema/Lint Constraints)**:
+   - **When the SPEC requirements conflict with the IR schema or static lint rules, always give the SPEC requirements top priority.**
+   - The reference model and testbench must verify against the rigorous requirements of the SPEC text, not arbitrary schema simplifications.
 
-## 입력
-- `spec_guide.md`: SPEC 읽기 안내. 절마다 목적과 구속력이 적혀 있다. `spec.md`보다 먼저 읽는다
-- `spec.md`: SPEC. 5~7번 섹션의 요구사항, 8번 섹션의 예시 시나리오. 10절 [LESSON]의 추정값도 (필수)로 확정된 계약이라 검사 대상이다.
-  `미정의:` 줄의 입력에는 기대값을 두지 않는다
-- `l1.json`: 동결된 L1 (포트, 번들, 도메인, 파라미터)
-- `harness/{module}_harness.py`: L1에서 생성한 하니스 (읽기만)
-- `tb_guide.md`: 테스트벤치 작성 안내. 먼저 읽는다
+## Inputs
+- `spec_guide.md`: the SPEC reading guide. It states each section's purpose and binding force. Read it before `spec.md`
+- `spec.md`: the SPEC. Requirements in sections 5–7, example scenarios in section 8. Section 10 [LESSON] estimates are also contracts fixed as (필수) (mandatory) and must be checked.
+  Inputs on `미정의:` (undefined) lines get no expected values
+- `l1.json`: the frozen L1 (ports, bundles, domains, parameters)
+- `harness/{module}_harness.py`: the harness generated from L1 (read only)
+- `tb_guide.md`: the testbench authoring guide. Read it first
 
-## 할 일
-1. `tb_guide.md`를 읽는다.
-2. `{out}`에 cocotb 테스트 모듈을 쓴다. `Model` 클래스(참조 모델)와 `@cocotb.test()` 테스트 함수를 둘 이상 둔다.
-   하니스는 `from {module}_harness import make`로 가져온다.
-3. SPEC의 요구사항 ID를 기대 출력, 속성, `cover_protocol` 중 하나 이상으로 모두 실행한다. 8번 섹션의 시나리오는 directed 테스트로 쓴다.
-4. `python3 tools/pl.py model {out} l1.json`이 `"ok": true`가 될 때까지 고친다.
+## What to do
+1. Read `tb_guide.md`.
+2. Write a cocotb test module to `{out}`. Include a `Model` class (reference model) and two or more `@cocotb.test()` test functions.
+   Import the harness with `from {module}_harness import make`.
+3. Exercise every SPEC requirement ID via at least one of expected outputs, properties or `cover_protocol`. Use the section 8 scenarios as directed tests.
+4. Fix until `python3 tools/pl.py model {out} l1.json` gives `"ok": true`.
 
-## 규칙
-- `{out}` 외의 파일은 만들거나 고치지 않는다.
-- SPEC이 정하지 않은 동작(미정의)은 검사하지 않는다.
-- SPEC이 "구현에 따름(검증하지 않음)"이라고 한 값은 검사하지 않는다. 범위로 정한 값은 그 범위로 검사하고, 경계를 좁히거나
-  참고로 적힌 한 값(예: "참조 묶음에서는 7")으로 바꾸지 않는다.
-- **미세 타이밍 샘플링 및 검증 (Check-then-Update 원칙):**
-  - DUT 출력이 동기 등록 출력(`seq`)인 경우, 클럭 상승 에지에서 값이 갱신되므로 검사 시점은 해당 상승 에지 직후(예: `await FallingEdge(dut.clk)` 또는 `#1 step`)여야 한다.
-  - **순차 회로 참조 모델 상태 갱신 순서**: 속성 검사(CycleTracker)에서 현재 사이클의 등록 출력을 먼저 참조 모델의 현재 상태와 비교한 후(`Check`), 그 다음 사이클을 위해 상태 갱신 함수(`step()`)를 호출(`Update`)한다. `step()`을 먼저 호출해 미래 상태(Q_n+1)를 현재 사이클 출력(Q_n)과 비교하는 오류를 범하지 않는다.
-  - 에지 검출 펄스가 특정 클럭 에지 Tn에 1주기 동안 발생하는 경우, Tn과 Tn+1 사이에서 검사해야 하며, 타이밍 엇갈림으로 인해 펄스가 클럭 에지 전에 사라지거나 지나친 후 검사하지 않는다.
+## Rules
+- Do not create or modify files other than `{out}`.
+- Do not check behavior the SPEC does not define (undefined).
+- Do not check values the SPEC marks "구현에 따름(검증하지 않음)" (implementation-defined, not verified). Check values given as a range against that range; do not narrow the bounds or
+  replace them with a single value given for reference (e.g. "7 in the reference bundle").
+- **Fine timing sampling and verification (Check-then-Update principle):**
+  - If a DUT output is a synchronous registered output (`seq`), its value updates on the rising clock edge, so check right after that rising edge (e.g. `await FallingEdge(dut.clk)` or `#1 step`).
+  - **State update order of sequential reference models**: in property checks (CycleTracker), first compare the current cycle's registered output with the reference model's current state (`Check`), then call the state update function (`step()`) for the next cycle (`Update`). Do not make the mistake of calling `step()` first and comparing the future state (Q_n+1) with the current cycle's output (Q_n).
+  - If an edge-detect pulse occurs for one period at clock edge Tn, check between Tn and Tn+1; do not check before the pulse appears at the clock edge or after it has passed due to timing skew.
 """
 
 
 REVISE = """\
-# 과제: {module} 모듈 테스트의 기댓값 수정 (사람 승인됨)
+# Task: fix the expected values of the {module} module tests (human-approved)
 
-너는 RTL 생성 파이프라인의 Verifier 에이전트다. 네가 쓴 테스트 `{out}`가 RTL과 다른 기댓값을 냈고, Arbiter가 SPEC을 근거로
-테스트 쪽이 틀렸다고 판정했다. 사람이 그 수정안을 승인했다. 수정안대로 테스트를 고친다. RTL은 볼 수 없다.
+You are the Verifier agent of an RTL generation pipeline. Your test `{out}` produced expected values different from the RTL, and the Arbiter judged, based on the SPEC,
+that the test side is wrong. A human approved the fix. Fix the test according to the fix. You cannot see the RTL.
 
-## 입력
-- `{out}`: 지금 테스트 (이 파일을 고친다)
-- `approved.json`: 승인된 수정안 목록. 항목마다 근거 요구사항(`reqs`), 판정 이유(`reason`), 수정안(`proposal`),
-  불일치 내용(`first_failure`)이 있다
-- `spec.md`, `l1.json`, `harness/{module}_harness.py`, `tb_guide.md`: 처음 테스트를 쓸 때와 같다
+## Inputs
+- `{out}`: the current test (fix this file)
+- `approved.json`: list of approved fixes. Each item has the basis requirements (`reqs`), the reason for the verdict (`reason`), the fix (`proposal`),
+  and the mismatch (`first_failure`)
+- `spec.md`, `l1.json`, `harness/{module}_harness.py`, `tb_guide.md`: same as when you first wrote the tests
 
-## 할 일
-1. `approved.json`의 수정안이 가리키는 참조 모델, 속성, 시나리오를 SPEC 구절에 맞게 고친다.
-   - 특히 Arbiter가 "1사이클 앞선 기댓값 계산", "동기화 시점 오류", "Check-then-Update 위반"을 지적한 경우, 특정 사이클의 if문 예외 처리로 땜질하지 말고 참조 모델의 호출 구조를 "선 검증 후 갱신(Check-then-Update)" 구조로 근본적으로 개편한다.
-2. 수정안과 관계없는 기댓값은 바꾸지 않는다. 검사를 지우거나 약하게 만드는 것으로 해결하지 않는다.
-   SPEC이 정한 동작은 계속 검사해야 한다.
-3. `python3 tools/pl.py model {out} l1.json`이 `"ok": true`가 될 때까지 고친다.
+## What to do
+1. Fix the reference model, properties and scenarios the fixes in `approved.json` point to so they match the SPEC passages.
+   - In particular, if the Arbiter pointed out "expected value computed 1 cycle ahead", "synchronization timing error" or "Check-then-Update violation", do not patch it with if-statement exceptions for specific cycles; fundamentally restructure the reference model's call structure into "Check-then-Update".
+2. Do not change expected values unrelated to the fixes. Do not resolve it by deleting or weakening checks.
+   SPEC-defined behavior must still be checked.
+3. Fix until `python3 tools/pl.py model {out} l1.json` gives `"ok": true`.
 
-## 규칙
-- `{out}` 외의 파일은 만들거나 고치지 않는다.
+## Rules
+- Do not create or modify files other than `{out}`.
 """
 
 
 AUGMENT = """\
-# 과제: {module} 모듈 테스트 보강 (후보 간 차분)
+# Task: augment the {module} module tests (cross-candidate differential)
 
-너는 RTL 생성 파이프라인의 Verifier 에이전트다. 네 테스트를 모두 통과한 RTL 후보 둘(A, B)에 같은 무작위 자극을 넣었더니
-출력이 달랐다. 테스트가 그 상황을 검사하지 않는다는 뜻이다. RTL은 볼 수 없다.
+You are the Verifier agent of an RTL generation pipeline. Two RTL candidates (A, B) that passed all your tests were given the same random stimulus, and
+their outputs differed. This means your tests do not check that situation. You cannot see the RTL.
 
-## 입력
-- `{out}`: 지금 테스트 (이 파일을 고친다)
-- `diff.json`: 차이 리포트
-  - `mode`: `steady`(처음 리셋 뒤 리셋 없음) 또는 `reset`(중간에 리셋을 넣음)
-  - `difference`: 첫 차이. 출력 번들 트랜잭션 순서에서 몇 번째(`index`)가 어떻게 달랐는지, A와 B의 그 트랜잭션과 직전 몇 개.
-    트랜잭션은 `[도메인, 사이클, 값]`이다. `count`면 한쪽이 트랜잭션을 더 적게 냈다 (멈춤일 수 있다)
-  - `scenario`(있으면): 차이를 유지하는 가장 작은 자극으로 줄인 것. `background`(배경 트래픽)와 `events`(시간순 사건:
-    리셋, 출력 backpressure, 단독 입력). 이 사건들이 차이의 원인이다. 테스트는 이 상황을 재현한다
-  - `events`(scenario가 없을 때): 차이 전 자극 사건 `[도메인, 사이클, 신호, 값]`
-  - `inputs_accepted`: 각 후보가 받은 입력 트랜잭션 수
-  - `previous_attempt`(있으면): 이전에 네가 보강한 테스트를 후보들에 돌린 결과. 모두 실패했으면 테스트의 결함을,
-    모두 통과했으면 상황을 재현하지 못한 것을 먼저 의심한다
-- `spec.md`, `l1.json`, `harness/{module}_harness.py`, `tb_guide.md`: 처음 테스트를 쓸 때와 같다
+## Inputs
+- `{out}`: the current test (fix this file)
+- `diff.json`: the difference report
+  - `mode`: `steady` (no reset after the initial reset) or `reset` (resets inserted midway)
+  - `difference`: the first difference. Which position (`index`) in the output bundle transaction order differed and how, with A's and B's transactions there and a few before it.
+    A transaction is `[domain, cycle, value]`. `count` means one side produced fewer transactions (possibly a stall)
+  - `scenario` (if present): the stimulus reduced to the smallest one that keeps the difference. `background` (background traffic) and `events` (events in time order:
+    resets, output backpressure, standalone inputs). These events cause the difference. The test reproduces this situation
+  - `events` (when there is no scenario): stimulus events before the difference `[domain, cycle, signal, value]`
+  - `inputs_accepted`: the number of input transactions each candidate accepted
+  - `previous_attempt` (if present): results of running your previously augmented test on the candidates. If all failed, first suspect a defect in the test;
+    if all passed, first suspect that it did not reproduce the situation
+- `spec.md`, `l1.json`, `harness/{module}_harness.py`, `tb_guide.md`: same as when you first wrote the tests
 
-## 할 일
-1. `events`와 `difference`로 어떤 상황(예: 프레임 도중 한쪽 리셋, 긴 backpressure 뒤 리셋, pause와 리셋의 조합)에서
-   차이가 났는지 파악한다. 어느 후보가 맞는지는 SPEC으로 판단한다. 다수결이나 짐작으로 정하지 않는다.
-2. SPEC이 그 상황의 출력을 정하면: 그 상황을 재현하는 directed 테스트를 `{out}`에 더한다. 기존 테스트와 기댓값은 그대로 둔다.
-   상황을 일반화해 쓴다 (사이클 번호를 그대로 옮기지 말고, "프레임 도중 리셋" 같은 상황을 만든다).
-   기대 출력이 끝까지 오지 않는 경우(멈춤)도 실패로 잡히게 한다 (`h.drain()`은 기대 출력이 다 올 때까지 기다린다).
-3. SPEC이 정하지 않은 동작이면: 테스트를 바꾸지 말고 `out/diff_verdict.json`에
-   `{{"spec_defined": false, "reason": "SPEC의 어느 부분이 이 상황을 정하지 않는지"}}`를 쓴다.
-4. 테스트를 바꿨으면 `python3 tools/pl.py model {out} l1.json`이 `"ok": true`가 될 때까지 고친다.
+## What to do
+1. From `events` and `difference`, figure out in what situation (e.g. one side reset mid-frame, reset after long backpressure, a combination of pause and reset)
+   the difference arose. Decide which candidate is right by the SPEC. Do not decide by majority vote or guesswork.
+2. If the SPEC defines the output in that situation: add a directed test that reproduces it to `{out}`. Leave existing tests and expected values as they are.
+   Write the situation in general form (do not copy cycle numbers; create a situation like "reset mid-frame").
+   Make sure a case where the expected output never arrives (stall) is also caught as a failure (`h.drain()` waits until all expected outputs arrive).
+3. If the SPEC does not define the behavior: do not change the test; write
+   `{{"spec_defined": false, "reason": "which part of the SPEC leaves this situation undefined"}}` to `out/diff_verdict.json`.
+4. If you changed the test, fix until `python3 tools/pl.py model {out} l1.json` gives `"ok": true`.
 
-## 규칙
-- `out/` 밖의 파일은 만들거나 고치지 않는다.
+## Rules
+- Do not create or modify files outside `out/`.
 """
 
 DIFF_VERDICT = "out/diff_verdict.json"
 
 SPEC_UPDATE = """\
-# 과제: {module} 모듈 테스트를 개정된 SPEC에 맞추기
+# Task: update the {module} module tests to the revised SPEC
 
-너는 RTL 생성 파이프라인의 Verifier 에이전트다. SPEC이 개정되었다(사람 승인). 네 테스트 `{out}`를 새 SPEC에 맞춘다. RTL은 볼 수 없다.
+You are the Verifier agent of an RTL generation pipeline. The SPEC was revised (human-approved). Update your test `{out}` to the new SPEC. You cannot see the RTL.
 
-## 입력
-- `{out}`: 지금 테스트 (이전 SPEC 기준. 이 파일을 고친다)
-- `spec.md`: 새 SPEC, `spec_old.md`: 이전 SPEC
-- `spec_diff.json`: 바뀐 것. `added`, `removed`, `changed`(요구사항 ID), `scenarios_added`, `scenarios_changed`, `scenarios_removed`
-- `l1.json`, `harness/{module}_harness.py`, `tb_guide.md`: 처음 테스트를 쓸 때와 같다
+## Inputs
+- `{out}`: the current test (based on the previous SPEC; fix this file)
+- `spec.md`: the new SPEC, `spec_old.md`: the previous SPEC
+- `spec_diff.json`: what changed. `added`, `removed`, `changed` (requirement IDs), `scenarios_added`, `scenarios_changed`, `scenarios_removed`
+- `l1.json`, `harness/{module}_harness.py`, `tb_guide.md`: same as when you first wrote the tests
 
-## 할 일
-1. 바뀐 요구사항의 기댓값, 속성을 새 SPEC대로 고친다. 더해진 요구사항은 검사를 더하고, 지워진 요구사항의 검사는 뺀다.
-2. 더해지거나 바뀐 예시 시나리오(8번 섹션)는 directed 테스트로 쓴다. DV에서 찾은 기능 버그는 이 시나리오로 들어온다.
-3. 바뀌지 않은 요구사항의 검사는 그대로 둔다.
-4. 고칠 것이 없으면(바뀐 내용이 이 테스트와 관계없으면) 테스트를 바꾸지 말고 `out/diff_verdict.json`에
-   `{{"no_change": true, "reason": "..."}}`를 쓴다.
-5. 테스트를 바꿨으면 `python3 tools/pl.py model {out} l1.json`이 `"ok": true`가 될 때까지 고친다.
+## What to do
+1. Fix the expected values and properties of changed requirements per the new SPEC. Add checks for added requirements and remove checks for removed ones.
+2. Write added or changed example scenarios (section 8) as directed tests. Functional bugs found in DV come in through these scenarios.
+3. Leave checks of unchanged requirements as they are.
+4. If there is nothing to fix (the changes are unrelated to this test), do not change the test; write
+   `{{"no_change": true, "reason": "..."}}` to `out/diff_verdict.json`.
+5. If you changed the test, fix until `python3 tools/pl.py model {out} l1.json` gives `"ok": true`.
 
-## 규칙
-- `out/` 밖의 파일은 만들거나 고치지 않는다.
+## Rules
+- Do not create or modify files outside `out/`.
 """
 
 
@@ -157,75 +157,76 @@ def out_rel(module: str, tb_lang: str = "cocotb") -> str:
 
 
 INOUT_NOTE = """
-## 양방향 패드 (inout)
-`l1.json`의 inout 포트 P는 하니스에서 세 포트로 다룬다. 테스트가 구동하는 바깥 장치의 값 `P_pad_o`와 구동 여부 `P_pad_oe`(입력),
-패드에 보이는 값 `P_pad_val`(출력, 블록이 구동하면 블록의 값, 아무도 구동하지 않으면 풀업으로 1). 바깥 장치는 약하게 구동하므로
-블록과 동시에 구동하면 블록의 값이 보인다. 참조 모델의 입력과 출력도 이 이름으로 쓴다.
+## Bidirectional pads (inout)
+An inout port P in `l1.json` is handled in the harness as three ports: the value the test-driven external device outputs, `P_pad_o`, and whether it drives, `P_pad_oe` (inputs),
+and the value seen on the pad, `P_pad_val` (output: the block's value if the block drives, 1 via pull-up if nobody drives). The external device drives weakly, so
+if it drives simultaneously with the block, the block's value is seen. Use these names for the reference model's inputs and outputs too.
 """
 
 CELLS_NOTE = """
-## 제공 외부 서브모듈 (`cells/`)
-`cells/` 디렉터리에 블록 내부에서 인스턴스화되는 외부 서브모듈(메모리, 연산기 등)의 RTL 파일이 들어 있다.
-외부 서브모듈의 초기값이나 읽기/쓰기 동작이 출력에 영향을 주면 해당 파일을 읽고 참조 모델이나 기댓값에 반영한다.
+## Provided external submodules (`cells/`)
+The `cells/` directory contains RTL files of external submodules (memories, arithmetic units, etc.) instantiated inside the block.
+If an external submodule's initial values or read/write behavior affect the outputs, read that file and reflect it in the reference model or expected values.
 """
 
 SV_TASK = """\
-# 과제: {module} 모듈의 SystemVerilog 자체 판정 테스트벤치 작성
+# Task: write a self-checking SystemVerilog testbench for the {module} module
 
-너는 RTL 생성 파이프라인의 Verifier 에이전트다. RTL은 볼 수 없다. SPEC과 인터페이스(L1)만 보고, RTL이 SPEC을
-지키는지 판정할 SystemVerilog-2012 테스트벤치를 `{out}`에 쓴다.
+You are the Verifier agent of an RTL generation pipeline. You cannot see the RTL. Looking only at the SPEC and the interface (L1), write a SystemVerilog-2012 testbench
+to `{out}` that judges whether the RTL follows the SPEC.
 
-## 입력
-- `spec_guide.md`: SPEC 읽기 안내. 절마다 목적과 구속력이 적혀 있다. `spec.md`보다 먼저 읽는다
-- `spec.md`: SPEC. 5~7번 섹션의 요구사항, 8번 섹션의 예시 시나리오. 10절 [LESSON]의 추정값도 (필수)로 확정된 계약이라 검사 대상이다.
-  `미정의:` 줄의 입력에는 기대값을 두지 않는다
-- `l1.json`: 동결된 L1 (포트, 번들, 도메인, 파라미터)
+## Inputs
+- `spec_guide.md`: the SPEC reading guide. It states each section's purpose and binding force. Read it before `spec.md`
+- `spec.md`: the SPEC. Requirements in sections 5–7, example scenarios in section 8. Section 10 [LESSON] estimates are also contracts fixed as (필수) (mandatory) and must be checked.
+  Inputs on `미정의:` (undefined) lines get no expected values
+- `l1.json`: the frozen L1 (ports, bundles, domains, parameters)
 
-## 규칙
-- 첫 줄에 `` `timescale 1ns/1ps ``를 쓰고, 최상위 테스트벤치 모듈 이름은 `test_{module}`로 하며 `{module}`을 인스턴스화한다.
-- 클럭이 있는 순차 모듈은 활성 클럭 에지와 겹치지 않는 비활성 에지(예: `posedge` 도메인이면 `@(negedge clk)`)에서 입력과 리셋을 구동하고,
-  출력 검사는 활성 에지 직전이나 `@(posedge clk); #1;` 뒤에 수행해 시뮬레이터 레이스 컨디션이 없게 한다.
-- 5~7절의 모든 (필수) 요구사항과 8절의 예시 시나리오(directed 테스트) 및 무작위 자극 테스트를 포함한다.
-- 불일치가 하나라도 발생하면 `$display("TEST FAILED: [test=%s] [req=%s] [cycle=%0d] expected=%0h got=%0h", ...);`를 출력하고 즉시 `$finish;`로 끝낸다.
-- 모든 검사를 통과하면 `$display("TEST PASSED");`를 출력하고 `$finish;`로 끝낸다.
-- 설계가 멈춰도 시뮬레이션이 끝나도록 별도 `initial` 블록에 충분한 시간 뒤 `$display("TEST FAILED: SIM_TIMEOUT"); $finish;` 워치독을 둔다.
-- `$fatal`, DPI, 외부 파일 입출력, 마크다운 코드 울타리는 쓰지 않는다.
-- `{out}` 외의 파일은 만들거나 고치지 않는다.
+## Rules
+- Write `` `timescale 1ns/1ps `` on the first line, name the top-level testbench module `test_{module}`, and instantiate `{module}`.
+- For clocked sequential modules, drive inputs and reset on the inactive edge that does not coincide with the active clock edge (e.g. `@(negedge clk)` for a `posedge` domain),
+  and check outputs just before the active edge or after `@(posedge clk); #1;`, so there are no simulator race conditions.
+- Include all (필수) (mandatory) requirements in sections 5–7, the section 8 example scenarios (directed tests), and random stimulus tests.
+- If even one mismatch occurs, print `$display("TEST FAILED: [test=%s] [req=%s] [cycle=%0d] expected=%0h got=%0h", ...);` and end immediately with `$finish;`.
+- If all checks pass, print `$display("TEST PASSED");` and end with `$finish;`.
+- So that the simulation ends even if the design stalls, put a watchdog `$display("TEST FAILED: SIM_TIMEOUT"); $finish;` after ample time in a separate `initial` block.
+- Do not use `$fatal`, DPI, external file I/O, or markdown code fences.
+- Do not create or modify files other than `{out}`.
 """
 
 SV_REVISE = """\
-# 과제: {module} 모듈 SystemVerilog 테스트벤치의 기댓값 수정 (사람 승인됨)
+# Task: fix the expected values of the {module} module SystemVerilog testbench (human-approved)
 
-너는 RTL 생성 파이프라인의 Verifier 에이전트다. 네가 쓴 테스트벤치 `{out}`가 RTL과 다른 기댓값을 냈고, Arbiter가 SPEC을 근거로
-테스트 쪽이 틀렸다고 판정했다. 사람이 그 수정안을 승인했다. 수정안대로 `{out}`를 고친다. RTL은 볼 수 없다.
+You are the Verifier agent of an RTL generation pipeline. Your testbench `{out}` produced expected values different from the RTL, and the Arbiter judged, based on the SPEC,
+that the test side is wrong. A human approved the fix. Fix `{out}` according to the fix. You cannot see the RTL.
 
-## 입력
-- `{out}`: 지금 테스트벤치 (이 파일을 고친다)
-- `approved.json`: 승인된 수정안 목록 (`reqs`, `reason`, `proposal`, `first_failure`)
-- `spec.md`, `spec_guide.md`, `l1.json`: 처음 테스트를 쓸 때와 같다
+## Inputs
+- `{out}`: the current testbench (fix this file)
+- `approved.json`: list of approved fixes (`reqs`, `reason`, `proposal`, `first_failure`)
+- `spec.md`, `spec_guide.md`, `l1.json`: same as when you first wrote the tests
 
-## 할 일
-1. `approved.json`의 수정안이 가리키는 기댓값, 클럭/리셋 구동 타이밍, 시나리오를 SPEC 구절에 맞게 고친다.
-2. 수정안과 관계없는 검사는 그대로 유지하고, 통과 시 `$display("TEST PASSED");`, 실패 시 `$display("TEST FAILED: ...");`와 `$finish;` 규칙을 지킨다.
-3. `{out}` 외의 파일은 만들거나 고치지 않는다.
+## What to do
+1. Fix the expected values, clock/reset driving timing and scenarios the fixes in `approved.json` point to so they match the SPEC passages.
+2. Keep checks unrelated to the fixes as they are, and follow the rules: `$display("TEST PASSED");` on pass, `$display("TEST FAILED: ...");` and `$finish;` on failure.
+3. Do not create or modify files other than `{out}`.
 """
 
 SV_SPEC_UPDATE = """\
-# 과제: {module} 모듈 SystemVerilog 테스트벤치를 개정된 SPEC에 맞추기
+# Task: update the {module} module SystemVerilog testbench to the revised SPEC
 
-너는 RTL 생성 파이프라인의 Verifier 에이전트다. SPEC이 개정되었다(사람 승인). 네 테스트벤치 `{out}`를 새 SPEC에 맞춘다. RTL은 볼 수 없다.
+You are the Verifier agent of an RTL generation pipeline. The SPEC was revised (human-approved). Update your testbench `{out}` to the new SPEC. You cannot see the RTL.
 
-## 입력
-- `{out}`: 지금 테스트벤치 (이전 SPEC 기준. 이 파일을 고친다)
-- `spec.md`: 새 SPEC, `spec_old.md`: 이전 SPEC
-- `spec_diff.json`: 바뀐 요구사항과 시나리오 목록
-- `l1.json`: 동결된 L1
+## Inputs
+- `{out}`: the current testbench (based on the previous SPEC; fix this file)
+- `spec.md`: the new SPEC, `spec_old.md`: the previous SPEC
+- `spec_diff.json`: list of changed requirements and scenarios
+- `l1.json`: the frozen L1
 
-## 할 일
-1. 바뀐 요구사항과 시나리오의 기댓값을 새 SPEC대로 고친다.
-2. 고칠 것이 없으면 `{out}`를 바꾸지 말고 `out/diff_verdict.json`에 `{{"no_change": true, "reason": "..."}}`를 쓴다.
-3. `out/` 밖의 파일은 만들거나 고치지 않는다.
+## What to do
+1. Fix the expected values of changed requirements and scenarios per the new SPEC.
+2. If there is nothing to fix, do not change `{out}`; write `{{"no_change": true, "reason": "..."}}` to `out/diff_verdict.json`.
+3. Do not create or modify files outside `out/`.
 """
+
 
 STUB_DIR = (ROOT / "pipeline" / "emitter" / "stubs").resolve()
 

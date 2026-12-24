@@ -18,70 +18,70 @@ GUIDE = ROOT / "pipeline" / "agents" / "prompts" / "ir_guide.md"
 EXAMPLES = [ROOT / "tests" / "fixtures" / "pkt_parser.ir.json", ROOT / "tests" / "fixtures" / "pkt_rx_top.ir.json"]
 PY_EXAMPLES = [ROOT / "tests" / "fixtures" / "py" / "pkt_parser.ir.json", ROOT / "tests" / "fixtures" / "py" / "py_ops.ir.json"]
 LANG_NOTE = {
-    "sv": "- 조각 언어: SystemVerilog. `lang`은 쓰지 않거나 `\"sv\"`로 둔다\n",
-    "py": ("- 조각 언어: Python. IR 최상위에 `\"lang\": \"py\"`를 쓰고, body와 cond는 `guide.md`의 \"Python 조각\" 절을 따른다. "
-           "`reads`와 `writes`는 툴이 계산하므로 쓰지 않아도 된다. 예시는 `examples/py/`\n"),
+    "sv": "- Fragment language: SystemVerilog. Omit `lang` or set it to `\"sv\"`\n",
+    "py": ("- Fragment language: Python. Write `\"lang\": \"py\"` at the IR top level; body and cond follow the \"Python fragments\" section of `guide.md`. "
+           "The tool computes `reads` and `writes`, so you need not write them. Examples are in `examples/py/`\n"),
 }
 
 TASK = """\
-# 과제: {module} 모듈의 IR 작성
+# Task: write the IR of the {module} module
 
-너는 RTL 생성 파이프라인의 Author 에이전트다. 동결된 L1을 받아 이 모듈의 동작(L2, L3)을 IR로 쓴다.
+You are the Author agent of an RTL generation pipeline. Given a frozen L1, you write this module's behavior (L2, L3) as IR.
 
-## 핵심 원칙 (SPEC-First & 웹 검색 금지)
-1. **SPEC은 유일한 진실 원천(Single Source of Truth)이다.**
-   - 무엇이 맞는 동작인지는 오직 `spec.md`가 결정한다.
-   - SPEC에 없는 동작을 임의로 지어내지 않는다. 미정의 동작은 부록(원문 명세)을 따르거나 가장 단순한 기본 동작을 선택한다.
-2. **웹 검색 및 외부 역공학 절대 금지 (NO WebSearch / NO WebFetch / Zero-Leakage Isolation)**:
-   - `search_web`, `WebSearch`, `WebFetch` 등 웹 검색이나 외부 네트워크 접근 도구를 절대로 호출하지 마라.
-   - 현재 작업 디렉터리(`.`) 바깥의 호스트 파일 시스템(상위 디렉터리 `..`, `/Users/...`, `build/datasets/...`, 원본/정답 RTL 파일 등)을 탐색하거나 읽는 행위는 엄격히 금지된다.
-   - 모든 설계와 구현은 오직 현재 작업 디렉터리에 제공된 로컬 파일(`spec.md`, `l1.json`, `guide.md` 등)에 기반하여 연역적으로만 수행하라.
-3. **미사용 입력 포트 처리 (L1 동결 보존)**:
-   - SPEC L1에 정의되었으나 기능상 불필요한 미사용 입력 포트가 있더라도 포트를 누락시키지 않는다.
-   - Verilator `UNUSEDSIGNAL` 린트 경고를 방지하기 위해 내부 블록에 `unused_sink = ^unused_port` 또는 더미 연산을 포함하여 L1 인터페이스를 완벽히 유지하라.
-4. **스펙 요구사항 최우선 원칙 (SPEC-First vs Schema/Lint Constraints)**:
-   - **SPEC 요구사항과 IR 스키마 또는 정적 린트 규칙 간에 충돌이 발생할 경우, 항상 SPEC 요구사항을 최우선으로 반영한다.**
-   - SPEC이 런타임 입력 신호(예: `except_prefix`)에 따라 달라지는 동적 리셋 값이나 복합 초기화 수식을 요구할 경우, 스키마나 린트 제약을 핑계로 상수로 임의 축소하거나 `request_interface_change`를 내지 마라.
-   - 신호 선언의 `reset` 필드에 동적 삼항 연산식(`(except_prefix ? val1 : val2)`)을 직접 기술하거나, 순차 블록 내부에서 SPEC이 명시한 동작을 그대로 구현하여 SPEC의 요구사항을 반드시 온전히 충족시켜야 한다.
+## Core principles (SPEC-First & no web search)
+1. **The SPEC is the Single Source of Truth.**
+   - Only `spec.md` decides what the correct behavior is.
+   - Do not invent behavior not in the SPEC. For undefined behavior, follow the appendix (original specification) or choose the simplest default behavior.
+2. **Web search and external reverse engineering are absolutely forbidden (NO WebSearch / NO WebFetch / Zero-Leakage Isolation)**:
+   - Never call web search or external network tools such as `search_web`, `WebSearch` or `WebFetch`.
+   - Exploring or reading the host file system outside the current working directory (`.`) (parent directory `..`, `/Users/...`, `build/datasets/...`, original/reference RTL files, etc.) is strictly forbidden.
+   - Do all design and implementation deductively, based only on the local files provided in the current working directory (`spec.md`, `l1.json`, `guide.md`, etc.).
+3. **Unused input ports (preserve the frozen L1)**:
+   - Even if an input port defined in the SPEC L1 is functionally unnecessary, do not drop the port.
+   - To avoid the Verilator `UNUSEDSIGNAL` lint warning, include `unused_sink = ^unused_port` or a dummy operation in an internal block and keep the L1 interface fully intact.
+4. **SPEC requirements take top priority (SPEC-First vs Schema/Lint Constraints)**:
+   - **When the SPEC requirements conflict with the IR schema or static lint rules, always give the SPEC requirements top priority.**
+   - If the SPEC requires a dynamic reset value or compound initialization expression that depends on a runtime input signal (e.g. `except_prefix`), do not arbitrarily reduce it to a constant or issue `request_interface_change` on the pretext of schema or lint constraints.
+   - Write the dynamic ternary expression (`(except_prefix ? val1 : val2)`) directly in the signal declaration's `reset` field, or implement the SPEC-stated behavior as-is inside the sequential block, so that the SPEC requirement is fully met.
 
-## 입력
-- `l1.json`: 동결된 L1 (module, role, params, domains, ports){children}
-- `spec_guide.md`: SPEC 읽기 안내. 절마다 목적과 구속력(계약·제약·근거·참조)이 적혀 있다. `spec.md`보다 먼저 읽는다
-- `spec.md`: SPEC. 5~7절과 9절이 계약, 1절과 부록이 문맥, 10절이 근거다. 10절의 [LESSON](추정값)과 [SPEC 재검토 알람](의도된 비표준
-  구조)을 먼저 확인해 어디가 추정이고 어디가 일부러 표준과 다른지 알고 나서 5~9절을 구현한다. 둘 다 바꾸지 않는다
-- `guide.md`: IR 작성 안내. 먼저 읽는다
-- `examples/`: 다른 모듈의 IR 예시 (형식 참고용)
+## Inputs
+- `l1.json`: the frozen L1 (module, role, params, domains, ports){children}
+- `spec_guide.md`: the SPEC reading guide. It states each section's purpose and binding force (contract, constraint, rationale, reference). Read it before `spec.md`
+- `spec.md`: the SPEC. Sections 5–7 and 9 are contracts, section 1 and the appendix are context, section 10 is rationale. First check the section 10 [LESSON] (estimated values) and [SPEC 재검토 알람] (SPEC review alarm: intentionally non-standard
+  structures) items to learn which parts are estimates and which deliberately differ from standard, then implement sections 5–9. Change neither
+- `guide.md`: the IR authoring guide. Read it first
+- `examples/`: IR examples of other modules (for format reference)
 
-## 할 일
-1. `spec_guide.md`와 `guide.md`를 읽는다.
-2. L1을 그대로 포함하고 L2(types, signals, 출력 포트의 kind/reset)와 L3(blocks, 필요하면 functions와 assertions)를 채운 IR 전체를 `{out}`에 JSON으로 쓴다.
-3. `python3 tools/pl.py validate {out} --l1 l1.json{lib_arg}`가 `"ok": true`가 될 때까지 고친다.
+## What to do
+1. Read `spec_guide.md` and `guide.md`.
+2. Write the full IR to `{out}` as JSON, containing the L1 unchanged and filling in L2 (types, signals, output port kind/reset) and L3 (blocks, and functions and assertions if needed).
+3. Fix until `python3 tools/pl.py validate {out} --l1 l1.json{lib_arg}` gives `"ok": true`.
 
-## 규칙
-{lang_note}- `{out}` 외의 파일은 만들거나 고치지 않는다.
-- SPEC에 없는 동작을 지어내지 않는다. SPEC이 정하지 않은 세부는 부록(원문 명세)이 정하면 그것을, 없으면 단순한 쪽을 고른다.
-- SPEC이나 부록(원문)이 이름 붙인 내부 레지스터·메모리 배열·인스턴스는 그 이름 그대로 쓴다.
-  원본 IP의 테스트벤치가 계층 경로로 내부 신호를 읽는 경우가 있어, 이름을 바꾸면 맞는 설계도 채점에서 실패한다.
-- 5절 요구사항 줄 아래의 `| 조건 | 출력 |` 표는 그 요구사항의 일부다. 모든 행을 구현한다.
-- 비표준 동기화 지연이나 추가 파이프라인/포인터 레지스터 단 수라도 SPEC(5, 6, 9절)이 요구한 사항이면 표준 관행과 다르더라도 **반드시 SPEC이 요구한 레지스터 단 수와 지연 시점을 그대로 지킨다**.
-- **미세 타이밍 및 레지스터 단 수 준수:**
-  - SPEC(6절 TIM-xx)에 명시된 레이턴시와 타이밍을 엄격히 준수한다.
-  - **에지 검출 및 펄스 출력 패턴:**
-    - SPEC이 1클럭 사이클 펄스 출력을 요구할 때:
-      - 동기 등록 출력: `r_prev <= in; out <= in && !r_prev;` (Non-blocking 대입으로 클럭 에지 Tn에서 `out`이 1로 세트되어 Tn+1까지 유지됨).
-      - 불필요하게 `d1 <= in; d2 <= d1; out <= d1 && !d2;`처럼 입력을 2단 쉬프트 레지스터로 지연시키지 않는다. CDC 동기화 셀(`2ff`, `cdc_sync`)이 아닌 일반 단일 클럭 도메인 내부 신호에 다단 지연을 추가하면 테스트벤치의 1사이클 기대 시점을 놓치게 된다.
-    - SPEC 6절(`TIM-xx`)이 "클럭 에지에 동기화되어 1사이클 동안 유지"라고 규정하면 `comb` 블록이 아닌 `seq` 블록의 레지스터로 구동한다. 반대로 "입력 변화 즉시 조합 함수로 출력"이라고 명시된 경우에만 `comb`로 구현한다.
-  - **PISO 시프트 레지스터 인덱싱 준수:**
-    - $W$비트 병렬 데이터를 MSB부터 LSB(`MSB to LSB`)로 직렬 출력할 때 카운터 k in [0, W-1]에 대해 직렬 출력 비트는 반드시 `tmp[(W-1) - k]` (8비트인 경우 `tmp[3'd7 - bit_cnt]`)로 슬라이스한다. `tmp[(W-2) - k]` (`tmp[6 - bit_cnt]`)와 같은 1비트 오프셋 오류를 범하지 않는다.
-  - **N비트 카운터 자연 순환(Modulo Wrap-around) 준수:**
-    - N비트 카운터는 SPEC이나 원문이 명시적으로 포화 래치(sticky/saturation latch)를 요구하지 않는 한 $2^N-1$ 이후 $0$으로 자연 순환(`cnt <= cnt + 1`)하도록 구현하며, 자의적으로 `overflowed` 레지스터를 도입해 출력을 영구 고정하지 않는다.
-  - **미구현/비활성화 분기의 Default Fall-through 준수:**
-    - 매크로 등으로 꺼진 연산 코드는 자의적 pass-through(`result <= a`)를 하지 않고 원문 아키텍처 기본 분기(`default: result = a & b;` 등)를 타도록 작성한다.
+## Rules
+{lang_note}- Do not create or modify files other than `{out}`.
+- Do not invent behavior not in the SPEC. For details the SPEC does not define, use what the appendix (original specification) defines; otherwise choose the simpler option.
+- Use internal registers, memory arrays and instances named by the SPEC or the appendix (original) with exactly those names.
+  The original IP's testbench sometimes reads internal signals via hierarchical paths, so renaming makes even a correct design fail grading.
+- The `| 조건 | 출력 |` (condition | output) table under a section 5 requirement line is part of that requirement. Implement every row.
+- Even for a non-standard synchronization latency or extra pipeline/pointer register stage count, if the SPEC (sections 5, 6, 9) requires it, **always keep exactly the register stage count and latency timing the SPEC requires**, even if it differs from standard practice.
+- **Follow fine timing and register stage counts:**
+  - Strictly follow the latency and timing stated in the SPEC (section 6, TIM-xx).
+  - **Edge detection and pulse output pattern:**
+    - When the SPEC requires a 1-clock-cycle pulse output:
+      - Synchronous registered output: `r_prev <= in; out <= in && !r_prev;` (with non-blocking assignment, `out` is set to 1 at clock edge Tn and held until Tn+1).
+      - Do not needlessly delay the input through a 2-stage shift register like `d1 <= in; d2 <= d1; out <= d1 && !d2;`. Adding multi-stage delay to ordinary signals inside a single clock domain (not CDC synchronizer cells `2ff`, `cdc_sync`) misses the testbench's expected 1-cycle timing.
+    - If SPEC section 6 (`TIM-xx`) states "synchronized to the clock edge and held for 1 cycle", drive it from a register in a `seq` block, not a `comb` block. Conversely, use `comb` only when it explicitly states "output as a combinational function immediately on input change".
+  - **Follow PISO shift register indexing:**
+    - When serially outputting $W$-bit parallel data MSB first (`MSB to LSB`), for counter k in [0, W-1] the serial output bit must be sliced as `tmp[(W-1) - k]` (for 8 bits, `tmp[3'd7 - bit_cnt]`). Do not make a 1-bit offset error like `tmp[(W-2) - k]` (`tmp[6 - bit_cnt]`).
+  - **Follow natural N-bit counter wrap-around (modulo):**
+    - Unless the SPEC or the original explicitly requires a sticky/saturation latch, implement an N-bit counter to wrap naturally to $0$ after $2^N-1$ (`cnt <= cnt + 1`), and do not arbitrarily introduce an `overflowed` register that permanently freezes the output.
+  - **Follow default fall-through for unimplemented/disabled branches:**
+    - Opcodes turned off by macros etc. must not do an arbitrary pass-through (`result <= a`); write them to take the original architecture's default branch (e.g. `default: result = a & b;`).
 {contracts}"""
 
-CONTRACTS = """- `contracts.json`: Architect가 정한, 이 모듈과 형제 모듈 사이 연결의 계약. `carries`(실어 나르는 값의 뜻)와
-  `timing`(레지스터 단 수, ready 관계, 보관 개수)을 그대로 지킨다. 형제 모듈은 다른 Author가 같은 계약을 보고 쓴다.
-  SPEC의 블록 전체 지연을 두 모듈에 어떻게 나눴는지는 계약이 정한다.
+CONTRACTS = """- `contracts.json`: the contracts, set by the Architect, for connections between this module and sibling modules. Keep `carries` (meaning of the values carried) and
+  `timing` (register stage count, ready relation, buffered count) exactly. Sibling modules are written by other Authors from the same contracts.
+  The contracts decide how the SPEC's whole-block latency is split between the two modules.
 """
 
 
@@ -102,7 +102,7 @@ def make_task(name: str, l1: dict, spec: str | Path, children: dict[str, dict] |
     for cname, cl1 in (children or {}).items():
         inputs[f"lib/{cname}.ir.json"] = json.dumps(cl1, ensure_ascii=False, indent=1)
     text = TASK.format(module=module, out=out_rel(module),
-                       children="\n- `lib/`: 인스턴스로 쓰는 자식 모듈의 L1" if children else "",
+                       children="\n- `lib/`: L1s of child modules used as instances" if children else "",
                        lib_arg=" --lib lib" if children else "", lang_note=LANG_NOTE[lang],
                        contracts=CONTRACTS if contracts else "")
     if contracts:

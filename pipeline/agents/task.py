@@ -5,7 +5,8 @@
 - 쓰기 범위: 실행 전후 스냅숏을 비교해 범위 밖 변경이 있으면 결과를 거부한다 (런타임 훅에 기대지 않음)
 - 재시도: check(작업 디렉터리)가 오류를 내면 오류를 TASK.md에 붙여 retries번까지 다시 실행한다
 - 기록: `.task.json`에 실행마다의 종료 코드, 시간, 출력 끝부분, 검사 결과를 남긴다 (실행 ID별 보관, 재현용)
-- 격리: 에이전트 프로세스는 저장소와 같은 실행의 다른 작업 디렉터리(다른 후보, 다른 역할)를 읽거나 쓸 수 없다.
+- 격리: 에이전트 프로세스는 저장소 전체와 형제 저장소(deny_paths), 같은 실행의 다른 작업 디렉터리(다른 후보, 다른 역할)를
+  읽거나 쓸 수 없다.
   작업 디렉터리는 저장소 밖(RUNS, 기본 ~/.cache/rtl-factory/runs)에 둔다. 저장소 안에 두면 거부한다.
 """
 from __future__ import annotations
@@ -13,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -34,10 +36,27 @@ class QuotaExceeded(RuntimeError):
     pass
 
 
+def deny_paths(root: Path = ROOT) -> list[Path]:
+    """에이전트가 읽거나 쓰지 못하게 막을 곳: root와 그것이 속한 저장소 전체(원본 데이터셋, 정답, 이전 결과), 형제 저장소가
+    있는 상위 디렉터리, Claude 세션 기록, CHIPDEPT_DENY(os.pathsep으로 구분)의 경로. 홈이나 그 위는 에이전트 CLI가
+    실행되지 않으므로 저장소·상위 디렉터리로 잡지 않는다."""
+    repo = next((p for p in (root, *root.parents) if (p / ".git").exists()), root)
+    deny = [root, *(p for p in (repo, repo.parent) if not Path.home().is_relative_to(p))]
+    deny.append(Path.home() / ".claude" / "projects")
+    deny += [Path(p).expanduser() for p in os.environ.get("CHIPDEPT_DENY", "").split(os.pathsep) if p]
+    return list(dict.fromkeys(p.resolve() for p in deny))
+
+
+def readonly_paths(deny: list[Path]) -> list[Path]:
+    """막은 곳 안에 있지만 읽어야 하는 Python 가상환경 (저장소의 .venv를 PATH에 둔 실행)."""
+    envs = [Path(p).resolve() for p in (sys.prefix, os.environ.get("VIRTUAL_ENV")) if p]
+    return [e for e in dict.fromkeys(envs) if any(e != d and e.is_relative_to(d) for d in deny)]
+
+
 RETRY = """
 
-## 이전 시도의 검사 결과 ({n}번째 재시도)
-결과가 검사를 통과하지 못했다. 아래 오류를 고쳐라.
+## Check results of the previous attempt (retry {n})
+The result did not pass the checks. Fix the errors below.
 
 {errors}
 """
@@ -125,22 +144,27 @@ def restore(task: Task, work: Path, before: dict[str, str], exclude: tuple[str, 
 
 
 def run_task(cfg: AgentConfig, task: Task, work: Path, check: Callable[[Path], list[str]] | None = None,
-             retries: int = 0, run_root: Path | None = None) -> TaskResult:
+             retries: int = 0, run_root: Path | None = None, cancel=None) -> TaskResult:
     """작업 하나를 실행한다. check는 작업 디렉터리를 보고 오류 목록을 돌려준다 (빈 목록이면 통과).
-    run_root는 같은 실행의 작업 디렉터리들이 모인 곳이다. 에이전트는 그 안에서 자기 작업 디렉터리만 볼 수 있다."""
+    run_root는 같은 실행의 작업 디렉터리들이 모인 곳이다. 에이전트는 그 안에서 자기 작업 디렉터리만 볼 수 있다.
+    cancel(threading.Event)이 켜지면 agent를 멈추고 재시도하지 않는다."""
     work = work.resolve()
     sandbox = None
     if task.isolate:
         if work.is_relative_to(ROOT.resolve()):
             raise ValueError(f"작업 디렉터리를 저장소 안에 둘 수 없음 (격리): {work}")
-        sandbox = ([ROOT, (run_root or work.parent).resolve()], [work])
+        deny = deny_paths()
+        sandbox = ([*deny, (run_root or work.parent).resolve()], [work], readonly_paths(deny))
     prepare(task, work)
     exclude = tuple(task.write_scope) + ("TASK.md", ".task.json")
     before = snapshot(work, exclude)
     text, runs, errors, t0 = task.text, [], [], time.monotonic()
     attempts = 0
     for attempts in range(1, retries + 2):
-        r = run_agent(cfg, work, text, sandbox=sandbox)
+        r = run_agent(cfg, work, text, sandbox=sandbox, cancel=cancel)
+        if cancel is not None and cancel.is_set():
+            errors = ["취소됨: 다른 후보가 먼저 통과함"]
+            break
         if not r.exit_ok and any(q in r.stderr_tail + r.stdout_tail for q in QUOTA_PATTERNS):
             # 한도 문구가 있는 줄을 남긴다 (첫 줄은 런타임의 다른 안내일 수 있음)
             line = next((ln for ln in (r.stderr_tail + "\n" + r.stdout_tail).splitlines() if any(q in ln for q in QUOTA_PATTERNS)), "")

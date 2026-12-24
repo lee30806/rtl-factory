@@ -22,6 +22,7 @@ class Roles:
     limits: dict[str, int]
     author_langs: tuple[str, ...] = ("sv",)
     tb_lang: str = "cocotb"              # Verifier 테스트벤치 언어: cocotb (기본) 또는 sv
+    first_pass: bool = False             # Author 후보 묶음, Verifier 중 하나가 통과하면 나머지를 기다리지 않고 멈춤
 
     def lang_of(self, c: int) -> str:
         """Author 후보 c의 조각 언어."""
@@ -43,4 +44,4 @@ def load(path: str | Path = ROOT / "config" / "roles.json") -> Roles:
     roles = {r: agents[c["agent"]] for r, c in raw["roles"].items()}
     tb_lang = raw.get("tb_lang") or raw["roles"].get("verifier", {}).get("lang") or "cocotb"
     return Roles(roles, {r: c.get("count", 1) for r, c in raw["roles"].items()}, raw.get("limits", {}),
-                 tuple(raw["roles"].get("author", {}).get("langs") or ("sv",)), str(tb_lang))
+                 tuple(raw["roles"].get("author", {}).get("langs") or ("sv",)), str(tb_lang), bool(raw.get("first_pass", False)))

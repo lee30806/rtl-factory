@@ -152,7 +152,7 @@ def test_every_spec_reader_gets_the_reading_guide():
     from pipeline.agents import arbiter, architect, author, repair, sim_model, verifier
     from pipeline.agents.task import SPEC_GUIDE
 
-    assert SPEC_GUIDE.exists() and "## 10. 열린 질문" in SPEC_GUIDE.read_text(encoding="utf-8")
+    assert SPEC_GUIDE.exists() and "## 10. Open questions" in SPEC_GUIDE.read_text(encoding="utf-8")
     l1 = {"module": "m", "role": "block_top", "params": [], "domains": [], "ports": [{"name": "a", "dir": "input", "type": "logic"},
                                                                                      {"name": "y", "dir": "output", "type": "logic"}]}
     spec = Path("spec.md")

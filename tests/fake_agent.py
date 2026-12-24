@@ -21,7 +21,7 @@ if mode == "good":
     validate()
 elif mode == "bad_then_good":
     # 첫 실행은 틀린 파일, 재시도(TASK.md에 검사 결과 포함)에서 고침
-    if "이전 시도의 검사 결과" in (cwd / "TASK.md").read_text():
+    if "Check results of the previous attempt" in (cwd / "TASK.md").read_text():
         out.write_text(FIX.read_text())
     else:
         out.write_text('{"module": "pkt_parser"}')
@@ -46,11 +46,11 @@ elif mode == "task_escape":
     (cwd / "input.txt").write_text("changed")
 elif mode == "task_escape_once":   # 첫 시도에만 입력을 고치고 쓰기 범위 밖에 파일을 만듦
     (cwd / "out" / "result.txt").write_text("done")
-    if "이전 시도의 검사 결과" not in (cwd / "TASK.md").read_text():
+    if "Check results of the previous attempt" not in (cwd / "TASK.md").read_text():
         (cwd / "input.txt").write_text("changed")
         (cwd / "notes.txt").write_text("x")
 elif mode == "task_retry":
-    good = "이전 시도의 검사 결과" in (cwd / "TASK.md").read_text()
+    good = "Check results of the previous attempt" in (cwd / "TASK.md").read_text()
     (cwd / "out" / "result.txt").write_text("good" if good else "bad")
 elif mode == "task_tools":
     r = subprocess.run([sys.executable, "tools/pl.py", "validate", "in/ir.json"], capture_output=True, text=True)
@@ -68,13 +68,16 @@ elif mode == "roles":
     if os.environ.get("FAKE_DELAY"):   # 실행이 진행 중인 동안 다른 일을 시험하려고 (Seat 초기화 등)
         import time
         time.sleep(float(os.environ["FAKE_DELAY"]))
+    if any(m and m in str(cwd) for m in os.environ.get("FAKE_SLOW_IN", "").split(",")):   # 일부 후보만 느리게 (first_pass 시험)
+        import time
+        time.sleep(float(os.environ["FAKE_SLOW_S"]))
     # FAKE_FILES: {"Architect": {"상대 경로": 내용 또는 "@원본 파일"}, "Author": {...}, ...}. 스케줄러 흐름 시험용.
     # FAKE_LOG가 있으면 실행한 역할을 한 줄씩 남긴다 (재개 시험에서 다시 실행됐는지 보려고).
     task = (cwd / "TASK.md").read_text()
     # 키가 "역할|표지"면 과제 본문이나 작업 디렉터리 이름에 표지가 있을 때만 맞는다 (먼저 적은 키가 우선).
     for role, files in json.loads(os.environ["FAKE_FILES"]).items():
         name, _, marker = role.partition("|")
-        if f"{name} 에이전트" in task and (marker in task or marker in str(cwd)):
+        if f"{name} agent" in task and (marker in task or marker in str(cwd)):
             if os.environ.get("FAKE_LOG"):
                 with open(os.environ["FAKE_LOG"], "a") as f:
                     f.write(role.replace(" ", "_") + "\n")

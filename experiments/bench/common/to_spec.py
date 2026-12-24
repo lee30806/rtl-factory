@@ -179,134 +179,134 @@ def port_reset_traits(prompt_text: str, port: str) -> tuple[str | None, bool | N
     return active, is_async
 
 BENCH_SPEC_TASK = """\
-# 과제: 벤치마크 문제 {top}의 10개 섹션 SPEC 쓰기
+# Task: write the 10-section SPEC for benchmark problem {top}
 
-너는 RTL 생성 파이프라인의 SpecWriter 에이전트다. 벤치마크 자연어 명세(`prompt.txt`)와 모듈 헤더(`header.sv`)를 읽고
-파이프라인 표준 10개 섹션 SPEC(`{out}`)을 작성한다.
-이 SPEC만 보고 Architect, Author, Verifier 에이전트들이 설계를 처음부터 구현하고 검증한다.
+You are the SpecWriter agent of an RTL generation pipeline. Read the benchmark natural-language specification (`prompt.txt`) and the module header (`header.sv`), and
+write the pipeline's standard 10-section SPEC (`{out}`).
+The Architect, Author and Verifier agents implement and verify the design from scratch looking only at this SPEC.
 
-## 입력
-- `template.md`: SPEC 작성 템플릿. 형식 규칙(제목, 10개 섹션 이름과 순서, 요구사항 ID 줄, 시나리오 표, 열린 질문)을 그대로 따른다
-- `tables.md`: 모듈 헤더와 원문에서 추출한 2~4절 초기 표. 3절의 포트(이름·방향·타입)와 4절의 파라미터는 헤더 계약이므로 그대로 유지하되, 2절의 리셋 동기(`동기`/`비동기`)나 리셋 극성(`high`/`low`)이 `prompt.txt` 원문 설명과 다르면 `prompt.txt` 원문에 맞게 2절 표를 바로잡는다. 리셋 동기는 원문이 동기/비동기(synchronous/asynchronous)라는 말이나 감응 목록 코드로 밝힌 경우만 명시로 본다. "클럭 상승 에지에서 rst가 인가되면" 같은 동작 서술은 명시가 아니므로 `비동기`를 유지하고 열린 질문에 [LESSON]으로 남긴다
-- `prompt.txt`: 벤치마크 원본 자연어 명세 전문
-- `header.sv`: 포트와 파라미터가 선언된 모듈 헤더
-- `notes.json`: 고정 파라미터, 매크로 상수, 재사용 하위 셀 정보, 제공 include에 정의되지 않은 구성 매크로(`config_macros`),
-  원문이 이름을 붙여 설명한 내부 레지스터·단(`named_registers`), 원문이 이름을 말한 하위 모듈 인스턴스(`named_instances`)
-- `figures/`: `prompt.txt`가 `![](./figures/...)`로 참조하는 그림 (있을 때만). 블록도, FSM 상태 전이도, 타이밍도다. Read 도구로 열어 보고
-  상태 이름, 전이 조건, 신호 순서처럼 그림에만 있는 정보를 5~8절에 글로 옮긴다. 그림을 보지 않고 그 부분을 비워 두지 않는다.
+## Inputs
+- `template.md`: the SPEC authoring template. Follow its format rules (title, names and order of the 10 sections, requirement ID lines, scenario tables, open questions) exactly
+- `tables.md`: initial section 2–4 tables extracted from the module header and the original text. The section 3 ports (name, direction, type) and section 4 parameters are the header contract, so keep them as-is; but if the reset synchronicity (`동기`/`비동기`) or reset polarity (`high`/`low`) in section 2 differs from the description in the `prompt.txt` original, correct the section 2 table to match `prompt.txt`. Treat reset synchronicity as explicit only when the original states it with the words synchronous/asynchronous or with sensitivity-list code. A behavioral description such as "when rst is asserted on the rising clock edge" is not explicit, so keep `비동기` and record it under open questions as [LESSON]
+- `prompt.txt`: the full original benchmark natural-language specification
+- `header.sv`: the module header declaring ports and parameters
+- `notes.json`: fixed parameters, macro constants, reused sub-cell info, configuration macros not defined in the provided includes (`config_macros`),
+  internal registers/stages the original names and describes (`named_registers`), and submodule instances the original names (`named_instances`)
+- `figures/`: figures that `prompt.txt` references as `![](./figures/...)` (only if present). They are block diagrams, FSM state transition diagrams and timing diagrams. Open them with the Read tool and
+  transcribe information found only in the figures, such as state names, transition conditions and signal order, into sections 5–8 as text. Do not leave those parts empty without looking at the figures.
 
-## 할 일
-`{out}`에 10개 섹션 SPEC을 쓴다.
-- **완전 격리 및 외부 탐색/웹 검색 절대 금지 (Zero-Leakage Isolation / NO WebSearch / NO WebFetch):** 현재 작업 디렉터리(`.`) 내부에 제공된 로컬 파일(`template.md`, `tables.md`, `prompt.txt`, `header.sv`, `notes.json`, `figures/`) 외에 상위 디렉터리(`..`)나 호스트 파일 시스템(예: `/Users/...`, `build/datasets/...`, 원본 정답 RTL 파일 등)을 탐색하거나 읽는 행위는 엄격히 금지되며, 웹 검색 도구(`search_web`, `WebSearch`, `WebFetch`)도 절대 호출하지 않는다.
-- **쓰기 범위 엄수 및 임시 파일 정리:** 필요한 모든 최종 산출물은 오직 `{out}` (또는 `out/` 디렉터리 내부)에 작성한다. 작업 디렉터리 루트(`.`)에 임시 파일(예: `.sv`, `.py`, `.txt` 등)을 생성해서는 안 되며, 스크립트 실행이나 임시 처리가 필요한 경우 `/tmp`나 `out/` 하위를 사용하거나 완료 전에 반드시 삭제해야 한다.
-- **원문은 요약본이 아니라 계약의 근거다:** 외부 채점은 `prompt.txt`를 보고 만든 정답과 모든 출력을 사이클 단위 또는 형식 등가로
-  비교한다. 원문의 레지스터 비트 맵, 주소·명령 디코드, 상태 비트, 내부 레지스터 이름과 단 구성, 기본값은 하나도 빼지 않고 5·7·9절에
-  옮긴다. 파이프라인은 완성된 SPEC 뒤에 원문 전문을 `## 부록 A. 원문 명세`로 자동으로 붙이지만, 5~9절에 없는 요구사항은
-  검증되지 않으므로 부록이 있다는 것을 생략의 근거로 삼지 않는다.
-- 작성 후 벤치 검사(`PROMPT_COVERAGE`)가 `prompt.txt`의 식별자·비트 범위·수치 리터럴 중 SPEC에 없는 것을 알려 주면, 그 항목을
-  5절 디코드 표, 7절 경계 조건, 9절 필수 구조 가운데 맞는 곳에 넣는다.
-- 제목은 반드시 `# {top} SPEC`으로 쓴다.
-- **2절, 3절, 4절은 `tables.md`를 기준으로 넣되, 3절의 포트(이름·방향·타입)와 4절의 파라미터는 바꾸지 않는다.** 단, `prompt.txt` 원문이 리셋 동기(`동기`/`비동기`, 동기/비동기라는 말이나 감응 목록 코드로만 명시)나 리셋 극성(`high`/`low`)을 `tables.md` 2절과 다르게 명시한 경우에는 `prompt.txt` 원문에 맞게 2절 표의 리셋 동기·극성을 수정한다.
-- 1절 (`## 1. 목적과 범위`): 모듈의 목적을 한 문단으로 설명하고, 범위 밖 항목을 명시한다.
-  - **동작 흐름 소절:** `prompt.txt`에 처리 순서 서술(Processing Flow, 동작 개요, 단계별 설명)이 있으면 1절 끝에 `### 동작 흐름`
-    소절을 두고 그 서술을 요약하지 않고 옮긴다 (문장 수 제한 없음). 5~7절 요구사항의 근거 문맥이 되어 Author가 해석할 여지를 줄인다.
-  - **파라미터 값이 본문 수치보다 우선한다:** `header.sv`의 파라미터 기본값과 `prompt.txt` 본문의 구체 수치(깊이, 포인터 폭, 주소 비트 수)가 어긋나면 파라미터 값을 따른다. 테스트벤치는 헤더로 인스턴스하므로 파라미터가 실제 계약이고,
-    본문 수치는 다른 설정의 예시로 읽는다. 포인터 폭·주소 폭처럼 파라미터에서 유도되는 수는 파라미터 값으로 다시 계산해 5·7·9절에 쓴다
-    (`notes.json`의 `param_conflicts`가 찾은 충돌이다). 충돌 사실과 택한 값은 10절에 `- Q-xx [LESSON] ...`으로 남긴다.
-  - **구성 매크로는 제공 include의 정의 여부를 따른다:** `prompt.txt`가 "X가 정의되면(활성화되면) ... 정의되지 않으면 ..."처럼
-    매크로로 갈리는 두 구성을 설명하고 `notes.json`의 `config_macros.undefined`에 그 매크로가 있으면, 정의되지 않은 쪽 구성을 구현
-    대상으로 삼는다. 채점은 제공 include로 컴파일한 정답과 비교하므로 정의된 쪽을 고르면 맞는 설계가 실패한다. 정의되지 않은 쪽이 단순 통과(pass-through)라도 그대로 쓰고,
-    정의된 쪽 동작은 1절 범위 밖에 적으며 10절에 `- Q-xx [LESSON] ...`으로 남긴다. 두 구성 중 무엇을 골랐는지 9절 필수 구조에도 적는다.
-    - **비활성화/미구현 연산 코드의 아키텍처 디폴트 분기 유지 (중요):** `ifdef` 또는 매크로 미정의로 인해 특정 연산(예: `DIV`, `DIVU` 등)이 비활성화되거나 미구현된 경우, 임의로 피연산자 단순 통과(`result = a`)와 같은 자의적 대체값을 지어내어 명세화하지 않는다. 비활성화된 연산 코드는 원문 프롬프트나 골든 설계가 명시한 아키텍처 기본 분기(예: `default:` 분기인 `result = a & b` 등)로 자연스럽게 fall-through되도록 5절 디코드 표 및 9절에 명시한다.
-  - **N비트 카운터 자연 순환(Modulo Wrap-around) 기본 원칙:**
-    - `prompt.txt`에서 N비트 카운터(예: `rcnt[3:0]`, `cnt` 등)의 동작을 명시할 때, 원문이 명시적으로 "포화 래치(sticky saturation latch: 특정 최댓값 도달 후 정지 또는 상수 유지)"를 요구하지 않는 한, $2^N-1$ 도달 후 다음 클럭에서 $0$으로 자연 순환(natural modulo-$2^N$ wrap-around: $15 \to 0$)하는 것을 기본 계약으로 명세한다. 자의적으로 `overflowed` 레지스터나 포화 래치를 도입하여 카운트를 영구 중단하거나 출력을 상수로 고정하지 않는다.
-  - **스펙 요구사항 최우선 원칙 (SPEC-First vs Schema/Lint Constraints):**
-    - 원본 명세(`prompt.txt`)의 동작 요구사항과 IR 스키마 또는 정적 린트 규칙 간에 충돌이 발생할 경우, 항상 원본 명세의 요구사항을 최우선으로 SPEC에 반영한다.
-    - 동적 리셋(`except_prefix`에 따른 리셋 벡터 분기)이나 복합 초기화, 특수 버스 타이밍 등 하위 도구가 다루기 까다로운 구조라도 원본 명세를 임의로 상수로 축소하거나 생략하지 말고 온전히 5~7절 및 9절에 명세한다.
-  - **미참조 팬텀 포트 처리:**
-    - `header.sv`에는 선언되어 있으나 `prompt.txt` 본문이나 외부 테스트벤치에서 전혀 언급·구동되지 않는 팬텀 포트(예: Verilog 내부 function 인자가 모듈 헤더로 오인 복사된 경우 등)는 3절 인터페이스 표의 선언을 유지하되, 내부 핵심 동작에 불필요한 게이팅 조건을 걸지 않도록 명시한다.
-- 5절 (`## 5. 기능 요구사항`): `- REQ-01 (필수) ...` 형식으로 모든 출력 포트와 입력 포트가 최소 한 번 이상 등장하도록
-  동작을 구체적인 수치·조건·타이밍으로 기술한다.
-  - **중요 (`spec_gate` 규칙):** 3절 인터페이스 표에 있는 모든 포트 이름(번들인 경우 번들 이름 또는 하위 신호 이름, 클럭·리셋 제외)이
-    5~7절 요구사항 문장에 최소 한 번 이상 그대로 적혀야 하며, 모든 출력 포트의 구동 조건과 값이 정의되어야 한다.
-  - **한 문장 규칙:** 각 요구사항 ID 줄(`- ID (필수) ...`)에는 마침표로 끝나는 **문장 하나만** 쓴다 (두 문장 이상 쓰면 `REQ_MULTI` 경고가 발생함).
-  - **디코드 표 허용:** 주소 맵, 레지스터 비트 맵, 명령·상태 비트, 연산 코드 분기, FSM 상태 전이처럼 조건이 여럿인 내용은 한 문장으로
-    뭉개지 않는다. `- FR-RD-02 (필수) <선택 입력>에 따른 <출력>은 아래 표를 따른다.` 한 줄을 쓰고 바로 아래에 `| 조건 | 출력 |` 마크다운 표를
-    둔다. 표의 행은 그 요구사항의 일부이며, 원문의 모든 경우(값, 비트 위치, 기본 분기)를 행 하나씩 그대로 옮긴다. 표 칸의 포트 이름도
-    `spec_gate` 포트 참조로 인정된다. 원문이 표로 준 것은 표로 옮긴다.
-  - **출력 미정의 금지 (벤치 검사 `UNDEFINED_OUTPUT`):** 출력 포트의 값을 `- ID 미정의: ...`로 두지 않는다. 채점은 모든 출력을 비교하므로
-    미정의는 실패와 같다. 원문이 어떤 경우의 출력을 말하지 않으면 원문이 암시하는 기본값을 (필수)로 정한다:
-    여러 소스 중 하나를 고르는 읽기 다중화에서 아무것도 선택되지 않으면 0 (접근이 일어나는 사이클 안의 주소 디코드·미매핑 주소에만
-    적용한다); 레지스터 출력(클럭 에지에서 갱신되는 읽기 데이터, 응답·상태 출력)은 원문이 "그 밖에는 0" 같은 별도 지침을 주지 않으면
-    갱신 사이클이 아닌 동안 마지막 값을 유지한다 (접근이 끝났다고 0으로 지우지 않는다);
-    데이터를 고르거나 확장하는 변환 경로(바이트·반워드 선택, 부호 확장, 정렬)에서 어떤 변환도 해당하지 않으면 데이터를 그대로 통과
-    (가장 넓은 접근과 같은 결과), 0이 아니다; 쓰기 조건이 아닌 사이클의 레지스터는
-    이전 값 유지; 레지스터의 예약 비트(reserved)는 원문이 "0으로 읽힘", "쓰기 무시", "read-only" 같은 별도 지침을 주지 않으면
-    다른 필드와 똑같이 쓴 값을 저장하고 그대로 읽힌다 (0으로 지우거나 쓰기를 막지 않는다). 원문이 위치만 말하고 동작을 말하지 않은
-    예약 비트를 이렇게 정했으면 10절 `- Q-xx [LESSON]`에 "예약 비트: 쓴 값 저장"으로 남긴다. 원문이 연산 코드의 일부 비트만 쓴다고 하거나 코드 표의 상위 비트가 구분에 쓰이지 않으면
-    디코드도 그 비트만 본다. 정한 값과 근거는 10절에 `- Q-xx [LESSON] ...`으로 남긴다. 예외는 리셋이 없는 도메인의 첫 값 전
-    출력(`INIT_NO_RESET`)과 한 도메인만 리셋했을 때(`MULTI_RESET_USAGE`)뿐이다.
-  - **프롬프트 충실성 규칙:** `prompt.txt`에 적히지 않은 리셋 해제 직후 첫 사이클 특수 동작(예: 리셋 중의 값을 첫 입력 비트로 간주할지 여부 등)을 임의로 지어내어 필수 요구사항으로 강제하지 않는다. 리셋 해제 후에는 명시적으로 인가된 입력 시퀀스에 대해서만 출력을 규정한다.
-  - **명시된 구조는 표준과 달라도 지키고 재검토 알람을 남긴다:** `prompt.txt`가 레지스터 단 수, 동기화 단 수, 포인터나 플래그를
-    만드는 레지스터 구성, 카운터 값에 따른 출력 토글 시점처럼 출력 타이밍을 정하는 구조를 명시하면, 표준 관행과 달라도 그 단 수와
-    지연, 위상을 5절, 6절, 9절 필수 요구사항에 그대로 쓴다. 이런 설계는 사이클 단위 기대값으로 검증되므로 "더 나은" 구조로 바꾸면
-    맞는 설계가 실패한다. 그리고 10절에 `- Q-01 [SPEC 재검토 알람] ...` 형식으로 표준과 다른 점과 그 영향을 적어 사람이 다시 보게 한다.
-  - **구조가 정하는 플래그 지연은 7절 수치와 맞춘다 (템플릿 6절 규칙):** `prompt.txt`가 명시한 레지스터 구성에서
-    상태 플래그가 실제로 서는 시점과 그때까지 받히는 개수를 계산해 6절과 7절에 그대로 쓴다. 구조와 맞지 않는 이상적 수치
-    ("N개가 차면 즉시 플래그가 서고 그때 입력은 무시된다")를 7절에 쓰지 않는다. 두 문장이 서로 맞지 않으면 구조를 따르고 수치를 고친 뒤 10절에
-    `- Q-xx [SPEC 재검토 알람] ...`으로 남긴다. 외부 기준 TB는 명시된 구조의 사이클 동작을 기대값으로 쓴다.
-- 6절 (`## 6. 타이밍과 성능`): `- TIM-01 (필수) ...` 형식으로 클럭 에지 기준 출력 갱신 지연과 처리율을 한 줄에 한 문장씩 명시한다.
-  - **지연을 지어내지 않으며 파이프라인 단 수를 보존한다:** `prompt.txt`에 없는 정확한 지연 사이클 수, 핸드셰이크 응답 사이클, 사이클 번호를 정하지 않는다. 단, `prompt.txt`가 구체적인 파이프라인/포인터 레지스터 구성을 명시해 지연 사이클 수가 결정되는 경우에는 그 구성을 그대로 반영하며, 임의로 선행 계산(lookahead next-state)을 도입하여 파이프라인 지연을 1사이클 앞당기지 않는다.
-    벤치마크 테스트벤치는 사이클 단위(cycle-accurate)로 기대값 벡터와 엄격하게 대조 검증하므로, 프롬프트가 구체적 레지스터 구성을 명시한 경우 "전달 지연은 구현에 따름(검증하지 않음)"과 같은 비검증 면책 문구를 임의로 남발하지 않는다.
-    결과를 알리는 출력 플래그(예: `o_en`, `valid`, `done`, `rdy`)가 있고 `prompt.txt`가 지연 단 수를 강제하지 않으면 "o_en=1인 사이클의 result는 그 전에 i_en=1로 받은 입력들의
-    결과를 받은 순서대로 낸다"처럼 플래그 기준으로 쓰고, 지연은 "구현에 따름(검증하지 않음)"으로 둔다. "여러 단의 레지스터"처럼
-    수를 정하지 않은 표현을 특정 사이클 수로 바꾸지 않는다: 지어낸 값은 그와 다른 지연을 가진 맞는 설계를 실패시킨다.
-  - **고정 지연이라고 말한 설계는 지연을 정한다 (템플릿 6절 규칙):** `prompt.txt`가 고정 지연(fixed latency, fixed-latency pipeline)이라고
-    말하면 "구현에 따름"으로 두지 않는다. 지연 수가 적혀 있으면 그 값을, 없으면 단 번호가 붙은 레지스터 나열(`<이름>_1` ~ `<이름>_N`)이나
-    "N단 파이프라인"에서 가장 큰 단 번호를 지연 사이클 수로 쓴다 (`notes.json`의 `stage_depth_hint`가 이 값이다). 구조에서 읽어낸 값은
-    추정이므로 10절에 `- Q-xx [LESSON] ...`으로 근거와 함께 남긴다.
-  - **미세 타이밍 및 에지 검출/펄스 출력 규격 (필수):** 원문이 에지 검출(edge detector) 또는 특정 조건에서 "1 클럭 사이클 동안 펄스 출력(asserted for one clock cycle)"을 요구하고 명시적인 다단 CDC 동기화기(예: 2FF)를 요구하지 않는 단일 클럭 도메인 설계인 경우:
-    - 표준 동작은 **1사이클 동기 등록 펄스(1-cycle registered pulse)**이다: 입력 신호의 천이를 샘플링한 클럭 에지(Tn)에서 출력 펄스가 1로 어서트되어 다음 클럭 에지(Tn+1)까지 정확히 1클럭 사이클 동안 유지된다.
-    - 5절과 6절에 이를 명시할 때 **"천이가 감지/샘플링되는 클럭 에지 Tn에서 출력이 1로 등록되어 Tn+1까지 1클럭 사이클 동안 유지된다 (추가 2단 쉬프트 지연 없음)"**와 같이 클럭 에지 시점을 명확히 못 박는다.
-    - "샘플링된 다음 사이클"과 같은 모호한 표현을 단독으로 쓰지 않는다 (구현자가 2단 쉬프트 레지스터 Tn+1 이후로 지연을 오인하는 원인이 됨).
-    - 동기 클럭 도메인에서 펄스 출력을 레지스터 없이 입력 직결 조합 논리(`comb`, `in && !r_prev`)로 구동하도록 명세하지 않는다 (입력 신호 변화 즉시 비동기적으로 튀어 클럭 에지 전에 사라지는 글리치 및 타이밍 불일치 방지).
-- 7절 (`## 7. 예외와 코너 케이스`): `- EXC-01 (필수) ...` 형식으로 리셋 인가 시 모든 출력 포트의 초기값과 경계 조건 동작을 한 줄에 한 문장씩 명시한다.
-  - 아래 시뮬레이션 모델이 아닐 때, `tables.md` 2절에서 리셋 포트가 `없음`인 도메인의 출력에는 초기값(시뮬레이션 시작 값)을 쓰지 않는다. `prompt.txt`가 initial 문이나
-    초기값을 말해도 그렇다: 파이프라인은 initial 문을 쓸 수 없어 보장할 수 없다. 첫 값이 정해지기 전의 출력은 `- EXC-02 미정의: ...` 형식으로 쓴다
-    (spec_gate `INIT_NO_RESET` 오류).
-  - `tables.md` 2절에서 리셋 동기가 `동기`인 도메인은 "리셋이 걸린 그 사이클"이 아니라 "리셋 신호를 본 다음 사이클부터 출력이 초기화된다"라고 쓴다. 반면 리셋 동기가 `비동기`인 도메인은 "리셋 신호가 인가되는 즉시(비동기적으로) 해당 출력/레지스터가 초기화된다"로 명세하며, "다음 사이클부터"라고 왜곡하지 않는다.
-  - `tables.md` 2절에 서로 다른 클럭의 리셋 포트가 2개 이상 있으면, 모든 리셋 포트 이름을 한 문장에 넣어 "모든 리셋(<포트 이름들>)을 함께, 가장 느린 클럭 4사이클 이상 건다."라는 필수 요구사항 문장과 한쪽만 리셋했을 때의 미정의 문장(`- EXC-02 미정의: ...` 형식)을 반드시 포함한다.
-- **조합 블록:** `tables.md` 2절이 도메인 "없음", 도메인 간 관계 "조합 블록"인 행 하나뿐이면 클럭과 리셋이 없는 조합 블록이다.
-  6절에는 클럭 지연 대신 "출력은 레지스터를 거치지 않는 입력의 조합 함수다." 같은 문장을 쓰고, 7절에는 리셋 문장 없이
-  경계 입력(최댓값, 0, 넘침, 0으로 나누기 등)의 출력만 쓴다. 사이클, 클럭 에지, 리셋, 초기값이라는 말을 쓰지 않는다.
-- **시뮬레이션 모델:** 설계가 합성할 수 없는 시간 기반 동작(입력 없이 시간 지연만으로 바뀌는 출력, `#` 지연이나 initial 문에 의존하는 동작)을
-  요구하면 9절 첫머리에 `- 구현 종류: 시뮬레이션 모델`을 쓴다. 파이프라인은 이 설계를 합성 없이 동작 모델로 만든다. 사이클 대신 시간 단위로
-  초기값, 첫 변화 시각, 변화 간격을 필수 요구사항으로 쓰고, `prompt.txt`가 말한 initial 값과 지연을 그대로 옮긴다. 조합 블록 규칙의 금지어는 적용하지 않는다.
-  입력 포트가 없는데 출력이 상수인 합성 회로면 9절에 `- 구현 종류: 합성`을 쓴다 (spec_gate `NO_INPUT_KIND` 오류).
-- 8절 (`## 8. 예시 시나리오`): `### SC-01 정상: ...`와 `### SC-02 코너: ...` 두 개 이상의 하위 제목(`###`)과 마크다운 표(`| 입력 | 기대 출력 |`)를 작성한다. 특정 사이클 번호 배열 길이를 강제하기보다 입력 시퀀스에 따른 기대 출력 시퀀스로 기술한다.
-- 9절 (`## 9. 구현 제약`): `### 필수 구조`와 `### 금지 사항`을 적는다 (`notes.json`에 상수나 하위 셀이 있으면 명시).
-  - **원문 명시 레지스터와 단 구성 (필수):** `notes.json`의 `named_registers`가 비어 있지 않으면 `### 필수 구조` 안에
-    `#### 원문 명시 레지스터와 단 구성` 소절을 두고, 원문이 이름 붙인 내부 레지스터·중간 신호·파이프라인 단을 **하나도 빼지 않고**
-    `- <이름>: <원문이 말한 역할과 갱신 조건, 속한 단>` 형식으로 옮긴다. 등가 채점은 이 구성이 만드는 사이클 동작을 그대로 기대하므로
-    "내부 구현은 자유"로 두면 맞는 설계가 실패한다. 이름을 모두 옮긴 뒤 단 번호가 가장 큰 것을 6절 지연과 맞춘다.
-  - **원문 명시 인스턴스 (필수):** `notes.json`의 `named_instances`가 비어 있지 않으면 `### 필수 구조` 안에 `#### 원문 명시 인스턴스` 소절을 두고
-    `- <인스턴스 이름>: <하위 모듈>, <원문이 말한 위치>` 형식으로 옮긴다. 원문이 이름 붙인 메모리·레지스터 배열도
-    같은 소절에 적는다. 원본 IP의 테스트벤치가 계층 경로로 내부 이름을 읽는 경우가 있으므로 이름과 위치를 바꾸지 않는다.
-  - **헤더/매크로/인클루드 보존 (필수):** `prompt.txt`, `header.sv`, 또는 `notes.json`에 명시된 매크로 정의(`define), 상수, 헤더 인클루드(`include "..."`), 전처리기 지시문이 있는 경우, `### 필수 구조`에 이를 반드시 명시하여 RTL 구현 시 최상단에 누락 없이 선언 및 인클루드하도록 강제한다.
-  - **디폴트 값 및 미매핑 분기 명세 (V 조건 - 상태 유지 vs 초기화):** 주소 디코더, 레지스터 맵, 멀티플렉서, case 문에서 미매핑 주소(unmapped address)나 지정되지 않은 디폴트 조건(default condition), 비활성 사이클(idle)에 대해 이전 상태 값을 그대로 유지할지(`hold`), 특정 디폴트 값으로 초기화할지(`clear`)를 5절 기능 요구사항 및 9절 필수 구조에 명확히 명시한다. 프롬프트가 미매핑 주소 접근 시 이전 값 유지를 명시하거나 요구하는 경우 출력을 0으로 지우는 불필요한 default 분기를 넣지 않도록 명시한다.
-- 10절 (`## 10. 열린 질문`): 없으면 `- 없음`으로 적는다.
-  - **LESSON 옮겨 적기 (필수):** `notes.json`의 `lessons`에 항목이 있으면 하나도 빼지 않고 `- Q-xx [LESSON] <내용>` 형식으로 10절에 그대로 적는다
-    (헤더 지시문 결함, 리셋 판정 충돌처럼 툴이 찾은 것으로, 사람이 확인해야 한다). 이때 10절에 `- 없음`은 쓰지 않는다.
-- **프롬프트 우선:** 위 지침의 예시와 `prompt.txt`가 다르면 `prompt.txt`를 따르고, 다른 점을 10절에 `- Q-xx [LESSON] ...`으로 적는다.
+## What to do
+Write the 10-section SPEC to `{out}`. Write the SPEC text in Korean, as in `template.md` (section names, requirement levels and markers are parsed literally).
+- **Full isolation; external exploration and web search are absolutely forbidden (Zero-Leakage Isolation / NO WebSearch / NO WebFetch):** apart from the local files provided inside the current working directory (`.`) (`template.md`, `tables.md`, `prompt.txt`, `header.sv`, `notes.json`, `figures/`), exploring or reading the parent directory (`..`) or the host file system (e.g. `/Users/...`, `build/datasets/...`, original reference RTL files) is strictly forbidden, and never call web search tools (`search_web`, `WebSearch`, `WebFetch`).
+- **Strictly keep the write scope and clean up temporary files:** write all needed final outputs only to `{out}` (or inside the `out/` directory). Do not create temporary files (e.g. `.sv`, `.py`, `.txt`) in the working directory root (`.`); if you need to run scripts or do temporary processing, use `/tmp` or under `out/`, or always delete them before finishing.
+- **The original is the basis of the contract, not a summary:** external grading compares all outputs, cycle by cycle or by formal equivalence, against a reference built from `prompt.txt`. Transcribe
+  the original's register bit maps, address/command decodes, status bits, internal register names and stage organization, and default values into sections 5, 7 and 9
+  without omitting any. The pipeline automatically appends the full original text after the finished SPEC as `## 부록 A. 원문 명세` (Appendix A. Original specification), but requirements not in sections 5–9
+  are not verified, so do not treat the existence of the appendix as grounds for omission.
+- After writing, if the bench check (`PROMPT_COVERAGE`) reports identifiers, bit ranges or numeric literals of `prompt.txt` missing from the SPEC, put each item
+  in the right place among the section 5 decode tables, section 7 boundary conditions, and section 9 required structure.
+- The title must be `# {top} SPEC`.
+- **Base sections 2, 3 and 4 on `tables.md`, but do not change the section 3 ports (name, direction, type) or section 4 parameters.** However, if the `prompt.txt` original states a reset synchronicity (`동기`/`비동기`, explicit only via the words synchronous/asynchronous or sensitivity-list code) or reset polarity (`high`/`low`) different from section 2 of `tables.md`, fix the reset synchronicity/polarity in the section 2 table to match the `prompt.txt` original.
+- Section 1 (`## 1. 목적과 범위`): explain the module's purpose in one paragraph and state the out-of-scope items.
+  - **Operation flow subsection:** if `prompt.txt` has a description of the processing order (Processing Flow, operation overview, step-by-step description), put a `### 동작 흐름`
+    subsection at the end of section 1 and transcribe that description without summarizing (no limit on the number of sentences). It becomes the context grounding the requirements of sections 5–7 and reduces room for the Author's interpretation.
+  - **Parameter values take precedence over numbers in the text:** if the parameter defaults in `header.sv` conflict with concrete numbers in the `prompt.txt` text (depth, pointer width, number of address bits), follow the parameter values. The testbench instantiates with the header, so the parameters are the actual contract,
+    and numbers in the text are read as examples of another configuration. Recompute numbers derived from parameters, such as pointer width and address width, from the parameter values and write them in sections 5, 7 and 9
+    (these are the conflicts found by `param_conflicts` in `notes.json`). Record the conflict and the chosen value in section 10 as `- Q-xx [LESSON] ...`.
+  - **Configuration macros follow whether the provided includes define them:** if `prompt.txt` describes two configurations split by a macro, as in "if X is defined (enabled) ... if not defined ...",
+    and that macro is in `config_macros.undefined` in `notes.json`, implement the not-defined configuration.
+    Grading compares against a reference compiled with the provided includes, so choosing the defined side makes a correct design fail. Use the not-defined side even if it is a simple pass-through,
+    record the defined side's behavior as out of scope in section 1, and record it in section 10 as `- Q-xx [LESSON] ...`. Also state which of the two configurations was chosen in the section 9 required structure.
+    - **Keep the architectural default branch for disabled/unimplemented opcodes (important):** if particular operations (e.g. `DIV`, `DIVU`) are disabled or unimplemented because of `ifdef` or an undefined macro, do not invent and specify an arbitrary substitute such as a simple operand pass-through (`result = a`). Specify in the section 5 decode table and section 9 that disabled opcodes fall through naturally to the architectural default branch stated by the original prompt or golden design (e.g. the `default:` branch `result = a & b`).
+  - **Default principle of natural N-bit counter wrap-around (modulo):**
+    - When `prompt.txt` describes the behavior of an N-bit counter (e.g. `rcnt[3:0]`, `cnt`), unless the original explicitly requires a "sticky saturation latch" (stop or hold a constant after reaching a particular maximum), specify as the default contract that after reaching $2^N-1$ it wraps naturally to $0$ on the next clock (natural modulo-$2^N$ wrap-around: $15 \to 0$). Do not arbitrarily introduce an `overflowed` register or saturation latch that permanently stops counting or freezes the output to a constant.
+  - **SPEC requirements take top priority (SPEC-First vs Schema/Lint Constraints):**
+    - When the behavior requirements of the original specification (`prompt.txt`) conflict with the IR schema or static lint rules, always reflect the original specification's requirements in the SPEC with top priority.
+    - Even for structures that downstream tools find hard to handle, such as dynamic resets (reset vector branches by `except_prefix`), compound initialization or special bus timing, do not arbitrarily reduce the original specification to constants or omit it; specify it fully in sections 5–7 and 9.
+  - **Handling unreferenced phantom ports:**
+    - For phantom ports that are declared in `header.sv` but never mentioned or driven in the `prompt.txt` text or the external testbench (e.g. a Verilog internal function argument mistakenly copied into the module header), keep the declaration in the section 3 interface table, but state that no unnecessary gating conditions are put on the core internal behavior.
+- Section 5 (`## 5. 기능 요구사항`): in the form `- REQ-01 (필수) ...`, describe behavior with concrete numbers, conditions and timing so that every output port and input port
+  appears at least once.
+  - **Important (`spec_gate` rule):** every port name in the section 3 interface table (for bundles, the bundle name or sub-signal name; excluding clocks and resets) must
+    appear verbatim at least once in the requirement sentences of sections 5–7, and the driving condition and value of every output port must be defined.
+  - **One-sentence rule:** each requirement ID line (`- ID (필수) ...`) contains **only one sentence** ending with a period (two or more sentences raise a `REQ_MULTI` warning).
+  - **Decode tables allowed:** do not mash content with many conditions, such as address maps, register bit maps, command/status bits, opcode branches and FSM state transitions, into
+    one sentence. Write one line `- FR-RD-02 (필수) <선택 입력>에 따른 <출력>은 아래 표를 따른다.` (<output> by <select input> follows the table below) and put a `| 조건 | 출력 |` markdown table right
+    below it. The table rows are part of that requirement; transcribe every case in the original (values, bit positions, default branch) one row each. Port names in table cells
+    also count as `spec_gate` port references. Transcribe what the original gives as a table as a table.
+  - **No undefined outputs (bench check `UNDEFINED_OUTPUT`):** do not leave an output port's value as `- ID 미정의: ...`. Grading compares all outputs, so
+    undefined is the same as failure. If the original does not state the output in some case, fix the default the original implies as (필수):
+    0 when nothing is selected in a read multiplexer choosing among several sources (apply only to address decodes/unmapped addresses within the cycle in which an access occurs);
+    register outputs (read data updated on clock edges, response/status outputs) hold their last value outside update cycles unless the original gives a separate instruction such as "0 otherwise"
+    (do not clear to 0 just because the access ended);
+    in a conversion path that selects or extends data (byte/halfword selection, sign extension, alignment), if no conversion applies, the data passes through unchanged
+    (the same result as the widest access), not 0; registers in cycles without a write condition
+    hold their previous value; reserved bits of a register store and read back the written value like other fields unless the original gives a separate instruction such as "read as 0", "writes ignored" or "read-only"
+    (do not clear them to 0 or block writes). If you decided reserved bits whose position the original states without behavior this way, record
+    "예약 비트: 쓴 값 저장" (reserved bits: store written value) in section 10 `- Q-xx [LESSON]`. If the original says an opcode uses only some bits, or the upper bits of the code table are not used for distinction,
+    the decode looks only at those bits. Record the decided value and its rationale in section 10 as `- Q-xx [LESSON] ...`. The only exceptions are outputs before the first value in a reset-less domain
+    (`INIT_NO_RESET`) and when only one domain is reset (`MULTI_RESET_USAGE`).
+  - **Prompt fidelity rule:** do not invent and force as mandatory requirements any special first-cycle behavior right after reset release not written in `prompt.txt` (e.g. whether the value during reset counts as the first input bit). After reset release, specify outputs only for explicitly applied input sequences.
+  - **Keep stated structures even if non-standard, and leave a review alarm:** if `prompt.txt` states structures that determine output timing, such as register stage counts, synchronizer stage counts,
+    the register organization producing pointers or flags, or output toggle timing by counter value, write those stage counts,
+    latencies and phases as-is in the mandatory requirements of sections 5, 6 and 9 even if they differ from standard practice. Such designs are verified against cycle-level expectations, so changing to a "better" structure
+    makes a correct design fail. Then record in section 10, in the form `- Q-01 [SPEC 재검토 알람] ...`, how it differs from standard and its impact, so a human reviews it again.
+  - **Match flag latencies determined by structure to the section 7 numbers (template section 6 rule):** from the register organization stated in `prompt.txt`, compute
+    when status flags actually rise and how many items are accepted until then, and write those in sections 6 and 7 as-is. Do not write idealized numbers inconsistent with the structure
+    ("the flag rises immediately when N items are full and inputs are ignored then") in section 7. If two sentences are inconsistent, follow the structure, fix the numbers, and record it in section 10 as
+    `- Q-xx [SPEC 재검토 알람] ...`. The external reference TB uses the cycle behavior of the stated structure as its expectation.
+- Section 6 (`## 6. 타이밍과 성능`): in the form `- TIM-01 (필수) ...`, state the output update latency relative to clock edges and the throughput, one sentence per line.
+  - **Do not invent latencies, and preserve pipeline stage counts:** do not set exact latency cycle counts, handshake response cycles or cycle numbers not in `prompt.txt`. However, when `prompt.txt` states a concrete pipeline/pointer register organization that determines the latency cycle count, reflect that organization as-is, and do not arbitrarily introduce precomputation (lookahead next-state) that pulls the pipeline latency 1 cycle earlier.
+    Benchmark testbenches strictly check against expected-value vectors cycle-accurately, so when the prompt states a concrete register organization, do not liberally add non-verification disclaimers such as "전달 지연은 구현에 따름(검증하지 않음)" (propagation latency is implementation-defined, not verified).
+    If there is an output flag announcing results (e.g. `o_en`, `valid`, `done`, `rdy`) and `prompt.txt` does not force a stage count, write it relative to the flag, as in "the result in cycles where o_en=1 delivers the results of the inputs
+    received earlier with i_en=1, in the order received", and leave the latency as "구현에 따름(검증하지 않음)". Do not turn expressions without a number, such as "several stages of registers",
+    into a specific cycle count: an invented value makes correct designs with a different latency fail.
+  - **Designs said to have fixed latency get a defined latency (template section 6 rule):** if `prompt.txt` says fixed latency (fixed-latency pipeline),
+    do not leave it as "구현에 따름". If a latency number is written, use it; otherwise use as the latency cycle count the largest stage number in a list of stage-numbered registers (`<name>_1` to `<name>_N`) or
+    in "N-stage pipeline" (this value is `stage_depth_hint` in `notes.json`). A value read from the structure is
+    an estimate, so record it in section 10 as `- Q-xx [LESSON] ...` with its rationale.
+  - **Fine timing and edge-detect/pulse output specification (mandatory):** when the original requires an edge detector or "a pulse output asserted for one clock cycle" under some condition, and it is a single-clock-domain design that does not require an explicit multi-stage CDC synchronizer (e.g. 2FF):
+    - The standard behavior is a **1-cycle registered pulse**: at the clock edge (Tn) that samples the input signal's transition, the output pulse is asserted to 1 and held for exactly 1 clock cycle until the next clock edge (Tn+1).
+    - When stating this in sections 5 and 6, pin down the clock edge timing clearly, as in **"the output is registered as 1 at clock edge Tn where the transition is detected/sampled and held for 1 clock cycle until Tn+1 (no extra 2-stage shift delay)"**.
+    - Do not use vague expressions such as "the cycle after sampling" on their own (this leads implementers to misread the delay as after Tn+1 via a 2-stage shift register).
+    - In a synchronous clock domain, do not specify that the pulse output is driven by combinational logic directly from inputs without a register (`comb`, `in && !r_prev`) (to prevent glitches that change asynchronously with input changes and vanish before the clock edge, and timing mismatches).
+- Section 7 (`## 7. 예외와 코너 케이스`): in the form `- EXC-01 (필수) ...`, state the initial values of all output ports on reset assertion and boundary-condition behavior, one sentence per line.
+  - Unless it is a simulation model (below), do not write initial values (simulation start values) for outputs of a domain whose reset port is `없음` (none) in `tables.md` section 2. This holds even if `prompt.txt` mentions initial statements or
+    initial values: the pipeline cannot use initial statements, so it cannot guarantee them. Write outputs before their first value is determined in the form `- EXC-02 미정의: ...`
+    (spec_gate `INIT_NO_RESET` error).
+  - For a domain whose reset synchronicity is `동기` (synchronous) in `tables.md` section 2, write "outputs are initialized from the cycle after the reset signal is seen", not "in the very cycle reset is asserted". Conversely, for a domain whose reset synchronicity is `비동기` (asynchronous), specify "the output/register is initialized immediately (asynchronously) when the reset signal is asserted", and do not distort it to "from the next cycle".
+  - If `tables.md` section 2 has two or more reset ports for different clocks, always include a mandatory requirement sentence putting all reset port names in one sentence, "모든 리셋(<포트 이름들>)을 함께, 가장 느린 클럭 4사이클 이상 건다." (assert all resets (<port names>) together for at least 4 cycles of the slowest clock), and an undefined sentence for resetting only one side (in the form `- EXC-02 미정의: ...`).
+- **Combinational blocks:** if `tables.md` section 2 has only a single row with domain "없음" (none) and inter-domain relation "조합 블록" (combinational block), it is a combinational block with no clock or reset.
+  In section 6, instead of clock latency, write a sentence such as "출력은 레지스터를 거치지 않는 입력의 조합 함수다." (outputs are a combinational function of the inputs without registers), and in section 7 write, without reset sentences,
+  only the outputs for boundary inputs (maximum, 0, overflow, divide by zero, etc.). Do not use the words cycle, clock edge, reset or initial value.
+- **Simulation models:** if the design requires non-synthesizable time-based behavior (outputs that change by time delay alone without inputs, behavior depending on `#` delays or initial statements),
+  write `- 구현 종류: 시뮬레이션 모델` (implementation kind: simulation model) at the start of section 9. The pipeline builds this design as a behavioral model without synthesis. Instead of cycles, write as mandatory requirements in time units
+  the initial value, the time of the first change and the change interval, transcribing the initial values and delays `prompt.txt` states as-is. The forbidden words of the combinational block rule do not apply.
+  If it is a synthesizable circuit with no input ports and constant outputs, write `- 구현 종류: 합성` (implementation kind: synthesis) in section 9 (spec_gate `NO_INPUT_KIND` error).
+- Section 8 (`## 8. 예시 시나리오`): write two or more subheadings (`###`) such as `### SC-01 정상: ...` (normal) and `### SC-02 코너: ...` (corner), with markdown tables (`| 입력 | 기대 출력 |`). Describe expected output sequences per input sequence rather than forcing array lengths of particular cycle numbers.
+- Section 9 (`## 9. 구현 제약`): write `### 필수 구조` (required structure) and `### 금지 사항` (prohibitions) (state constants or sub-cells if `notes.json` has them).
+  - **Registers and stage organization specified by the original (mandatory):** if `named_registers` in `notes.json` is not empty, put a
+    `#### 원문 명시 레지스터와 단 구성` subsection inside `### 필수 구조`, and transcribe the internal registers, intermediate signals and pipeline stages the original names **without omitting any**,
+    in the form `- <name>: <role and update condition the original states, stage it belongs to>`. Equivalence grading expects exactly the cycle behavior this organization produces, so
+    leaving it as "internal implementation is free" makes a correct design fail. After transcribing all names, match the largest stage number to the section 6 latency.
+  - **Instances specified by the original (mandatory):** if `named_instances` in `notes.json` is not empty, put a `#### 원문 명시 인스턴스` subsection inside `### 필수 구조` and
+    transcribe them in the form `- <instance name>: <submodule>, <position the original states>`. Also list memory/register arrays the original names
+    in the same subsection. The original IP's testbench sometimes reads internal names via hierarchical paths, so do not change names or positions.
+  - **Preserve headers/macros/includes (mandatory):** if `prompt.txt`, `header.sv` or `notes.json` state macro definitions (`define), constants, header includes (`include "..."`) or preprocessor directives, always state them in `### 필수 구조` to force the RTL implementation to declare and include them at the very top without omission.
+  - **Specify default values and unmapped branches (V condition: hold vs clear):** for unmapped addresses, unspecified default conditions and idle cycles in address decoders, register maps, multiplexers and case statements, clearly state in the section 5 functional requirements and section 9 required structure whether to hold the previous state value (`hold`) or initialize to a specific default value (`clear`). If the prompt states or requires holding the previous value on unmapped address access, state that no unnecessary default branch clearing the output to 0 is added.
+- Section 10 (`## 10. 열린 질문`): if there are none, write `- 없음` (none).
+  - **Copy LESSONs (mandatory):** if `lessons` in `notes.json` has items, write every one of them in section 10 as-is, in the form `- Q-xx [LESSON] <content>`, without omitting any
+    (these were found by tools, such as header directive defects and reset determination conflicts, and must be checked by a human). In that case, do not write `- 없음` in section 10.
+- **The prompt takes precedence:** if the examples in these instructions differ from `prompt.txt`, follow `prompt.txt` and record the difference in section 10 as `- Q-xx [LESSON] ...`.
 
-작성 후 반드시 아래 명령을 실행해 `"ok": true`가 나오는지 확인하고, 오류가 있으면 모두 고친 뒤 종료한다:
+After writing, always run the command below to confirm it gives `"ok": true`; if there are errors, fix them all before exiting:
 ```bash
 python3 tools/pl.py spec_gate {out} --tables tables.md --top {top}
 ```
 
-## 규칙
-- `{out}` 외의 파일은 만들거나 고치지 않는다.
-- 요구사항 줄은 반드시 `- <ID> (필수) <문장>` 형식을 지킨다 (괄호 안 의무 수준 필수). 미정의는 `- <ID> 미정의: <문장>`으로 쓴다.
+## Rules
+- Do not create or modify files other than `{out}`.
+- Requirement lines must keep the form `- <ID> (필수) <sentence>` (mandatory level in parentheses). Write undefined items as `- <ID> 미정의: <sentence>`.
 """
 
 
@@ -743,9 +743,9 @@ def config_macros(prompt_text: str, incdirs: list[Path], defines: dict[str, str]
 # (3) 원문 식별자·비트·수치의 SPEC 잔존율을 재서 첫 작성 뒤 한 번 다시 쓰게 하며, (4) 이름 붙은 레지스터 목록을 notes에 준다.
 APPENDIX_HEAD = "## 부록 A. 원문 명세"
 APPENDIX_NOTE = """\
-이 부록은 벤치마크 원문 명세(`prompt.txt`)를 그대로 옮긴 것이다. 1~10절 SPEC이 계약이며, 두 글이 어긋나면 SPEC 5~9절이 우선한다.
-SPEC이 요약했거나 빠뜨린 세부(레지스터 비트, 주소·명령 디코드, 내부 레지스터와 단 구성, 기본값, 동작 흐름)는 이 원문을 따라
-구현하고 검증한다. 외부 채점은 이 원문으로 만든 정답과 모든 출력을 비교한다. 부록은 SPEC 검사기가 섹션·요구사항으로 읽지 않는다.
+This appendix is the benchmark's original specification (`prompt.txt`) copied verbatim. The SPEC in sections 1–10 is the contract; if the two conflict, SPEC sections 5–9 take precedence.
+Details the SPEC summarized or omitted (register bits, address/command decodes, internal registers and stage organization, default values, operation flow) are implemented
+and verified according to this original. External grading compares all outputs against a reference built from this original. The SPEC checker does not read the appendix as sections or requirements.
 """
 _IDENT_RE = re.compile(r"(?<![\w`.])[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b")
 _BITS_RE = re.compile(r"\b\w+\[\d+(?::\d+)?\]")
@@ -860,30 +860,29 @@ def bench_spec_check(top_l1: dict, prompt_text: str, top: str):
 
 HEADER_OUT = "out/header.sv"
 HEADER_TASK = """\
-# 과제: 벤치마크 문제 {top}의 모듈 헤더 쓰기
+# Task: write the module header for benchmark problem {top}
 
-너는 RTL 생성 파이프라인의 HeaderWriter 에이전트다. 벤치마크 자연어 명세(`prompt.txt`)만 보고 모듈 `{top}`의 헤더
-(포트와 파라미터 선언만 있는 빈 모듈)를 `{out}`에 쓴다. 이 헤더가 테스트벤치가 인스턴스하는 인터페이스 계약이 된다.
+You are the HeaderWriter agent of an RTL generation pipeline. Looking only at the benchmark natural-language specification (`prompt.txt`), write the header of module `{top}`
+(an empty module with only port and parameter declarations) to `{out}`. This header becomes the interface contract the testbench instantiates.
 
-## 입력
-- `prompt.txt`: 벤치마크 원본 자연어 명세 (제공 문서가 있으면 뒤에 붙어 있다)
-- `cells/`: 제공된 재사용 하위 모듈 RTL (있을 때만). 상위 모듈의 포트는 명세가 말하는 대로 쓰고 하위 모듈 포트를 그대로 올리지 않는다
+## Inputs
+- `prompt.txt`: the original benchmark natural-language specification (provided documents, if any, are appended after it)
+- `cells/`: provided reusable submodule RTL (only if present). Write the top module's ports as the specification states; do not lift submodule ports as-is
 
-## 할 일
-- `{out}`에 `module {top} #(파라미터) (포트); endmodule`만 쓴다 (ANSI 스타일, 본문 없음, `timescale·`include 없음).
-- 포트 이름, 방향, 폭, 순서와 파라미터 이름, 기본값은 명세의 인터페이스 표, 포트 목록, 신호 설명을 그대로 따른다.
-  이름을 바꾸거나 줄이거나 더하지 않는다. 명세가 말하지 않는 포트(디버그, 선택 사항)는 더하지 않는다.
-- 폭이 파라미터로 주어지면 `[WIDTH-1:0]`처럼 파라미터 식으로 쓴다. 명세가 폭을 말하지 않는 1비트 신호는 폭 없이 쓴다.
-- `input [7:0] a`, `output reg [7:0] b`처럼 Verilog-2001 문법으로 쓴다 (채점기는 Icarus Verilog다). `logic`은 쓰지 않는다.
-- 두 가지로 읽히는 부분은 `endmodule` 뒤 주석 `// Q: ...`으로 남긴다.
-- 클럭과 리셋 포트는 `endmodule` 뒤에 한 줄씩 표시한다: `// @clock <포트> posedge|negedge`,
-  `// @reset <포트> active-low|active-high async|sync`. 명세가 말한 대로 쓰고, 말하지 않은 것은 표준 관례를 따르되 `// Q:`에 남긴다.
-  명세가 리셋의 동기/비동기를 말하지 않으면 `async`로 쓴다.
+## What to do
+- Write only `module {top} #(parameters) (ports); endmodule` to `{out}` (ANSI style, no body, no `timescale or `include).
+- Port names, directions, widths and order, and parameter names and defaults, follow the specification's interface tables, port lists and signal descriptions exactly.
+  Do not rename, drop or add. Do not add ports the specification does not mention (debug, optional).
+- If a width is given by a parameter, write it as a parameter expression like `[WIDTH-1:0]`. Write 1-bit signals whose width the specification does not state without a width.
+- Use Verilog-2001 syntax such as `input [7:0] a`, `output reg [7:0] b` (the grader is Icarus Verilog). Do not use `logic`.
+- Record parts that can be read two ways as comments `// Q: ...` after `endmodule`.
+- Mark clock and reset ports after `endmodule`, one line each: `// @clock <port> posedge|negedge`,
+  `// @reset <port> active-low|active-high async|sync`. Write them as the specification states; for what it does not state, follow standard convention but record it in `// Q:`.
+  If the specification does not state whether the reset is synchronous or asynchronous, write `async`.
 
-## 규칙
-- `{out}` 외의 파일은 만들거나 고치지 않는다.
+## Rules
+- Do not create or modify files other than `{out}`.
 """
-
 
 def header_check(top: str):
     def _check(work: Path) -> list[str]:
