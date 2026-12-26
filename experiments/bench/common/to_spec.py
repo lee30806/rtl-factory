@@ -807,8 +807,13 @@ def named_registers(prompt_text: str, top: str = "") -> list[str]:
     return sorted({t for t in _NAMED_REG_RE.findall(prompt_text) if t != top and len(t) >= 3})
 
 
-def undefined_output_errors(spec_text: str, top_l1: dict) -> list[str]:
-    """5~7절에서 출력 포트 값을 미정의로 둔 요구사항. 리셋 없는 도메인의 첫 값 전 출력과 한쪽만 리셋했을 때는 예외다."""
+UNDEFINED_TAG = "[벤치 검사] UNDEFINED_OUTPUT"
+_UNDEF_QUOTE_RE = re.compile(r'["“]([^"“”]*undefined[^"“”]*)["”]', re.I)
+
+
+def undefined_output_errors(spec_text: str, top_l1: dict, prompt_text: str = "") -> list[str]:
+    """5~7절에서 출력 포트 값을 미정의로 둔 요구사항. 리셋 없는 도메인의 첫 값 전 출력, 리셋 포트를 말하는 문장(한쪽만 리셋 등),
+    원문의 "undefined" 구절을 그대로 인용한 문장은 예외다."""
     from pipeline.spec.parse import parse
 
     outs: list[str] = []
@@ -816,13 +821,19 @@ def undefined_output_errors(spec_text: str, top_l1: dict) -> list[str]:
         for sgl in (p["signals"] if "bundle" in p else [p]):
             if sgl.get("dir") == "output":
                 outs.append(sgl["name"])
+    resets = [d["reset"]["port"] for d in top_l1.get("domains", []) if (d.get("reset") or {}).get("port")]
+    prompt_words = " ".join(prompt_text.split()).lower()
     errs = []
     for r in parse(spec_text).requirements:
         if r.section not in (5, 6, 7) or r.level != "미정의" or _UNDEF_EXEMPT_RE.search(r.text):
             continue
+        if any(re.search(rf"(?<![A-Za-z0-9_]){re.escape(p)}(?![A-Za-z0-9_])", r.text) for p in resets):
+            continue
+        if any(" ".join(q.split()).lower() in prompt_words for q in _UNDEF_QUOTE_RE.findall(r.text)):
+            continue
         hit = [o for o in outs if re.search(rf"(?<![A-Za-z0-9_]){re.escape(o)}(?![A-Za-z0-9_])", r.text)]
         if hit:
-            errs.append(f"[벤치 검사] UNDEFINED_OUTPUT {r.id}: 출력 {', '.join(hit)}의 값을 미정의로 둠. 채점은 모든 출력을 비교하므로 "
+            errs.append(f"{UNDEFINED_TAG} {r.id}: 출력 {', '.join(hit)}의 값을 미정의로 둠. 채점은 모든 출력을 비교하므로 "
                         "원문이 암시하는 기본값(접근 사이클의 읽기 다중화 선택 없음·미매핑은 0, 레지스터 출력은 갱신 사이클 밖에서 마지막 값 유지, 데이터 변환 경로의 해당 없음은 그대로 통과, 쓰기 조건 아니면 "
                         "이전 값 유지, 별도 지침 없는 예약 비트는 쓴 값 저장)을 (필수)로 정하고 근거를 10절 [LESSON]에 남긴다")
     return errs
@@ -850,7 +861,7 @@ def bench_spec_check(top_l1: dict, prompt_text: str, top: str):
         if not p.exists():
             return errs
         text = p.read_text(encoding="utf-8")
-        errs += undefined_output_errors(text, top_l1)
+        errs += undefined_output_errors(text, top_l1, prompt_text)
         if calls[0] == 1:
             errs += coverage_errors(prompt_text, text, top)
             errs += latency_hint_errors(text, prompt_text)
@@ -1044,7 +1055,8 @@ def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]
     local_vals = {p["name"]: str(p["default"]) for p in top_ir.get("params", []) if p.get("local")}
 
     def _resolve(t: str) -> str:
-        for name, val in local_vals.items():
+        # local 파라미터는 참조되는 것이 앞에 온다. 뒤에서부터 바꿔야 값 안의 매크로 이름도 다시 바뀐다
+        for name, val in reversed(list(local_vals.items())):
             if re.search(rf"\b{re.escape(name)}\b", t):
                 t = re.sub(rf"\b{re.escape(name)}\b", val if re.fullmatch(r"\d+", val) else f"({val})", t)
                 lessons.append(f"헤더 매크로 폭: 포트 타입의 {name}를 값 {val}로 바꿔 SPEC에 썼다 (매크로를 바꾸면 SPEC도 바꿔야 한다).")
@@ -1139,16 +1151,21 @@ def generate_spec(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
         run_root = None
 
     res = run_task(cfg, task, agent_work, check=bench_spec_check(top_l1, item.prompt_text, item.top),
-                   retries=roles.limits.get("agent_retries", 2), run_root=run_root)
+                   retries=roles.limits.get("spec_retries", roles.limits.get("agent_retries", 2)), run_root=run_root)
     if header_res is not None:
         res.attempts += header_res.attempts
-    if not res.ok:
+    # 재시도를 다 쓰고 남은 것이 출력 미정의뿐이면 경고만 남기고 진행한다 (설계를 시험해 보지 못하고 끝나는 것보다 낫다)
+    if not res.ok and not (res.errors and all(e.startswith(UNDEFINED_TAG) for e in res.errors)):
         return None, res.errors, res
 
     spec_out = work_dir / "spec.md"
     # 원문 전문을 부록으로 붙여 Architect·Author·Verifier·Repair가 SPEC에서 빠진 세부를 원문에서 찾을 수 있게 한다
     spec_out.write_text(with_prompt_appendix(Path(res.outputs[OUT]).read_text(encoding="utf-8"), item.prompt_text), encoding="utf-8")
-    gate_errs = spec_writer.gate(spec_out, top_l1, allow_domain_refine=True) + undefined_output_errors(spec_out.read_text(encoding="utf-8"), top_l1)
+    gate_errs = spec_writer.gate(spec_out, top_l1, allow_domain_refine=True)
+    warns = undefined_output_errors(spec_out.read_text(encoding="utf-8"), top_l1, item.prompt_text)
+    if warns:
+        (work_dir / "spec_warnings.txt").write_text("\n".join(warns) + "\n", encoding="utf-8")
+        print(f"[{item.id}] 경고: 출력 미정의 {len(warns)}건을 남긴 채 진행", flush=True)
     if not gate_errs:
         from pipeline.spec.l1 import block_top_l1
         from pipeline.spec.parse import load as load_spec

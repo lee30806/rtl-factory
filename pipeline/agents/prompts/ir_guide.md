@@ -11,6 +11,8 @@ One module is one JSON file. The structure is JSON, and behavior is fragments in
 | L2 | `types`, `signals`, output port `kind`/`reset`, `local` parameters | Author |
 | L3 | `blocks`, `functions`, `assertions` | Author |
 
+A Block Top without `instances` is a single-module design (the default): the Author writes L2 and L3 in the Block Top itself. A Block Top with `instances` has only instances, connections and synchronizer cells.
+
 Only three things may be changed in a frozen L1:
 - Adding `kind` (`reg` or `wire`) to an output port
 - Adding `reset` (reset value) to a `reg` output

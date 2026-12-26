@@ -121,6 +121,15 @@ def test_undefined_output_is_an_error_except_reset_and_initial():
     assert len(errs) == 1 and "EXC-02" in errs[0] and "dout" in errs[0]
 
 
+def test_undefined_output_exempts_reset_port_and_quoted_prompt():
+    spec = HEAD + SEC5_TABLE + TAIL.format(
+        exc='- EXC-02 미정의: wrstn만 0인 구간의 dout 값\n- EXC-03 미정의: busy일 때 쓰기 (원문 "Writing while busy is undefined")\n'
+            '- EXC-04 미정의: dout 값 (원문 "dout is undefined")\n')
+    top = {**TOP_L1, "domains": [{"reset": {"port": "wrstn"}}]}
+    errs = undefined_output_errors(spec, top, "Writing while   busy is undefined.")
+    assert len(errs) == 1 and "EXC-04" in errs[0]   # 원문에 없는 인용은 예외가 아니다
+
+
 def test_prompt_coverage_and_named_registers():
     prompt = ("sum_2 and exponent_3 feed sign_20; wb_dat_o[7:0] reads prer[15:8] at 0x01; ctr[7] is EN. "
               "The flag 1'b1 is ignored. data_in[31:0] is the input bus. sr[4:2] are reserved. "

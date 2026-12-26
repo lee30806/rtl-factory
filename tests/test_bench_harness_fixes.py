@@ -795,3 +795,25 @@ def test_zero_leakage_isolation_and_log_sanitization(tmp_path: Path):
 
 
 
+
+
+def test_ppa_synthesis_timeout_is_a_result_not_a_crash(tmp_path, monkeypatch):
+    import subprocess
+
+    from experiments.bench.common import runner
+
+    def slow(cmd, **kw):
+        raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+
+    monkeypatch.setattr(runner.shutil, "which", lambda _: "/usr/bin/yosys")
+    monkeypatch.setattr(runner.subprocess, "run", slow)
+    assert runner.evaluate_ppa([tmp_path / "a.sv"], "a", tmp_path / "ppa")["synth_ok"] is False
+
+
+def test_cell_port_names_keeps_names_containing_type_like_prefixes(tmp_path):
+    from pipeline.agents.architect import cell_port_names
+
+    cell = tmp_path / "m.v"
+    cell.write_text("module m(input branch_taken, input wire start_tx_fifo, input register_in, output reg [1:0] sig_trap,\n"
+                    "         input state_t st, input cnt_t);\nendmodule\n")
+    assert cell_port_names(cell)["m"] == ["branch_taken", "start_tx_fifo", "register_in", "sig_trap", "st", "cnt_t"]

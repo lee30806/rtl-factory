@@ -483,7 +483,8 @@ def frozen_scope(library: dict[str, Module]) -> dict[str, str]:
             "l1": frozen_l1(m.raw),
             "instances": m.raw.get("instances", []),
         }
-        if m.role in ("top", "block_top"):
+        # 인스턴스가 없는 단일 모듈 설계의 신호와 타입은 Author가 채우는 L2라 동결하지 않는다
+        if m.role in ("top", "block_top") and m.raw.get("instances"):
             parts["connections"] = m.raw.get("connections", [])
             parts["signals"] = m.raw.get("signals", [])
             parts["types"] = m.raw.get("types", [])

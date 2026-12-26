@@ -997,9 +997,11 @@ class Extractor:
                 continue
             base = mm.group(1)
             ready = next((names_[n] for n in (f"{base}_tready", f"{base}_ready") if n in names_), None)
-            if not ready or ready["dir"] == p["dir"]:
+            if not ready or ready["dir"] == p["dir"] or base in names_:   # 번들 이름이 포트 이름과 겹치면 묶지 않는다
                 continue
             members = [q for q in flat if q["name"].startswith(base + "_")]
+            if any(sum(q["name"].endswith(k) for q in members) != 1 for k in ("valid", "ready")):
+                continue   # 핸드셰이크 쌍이 둘 이상이면 (e203 nice_o와 nice_o_itag) 한 번들로 볼 수 없다
             known = {q["domain"] for q in members if q["name"] not in self._undecided}
             if len(known) == 1:   # 쓰이지 않아 도메인을 못 정한 신호는 번들의 도메인을 따른다
                 for q in members:

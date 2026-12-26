@@ -56,6 +56,11 @@ def writable(role: str, node: str) -> bool:
     return node.split("/", 1)[0] in WRITABLE.get(role, set())
 
 
+def edit_role(role: str, instances: list) -> str:
+    """수정 범위를 정하는 역할. 인스턴스가 없는 Block Top(단일 모듈 설계)은 Author가 쓴 동작을 가지므로 module과 같다."""
+    return "module" if role == "block_top" and not instances else role
+
+
 def ir_hash(raw: dict) -> str:
     """진동 감지용 IR 해시."""
     return hashlib.sha256(json.dumps(raw, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -111,7 +116,7 @@ def _has_directive(v) -> bool:
 def _apply_one(raw: dict, p: dict) -> None:
     if not isinstance(p, dict) or p.get("op") not in ("set", "add", "remove") or not isinstance(p.get("target"), str):
         raise PatchError("patch는 {op: set|add|remove, target, field, value} 형식이어야 함")
-    role = raw.get("role", "")
+    role = edit_role(raw.get("role", ""), raw.get("instances", []))
     if not writable(role, p["target"]):
         raise PatchError(f"쓰기 범위 밖: {p['target']} (role {role}에서 고칠 수 있는 곳: "
                          f"{', '.join(sorted(WRITABLE.get(role, ()))) or '없음'})")

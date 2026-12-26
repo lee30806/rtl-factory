@@ -204,7 +204,7 @@ def extract_candidate_rtl(run_dir: Path, candidate_idx: int, out_rtl_dir: Path, 
 
     lib: dict[str, dict] = {tree["top"]["module"]: tree["top"]}
     for mod_name, child_l1 in tree.get("children", {}).items():
-        if child_l1.get("role") == "module":
+        if child_l1.get("role") != "external":
             mod_file = run_dir / "modules" / f"{mod_name}__c{candidate_idx}.json"
             if not mod_file.exists():
                 return None
@@ -366,7 +366,10 @@ def evaluate_ppa(sv_files: list[Path], top: str, ppa_dir: Path) -> dict[str, Any
     json_file = ppa_dir / "netlist.json"
     log_file = ppa_dir / "synth.log"
     script = f"read_verilog -sv {sv_str}; synth -flatten -top {top}; tee -o {stat_file} stat; write_json {json_file}"
-    p = subprocess.run(["yosys", "-q", "-l", str(log_file), "-p", script], capture_output=True, text=True, timeout=120)
+    try:
+        p = subprocess.run(["yosys", "-q", "-l", str(log_file), "-p", script], capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:   # 면적 측정 실패는 채점과 무관하다. 올리면 벤치 전체가 멈춘다
+        return {"synth_ok": False, "error": "yosys 시간 초과"}
     if p.returncode != 0 or not stat_file.exists():
         return {"synth_ok": False, "returncode": p.returncode}
 

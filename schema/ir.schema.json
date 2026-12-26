@@ -161,14 +161,28 @@
     },
     {
       "if": {
-        "properties": {
-          "role": {
-            "enum": [
-              "top",
-              "block_top"
-            ]
+        "anyOf": [
+          {
+            "properties": {
+              "role": {
+                "const": "top"
+              }
+            }
+          },
+          {
+            "required": [
+              "instances"
+            ],
+            "properties": {
+              "role": {
+                "const": "block_top"
+              },
+              "instances": {
+                "minItems": 1
+              }
+            }
           }
-        }
+        ]
       },
       "then": {
         "properties": {

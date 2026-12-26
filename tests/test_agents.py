@@ -318,3 +318,38 @@ def test_emit_lib_uses_cell_for_external_and_reuse_cells(tmp_path):
                      {"name": "d", "dir": "output", "type": "logic [7:0]"}]}
     files, _ = emit_lib({"data_mem": ext}, tmp_path / "rtl", [cell])
     assert [Path(f).resolve() for f in files] == [cell.resolve()]
+
+
+def test_single_module_block_top_is_authored_and_not_frozen_by_its_signals(tmp_path):
+    """기본은 단일 모듈: 인스턴스 없는 Block Top은 로직을 가질 수 있고 Author가 직접 쓴다. 인스턴스가 있으면 로직을 둘 수 없다."""
+    from pipeline.agents import architect
+    from pipeline.ir.model import Module
+    from pipeline.patch.apply import apply as apply_patches
+    from pipeline.scheduler.run import authored_children
+    from pipeline.validator.checks import errors, validate
+    from pipeline.validator.structure import frozen_scope, v11_frozen
+    l1 = {"module": "inv", "role": "block_top", "params": [], "domains": [],
+          "ports": [{"name": "a", "dir": "input", "type": "logic", "domain": None},
+                    {"name": "y", "dir": "output", "type": "logic", "domain": None}]}
+    (tmp_path / "out" / "ir").mkdir(parents=True)
+    (tmp_path / "out" / "ir" / "inv.ir.json").write_text(json.dumps(l1), encoding="utf-8")
+    (tmp_path / "out" / "assumptions.json").write_text('{"assumptions": [{"text": "one module", "affects": []}]}', encoding="utf-8")
+    assert architect.check(l1)(tmp_path) == []
+    kids = authored_children(l1, {})
+    assert list(kids) == ["inv"] and kids["inv"]["role"] == "block_top"
+
+    body = {"id": "b0", "kind": "comb", "reads": ["a"], "writes": ["t"], "body": "t = !a;"}
+    out = {"id": "b1", "kind": "comb", "reads": ["t"], "writes": ["y"], "body": "y = t;"}
+    authored = {**l1, "ports": [l1["ports"][0], {**l1["ports"][1], "kind": "wire"}],
+                "signals": [{"name": "t", "kind": "wire", "type": "logic"}], "blocks": [body, out]}
+    assert errors(validate(Module(authored), {})) == []
+    assert v11_frozen({"inv": Module(authored)}, frozen_scope({"inv": Module(l1)})) == []
+
+    wrapper = {**authored, "instances": [{"name": "u", "module": "m", "params": {}, "domain_map": {}}]}
+    assert any(i.stage == "V1" for i in errors(validate(Module(wrapper), {}, upto=1)))
+    # Repair는 단일 모듈 Block Top의 동작을 고칠 수 있다
+    fix = [{"op": "set", "target": "blocks/b0", "field": "body", "value": "t = a;"}]
+    assert apply_patches(authored, fix).ok
+    assert not apply_patches(wrapper, fix).ok
+    child = {"m": {"module": "m"}}
+    assert authored_children({**l1, "instances": wrapper["instances"]}, child) is child

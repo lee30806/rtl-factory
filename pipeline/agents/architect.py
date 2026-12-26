@@ -34,7 +34,7 @@ CELLS_NOTE = """
 TASK = """\
 # Task: define the module tree and interfaces of the {top} Block Top
 
-You are the Architect agent of an RTL generation pipeline. You split the SPEC into submodules and define each module's interface (L1).
+You are the Architect agent of an RTL generation pipeline. You decide the module tree and define each module's interface (L1).
 You do not write behavior (L2, L3). The Author writes that for each module.
 
 ## Core principles (SPEC-First & no web search)
@@ -56,8 +56,12 @@ You do not write behavior (L2, L3). The Author writes that for each module.
 - `examples/`: IR examples of a Block Top (`pkt_rx_top`) and a submodule (`pkt_parser`)
 
 ## What to do
-1. Define the module tree. The Block Top (role `block_top`) cannot have behavior blocks (only the synchronizer cells `cdc_sync` and `cdc_fifo`); it has only instances and connections.
-   So all behavior goes into submodules (role `module`). The Author writes each module separately, so split them neither too large nor too fine.
+1. Define the module tree. **The default is a single module: do not create submodules.** Then the Author writes all behavior inside the Block Top itself:
+   write the Block Top IR with the L1 of `block_top.json` only (no `instances`, no `connections`, no `blocks`), no submodule files, and `{{"contracts": []}}`.
+   Split into submodules only when the SPEC or its appendix (the original prompt) explicitly asks for submodules or a module hierarchy, or names submodules or
+   instances to create, or when you must instantiate a provided cell. A design being large or having several functions is not a request.
+   The rest of these steps about submodules applies only to that case. A Block Top that has instances cannot have behavior blocks (only the synchronizer cells
+   `cdc_sync` and `cdc_fifo`), so then all behavior goes into submodules (role `module`), split neither too large nor too fine.
 2. For each submodule, write an IR containing only L1 (module, role, params, domains, ports) to `out/ir/<module>.ir.json`.
 3. Write the Block Top IR to `out/ir/{top}.ir.json`. Keep the L1 of `block_top.json` as-is and add `instances` (parameter bindings, domain_map) and
    `connections`. If bundles have the same protocol, connect them at once by bundle name (e.g. `self.s_axis` → `u_core.s_axis`).
@@ -81,7 +85,7 @@ You do not write behavior (L2, L3). The Author writes that for each module.
      in the same file. List the register stage count inside each instance the data passes through from Block Top input to output; the sum must be N.
      Do not move stages across module boundaries or add registers not in the SPEC to boundary signals (the checks reject a different sum).
 6. Fix until `python3 tools/pl.py validate out/ir/{top}.ir.json --lib out/ir` gives `"ok": true`.
-   Submodules have no behavior yet, so do not check them with `validate`.
+   Submodules have no behavior yet, so do not check them with `validate`. A single-module Block Top has no behavior yet either, so do not run `validate` on it.
 
 ## Rules
 - Do not create or modify files outside `out/`.
@@ -129,7 +133,7 @@ def cell_port_names(cell: Path) -> dict[str, list[str]]:
     mod_re = re.compile(r"\bmodule\s+([A-Za-z_]\w*)([\s\S]*?)\bendmodule\b")
     decl_re = re.compile(
         r"\b(?P<dir>input|output|inout)\b"
-        r"(?:\s+(?:wire|reg|logic|signed|unsigned|\w+_t))*"
+        r"(?:\s+(?:wire|reg|logic|signed|unsigned|\w+_t)\b(?=\s*[\[A-Za-z_]))*"
         r"(?:\s*\[[^\]]+\])*"
         r"(?P<rest>[\s\S]*?)(?=(?:\b(?:input|output|inout)\b|;|\)\s*;|\Z))"
     )
@@ -377,7 +381,8 @@ def check(block_top_l1: dict, max_modules: int | None = None, latency: int | Non
             if c.get("role") not in ("module", "external"):
                 errs.append(f"{n}: 하위 모듈의 role은 module 또는 external")
             errs += [f"{n}: {i}" for i in errors(validate(Module(c), lib, upto=3))]
-        errs += [f"{top}: {i}" for i in errors(validate(Module(top_ir), lib))]
+        # 단일 모듈(인스턴스 없음)은 Author가 동작을 쓰기 전이므로 하위 모듈 L1처럼 V3까지만 본다
+        errs += [f"{top}: {i}" for i in errors(validate(Module(top_ir), lib, upto=10 if top_ir.get("instances") else 3))]
         used = {i["module"] for i in top_ir.get("instances", [])}
         errs += [f"쓰이지 않는 하위 모듈: {n}" for n in children if n not in used]
         errs += packed_ports(top_ir, children)

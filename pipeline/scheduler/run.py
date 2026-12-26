@@ -44,7 +44,7 @@ from pipeline.agents.task import RUNS, ROOT, QuotaExceeded, TaskResult, run_task
 from pipeline.classifier.classify import classify_findings
 from pipeline.emitter.sv import emit
 from pipeline.ir.model import Module
-from pipeline.patch.apply import apply, ir_hash
+from pipeline.patch.apply import edit_role, apply, ir_hash
 from pipeline.spec import check as spec_check
 from pipeline.spec.l1 import block_top_l1
 from pipeline.spec.parse import load as load_spec
@@ -444,6 +444,7 @@ class Run:
             return None
         top_ir, children, assumptions = architect.read_tree(Path(res.workdir), top_l1["module"])
         self.reuse_cells(children)
+        children = authored_children(top_ir, children)
         for a in assumptions:
             if architect.needs_review(a):
                 self.review("ASSUMPTION", f"[재구성 {rev}] {_assumption(a)}", "architect", "architect")
@@ -514,6 +515,7 @@ class Run:
             return None
         top_ir, children, assumptions = architect.read_tree(Path(res.workdir), top_l1["module"])
         self.reuse_cells(children)
+        children = authored_children(top_ir, children)
         for a in assumptions:   # 모듈 안의 배분만 정한 가정은 Architect 기록(tree)에만 남긴다
             if architect.needs_review(a):
                 self.review("ASSUMPTION", _assumption(a), "architect", "architect")
@@ -583,10 +585,10 @@ class Run:
         seed = self.state["seed"]
         chosen = ps.get("chosen") or {}
         if not chosen and seed.get("candidate") is not None:
-            chosen = {m: int(seed["candidate"]) for m, ch in tree["children"].items() if ch.get("role") == "module"}
+            chosen = {m: int(seed["candidate"]) for m, ch in tree["children"].items() if ch.get("role") != "external"}
         parent = Path(seed["parent"])
         for m, ch in tree["children"].items():
-            if ch.get("role") != "module" or m not in chosen:
+            if ch.get("role") == "external" or m not in chosen:
                 continue
             src = json.loads((parent / "modules" / f"{m}__c{chosen[m]}.json").read_text(encoding="utf-8"))
             self.save_mod(f"{m}/c0", {"status": "running", "repairs": 0, "hashes": [ir_hash(src["ir"])], "history": [],
@@ -662,7 +664,7 @@ class Run:
             (rtl / f"{n}.sv").write_text(with_directives(e.text, n == top, self.directives), encoding="utf-8")
             files.append(rtl / f"{n}.sv")
             maps[n] = e.sourcemap
-        roles = {n: m.role for n, m in mods.items()}
+        roles = {n: edit_role(m.role, m.instances) for n, m in mods.items()}
         e1 = lint(files, top, extra_args=self.inc_args)
         e1c = classify_findings(e1.findings, maps, roles)
         # 조각의 lint 오류는 Repair가 먼저 고친다. 경고도 Verilator 빌드를 멈추므로 E2와 번역기 검사를 돌리면
@@ -1184,7 +1186,7 @@ class Run:
     def step_modules(self, tree: dict, tbs: list[str]) -> dict[str, dict]:
         """모듈마다 Author 후보를 병렬로 돌리고, 같은 번호 후보끼리 묶어 검증한 뒤 묶음을 고른다.
         자식부터(여기서는 Block Top의 자식 한 단계)."""
-        mods = [n for n, c in tree["children"].items() if c.get("role") == "module"]
+        mods = [n for n, c in tree["children"].items() if c.get("role") != "external"]
         n = self.state.get("author_count") or self.roles.counts.get("author", 1)
         if self.roles.first_pass:
             # 후보 묶음마다 Author에서 검증까지 이어 돌리고, 먼저 모두 통과한 묶음이 나오면 나머지 묶음은 멈춘다
@@ -1461,7 +1463,7 @@ class Run:
                 return self.report()
             self.step_external_repair(tree)
             chosen = self.step_modules(tree, tbs)
-            mods = [n for n, c in tree["children"].items() if c.get("role") == "module"]
+            mods = [n for n, c in tree["children"].items() if c.get("role") != "external"]
             if len(chosen) < len(mods):
                 waiting = any(st["status"] == "waiting_approval" for st in self.modules().values())
                 self.state["status"] = "waiting_approval" if waiting else "failed"
@@ -1497,6 +1499,13 @@ DIFF_RUNS = [("steady", 1), ("steady", 2), ("reset", 3), ("reset", 4)]
 
 
 MODULE_DEF_RE = re.compile(r"^\s*module\s+([A-Za-z_]\w*)", re.M)
+
+
+def authored_children(top_ir: dict, children: dict[str, dict]) -> dict[str, dict]:
+    """단일 모듈 설계(하위 모듈도 인스턴스도 없음)는 Block Top 자신을 Author가 쓰는 모듈로 둔다 (Block Top L1만, role block_top)."""
+    if children or top_ir.get("instances"):
+        return children
+    return {top_ir["module"]: {k: top_ir[k] for k in ("module", "role", "params", "domains", "ports") if k in top_ir}}
 
 
 def cell_modules(cells: list[Path]) -> dict[str, Path]:

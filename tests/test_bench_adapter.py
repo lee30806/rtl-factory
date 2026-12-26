@@ -995,3 +995,54 @@ def test_chipverilog_diagnose_sim():
     two = "   1ps Answer is correct 1111\n   2ps Error! out is incorrect 0000\n"
     d = diagnose_sim(two, tb2)
     assert "검사 2: 입력 {'opa': 'f', 'opb': 'fff00000'} 기대 2222 실제 0000" in d
+
+
+def test_generate_spec_proceeds_with_warning_when_only_undefined_output_remains(tmp_path: Path):
+    """재시도(spec_retries)를 다 쓰고 출력 미정의만 남으면 SPEC을 쓰고 경고를 남긴다. 다른 게이트 오류가 있으면 실패다."""
+    from experiments.bench.common.to_spec import generate_spec
+
+    item, _, _ = _axis_item_and_l1(tmp_path)
+    base = (G / "block_spec.md").read_text(encoding="utf-8")
+    assert "## 8." in base
+    undef = base.replace("## 8.", "- EXC-09 미정의: 입력이 없을 때의 m_axis_tdata 값\n\n## 8.")
+
+    def gen(name: str, spec: str):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "spec.md").write_text(spec, encoding="utf-8")
+        roles = _fake_roles(d, {"SpecWriter": {"out/spec.md": f"@{d / 'spec.md'}"}})
+        roles.limits["spec_retries"] = 2
+        return d / "work", generate_spec(item, d / "work", roles, isolate=False)
+
+    work, (spec, errs, res) = gen("warn", undef)
+    assert spec is not None and errs == [] and res.attempts == 3
+    assert "EXC-09" in (work / "spec_warnings.txt").read_text(encoding="utf-8")
+    _, (spec, errs, _) = gen("fail", undef.replace("## 4.", "## 4x."))
+    assert spec is None and errs
+
+
+def test_header_l1_resolves_nested_macro_widths(tmp_path: Path):
+    """다른 매크로를 참조하는 폭 매크로(e203 `E203_DTCM_RAM_AW)는 포트 타입에 매크로 이름이 남지 않는다."""
+    inc = tmp_path / "inc"
+    inc.mkdir()
+    (inc / "d.v").write_text("`define CFG_W 16\n`define RAM_AW (`CFG_W-2)\n`define RAM_AW2 `RAM_AW\n")
+    header = '`include "d.v"\nmodule t(input clk, input [`RAM_AW2-1:0] a, output y);\nendmodule\n'
+    item = BenchItem(benchmark="realbench", id="t", category="module_level", top="t", header_sv=header,
+                     prompt_text="y is the OR of a.", incdirs=[str(inc)])
+    l1, _, _ = extract_header_l1(item, tmp_path / "l1")
+    a = next(p for p in l1["ports"] if p["name"] == "a")
+    assert "CFG_W" not in a["type"] and "RAM_AW" not in a["type"] and "16-2" in a["type"]
+
+
+def test_header_l1_does_not_bundle_two_handshake_pairs(tmp_path: Path):
+    """이름 앞부분이 같은 핸드셰이크 쌍이 둘이면 (e203 nice_o) 한 번들로 묶지 않아 시험 틀이 만들어진다."""
+    from pipeline.ir.model import Module
+    from pipeline.tb.gen import harness_config
+
+    header = ("module t(input clk, input rst_n, output o_valid, input o_ready, output o_data,\n"
+              "         output o_tag_valid, input o_tag_ready, output o_tag);\nendmodule\n")
+    item = BenchItem(benchmark="realbench", id="t", category="module_level", top="t", header_sv=header,
+                     prompt_text="On the rising edge of clk the outputs are updated. rst_n is an active-low reset.")
+    l1, _, _ = extract_header_l1(item, tmp_path / "l1")
+    assert not any(p.get("bundle") == "o" for p in l1["ports"])
+    harness_config(Module(l1))
