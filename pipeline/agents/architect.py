@@ -96,6 +96,7 @@ You do not write behavior (L2, L3). The Author writes that for each module.
   Record that meaning in the port name and the assumption list.
 - Between domains in different clock groups (a reference domain and its divided domains, `sync_to`), pass only through synchronizer cells. For 1-bit level signals use `cdc_sync` `2ff`,
   for pulses `pulse`, for multi-bit values `cdc_fifo` (valid/ready). Within the same clock group, connect without cells.
+  Only when the SPEC describes a hand-written synchronizer, gray-coded pointer or enable-qualified data transfer, use the hand-written crossing forms of ir_guide instead.
 - Resets use one style across the whole design. As the SPEC's domain table specifies, make all domains either asynchronous-reset or synchronous-reset.
 - Give each submodule domain its own clock and reset ports. If the Block Top synchronizes reset inside the block (`reset.synchronize`),
   each domain gets its own synchronized reset, so two domains sharing one reset port cannot be connected.

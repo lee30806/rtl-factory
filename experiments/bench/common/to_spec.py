@@ -1054,13 +1054,25 @@ def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]
     # 포트 타입의 매크로 이름을 값으로 바꾼다 (ChipVerilog cordic `XY_BITS, or1200 `OR1200_OPERAND_WIDTH)
     local_vals = {p["name"]: str(p["default"]) for p in top_ir.get("params", []) if p.get("local")}
 
+    def _fold_widths(t: str) -> str:
+        # 매크로를 펼쳐 겹괄호가 길게 쌓인 상수 폭은 숫자로 접는다 (에이전트가 옮겨 쓰다 깨뜨림)
+        def fold(m: re.Match) -> str:
+            expr = m.group(1)
+            if "(" not in expr or "**" in expr:
+                return m.group(0)
+            try:
+                return f"[{eval(expr.replace('/', '//'), {'__builtins__': {}})}:0]"
+            except (SyntaxError, ZeroDivisionError, TypeError):
+                return m.group(0)
+        return re.sub(r"\[([0-9+\-*/() ]+):0\]", fold, t)
+
     def _resolve(t: str) -> str:
         # local 파라미터는 참조되는 것이 앞에 온다. 뒤에서부터 바꿔야 값 안의 매크로 이름도 다시 바뀐다
         for name, val in reversed(list(local_vals.items())):
             if re.search(rf"\b{re.escape(name)}\b", t):
                 t = re.sub(rf"\b{re.escape(name)}\b", val if re.fullmatch(r"\d+", val) else f"({val})", t)
                 lessons.append(f"헤더 매크로 폭: 포트 타입의 {name}를 값 {val}로 바꿔 SPEC에 썼다 (매크로를 바꾸면 SPEC도 바꿔야 한다).")
-        return t
+        return _fold_widths(t)
 
     def _port(p: dict) -> dict:
         q = {k: v for k, v in p.items() if k not in ("kind", "reset")}

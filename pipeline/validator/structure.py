@@ -11,6 +11,7 @@ import re
 import pyslang
 
 from pipeline.ir.model import Module, frozen_l1
+from pipeline.validator.cdc import safe_crossings
 from pipeline.validator.checks import Issue, _block_usage, _endpoint_ports, call_args, task_outputs
 
 
@@ -324,6 +325,9 @@ def v8_domain(m: Module, library: dict[str, Module]) -> list[Issue]:
             out.append(Issue("V8", f"signals/{name}", f"wire에 클럭 그룹이 다른 도메인이 섞임: {sorted(ds)}"))
     mems = m.memories()
     resets = m.all_reset_ports()
+    wired = {n for i in m.instances if i["module"] in library for n in _inst_nets(m, i["name"], library).values()}
+    safe, refused, cdc_warnings = safe_crossings(m, dom, wired)
+    out += [Issue("V8", f"blocks/{bid}", msg, severity="warning") for bid, msg in cdc_warnings]
     for b in m.blocks:
         node = f'blocks/{b["id"]}'
         if b["kind"] in ("cdc_sync", "cdc_fifo") and b["src_domain"] and m.same_clock(b["src_domain"], b["dst_domain"]):
@@ -352,7 +356,11 @@ def v8_domain(m: Module, library: dict[str, Module]) -> list[Issue]:
         if b["kind"] in ("seq", "fsm"):
             for r in reads:
                 ds = dom.get(r, set())
-                if ASYNC in ds:
+                if (b["id"], r) in safe:
+                    continue
+                if (b["id"], r) in refused:
+                    out.append(Issue("V8", node, refused[b["id"], r]))
+                elif ASYNC in ds:
                     out.append(Issue("V8", node, f"비동기 신호는 cdc_sync의 src로만 읽을 수 있음: {r}"))
                 elif ds and not all(m.same_clock(d, b["domain"]) for d in ds - {None}):
                     out.append(Issue("V8", node, f'다른 클럭 그룹의 신호를 읽음: {r} ({sorted(ds)}), 블록 도메인 {b["domain"]}'))

@@ -817,3 +817,24 @@ def test_cell_port_names_keeps_names_containing_type_like_prefixes(tmp_path):
     cell.write_text("module m(input branch_taken, input wire start_tx_fifo, input register_in, output reg [1:0] sig_trap,\n"
                     "         input state_t st, input cnt_t);\nendmodule\n")
     assert cell_port_names(cell)["m"] == ["branch_taken", "start_tx_fifo", "register_in", "sig_trap", "st", "cnt_t"]
+
+
+def test_ext_fix_stops_when_grader_cannot_decide():
+    """등가 검사 시간 초과와 정답 컴파일 실패는 고칠 근거가 없으므로 수정하지 않는다. 도구 판정 오류(equivalence_error)와 시간 초과 한 번은 계속한다."""
+    from experiments.bench.common import runner
+    from experiments.bench.common.schema import BenchItem
+
+    item = BenchItem(benchmark="cvdp", id="x", category="c", top="x", prompt_text="p", header_sv="")
+    runner_has_tb = runner.has_external_tb
+    runner.has_external_tb = lambda _item: True
+    try:
+        def scored(**ev):
+            return {"bench_pass_chosen": False, "bench_pass_any": False, "rep": {"status": "failed"},
+                    "candidates": {"c0": {"bench_eval": {"ok": False, **ev}}}}
+        assert runner.ext_fix_trigger(item, scored(stage="sim", status="equivalence_timeout")) is None
+        assert runner.ext_fix_trigger(item, scored(stage="sim", status="reference_fail")) is None
+        assert runner.ext_fix_trigger(item, scored(stage="sim", status="equivalence_error")) == "external_fail"
+        assert runner.ext_fix_trigger(item, scored(stage="sim_timeout")) == "external_fail"
+        assert runner.sim_timed_out(scored(stage="sim_timeout")) and not runner.sim_timed_out(scored(stage="sim"))
+    finally:
+        runner.has_external_tb = runner_has_tb

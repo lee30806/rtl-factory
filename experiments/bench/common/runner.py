@@ -593,6 +593,7 @@ def run_bench_item(
     rounds: list[dict[str, Any]] = []
     status = first["rep"].get("status", "failed")
     last, cur_spec, last_round = first, spec_path, None
+    prev: dict[str, Any] | None = None
     if ext_fix_rounds > 0 and not skip_verifier and (k := repair_trigger(item, first)) is not None:
         rdir = out_dir / "ext_repair"
         seed = {"parent": str(out_dir / "run"), "kind": "external_repair", "candidate": k, "failures": {}}
@@ -607,8 +608,9 @@ def run_bench_item(
         if status == "paused_quota":
             break
         trigger = ext_fix_trigger(item, last)
-        if trigger is None:
-            break
+        if trigger is None or (prev is not None and sim_timed_out(prev) and sim_timed_out(last)):
+            break   # 시뮬레이션 시간 초과가 두 번 이어지면 더 고치지 않는다
+        prev = last
         rdir = out_dir / f"ext{n}"
         try:
             new_spec, changes, errs, runs = _ext_fix_spec(item, rdir, trigger, cur_spec, out_dir, last, roles, isolate)
@@ -864,12 +866,20 @@ def spec_gaps(scored: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(gaps))
 
 
+def sim_timed_out(scored: dict[str, Any]) -> bool:
+    evals = [c["bench_eval"] for c in scored["candidates"].values()]
+    return bool(evals) and all(e.get("stage") == "sim_timeout" or e.get("status") == "sim_timeout" for e in evals)
+
+
 def ext_fix_trigger(item: BenchItem, scored: dict[str, Any]) -> str | None:
     """외부 TB 보정이 필요한 경우: 외부 TB를 통과한 후보가 없음(external_fail) 또는 통과한 후보를 파이프라인이 고르지 못함(internal_mismatch).
     외부 TB가 없는 채점(등가만, LEC)이거나, 채점까지 간 후보가 없거나(근거가 없음), 할당량으로 멈췄으면 하지 않는다."""
     if not has_external_tb(item) or scored["bench_pass_chosen"] or scored.get("golden_pass") \
             or scored["rep"].get("status") == "paused_quota":
         return None
+    evals = [c["bench_eval"] for c in scored["candidates"].values()]
+    if evals and all(e.get("status") in ("equivalence_timeout", "reference_fail") for e in evals):
+        return None   # 채점 도구가 판정하지 못함: SPEC을 고쳐도 판정이 생기지 않는다
     if scored["bench_pass_any"]:
         return "internal_mismatch"
     if any(c["bench_eval"].get("stage") for c in scored["candidates"].values()):

@@ -765,6 +765,32 @@
         "body": {
           "type": "string",
           "minLength": 1
+        },
+        "crossing": {
+          "description": "동기화 셀 없이 다른 클럭 그룹의 값을 읽는 안전한 형태의 표시 (V8). 1비트 2단 플립플롭은 표시 없이 인식한다",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "signal",
+              "method"
+            ],
+            "properties": {
+              "signal": {
+                "$ref": "#/$defs/ident"
+              },
+              "method": {
+                "enum": [
+                  "gray",
+                  "qualified"
+                ]
+              },
+              "enable": {
+                "$ref": "#/$defs/ident"
+              }
+            }
+          }
         }
       }
     },

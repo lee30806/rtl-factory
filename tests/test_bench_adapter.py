@@ -1031,7 +1031,7 @@ def test_header_l1_resolves_nested_macro_widths(tmp_path: Path):
                      prompt_text="y is the OR of a.", incdirs=[str(inc)])
     l1, _, _ = extract_header_l1(item, tmp_path / "l1")
     a = next(p for p in l1["ports"] if p["name"] == "a")
-    assert "CFG_W" not in a["type"] and "RAM_AW" not in a["type"] and "16-2" in a["type"]
+    assert a["type"].endswith("[13:0]"), a["type"]   # 16-2 폭을 숫자로 접음
 
 
 def test_header_l1_does_not_bundle_two_handshake_pairs(tmp_path: Path):

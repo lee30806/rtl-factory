@@ -52,7 +52,7 @@ from pipeline.tb.gen import harness_source, pad_top, trace_names
 from pipeline.tb.diffsim import compare, describe, episodes, make_plan, truncate, without
 from pipeline.tb.report import mismatch_report
 from pipeline.validator.checks import errors, validate
-from pipeline.validator.structure import feedthrough_paths, feedthrough_rule, frozen_scope, v11_frozen
+from pipeline.validator.structure import feedthrough_paths, feedthrough_rule, frozen_scope, v11_frozen, v8_domain
 from pipeline.verify import pyequiv
 from pipeline.verify.run import lint, sim, sim_sv
 
@@ -1358,6 +1358,10 @@ class Run:
             if 0 < len(common_vs) < len(tbs):
                 active_tbs = [tbs[i] for i in common_vs if i < len(tbs)]
         final = self.verify(lib, tree["top"]["module"], active_tbs, "integration")
+        for n, r in lib.items():   # 검사가 확인하지 못하는 손 동기화(그레이 코드)는 검토 항목으로 남긴다
+            for i in v8_domain(Module(r), {k: Module(v) for k, v in lib.items()}):
+                if i.severity == "warning" and i.message.startswith("그레이 코드"):
+                    self.review("CDC_REVIEW", i.message, f"{n}/{i.node}", "validator")
         rtl = self.dir / "rtl"
         rtl.mkdir(exist_ok=True)
         mods = {n: Module(r) for n, r in lib.items()}

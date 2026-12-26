@@ -169,3 +169,88 @@ def test_combinational_loop_across_instances():
                                   {"id": "c3", "from": "u_b.o", "to": "self.y"}]})
     issues = [str(i) for i in validate(top, lib)]
     assert any("[V6]" in i and "조합 루프" in i for i in issues), issues
+
+
+def _cdc_module(blocks, signals, extra_ports=()):
+    """클럭 그룹이 둘(a, b)인 단일 모듈. blocks의 seq는 도메인 b."""
+    dom = lambda n: {"name": n, "clock": f"clk_{n}", "edge": "pos", "reset": {"port": f"rst_{n}", "active": "high", "async": True}, "freq_mhz": 100.0}
+    ports = [{"name": "din", "dir": "input", "type": "logic [3:0]", "domain": "a"},
+              {"name": "en", "dir": "input", "type": "logic", "domain": "a"},
+              {"name": "y", "dir": "output", "type": "logic [3:0]", "domain": "b", "kind": "reg", "reset": "'0"}, *extra_ports]
+    src = [{"id": "src", "kind": "seq", "domain": "a", "reads": ["din", "en"], "writes": ["data_a", "en_a"],
+            "body": "data_a <= din;\nen_a <= en;"}]
+    regs = [{"name": "data_a", "kind": "reg", "type": "logic [3:0]", "domain": "a", "reset": "'0"},
+            {"name": "en_a", "kind": "reg", "type": "logic", "domain": "a", "reset": "1'b0"}]
+    return Module({"module": "m", "role": "block_top", "params": [], "domains": [dom("a"), dom("b")], "ports": ports,
+                   "signals": regs + signals, "blocks": src + blocks})
+
+
+def _breg(name, type_="logic"):
+    return {"name": name, "kind": "reg", "type": type_, "domain": "b", "reset": "'0"}
+
+
+def _bseq(bid, reads, writes, body, **kw):
+    return {"id": bid, "kind": "seq", "domain": "b", "reads": reads, "writes": writes, "body": body, **kw}
+
+
+def _v8_errors(m):
+    from pipeline.validator.checks import errors, validate
+    from pipeline.validator.structure import v8_domain
+    assert errors(validate(m, {}, upto=3)) == []
+    return [i.message for i in v8_domain(m, {}) if i.severity == "error"]
+
+
+def test_hand_written_two_flop_and_qualified_data_are_allowed():
+    sync = _bseq("sync", ["en_a", "q1"], ["q1", "q2"], "q1 <= en_a;\nq2 <= q1;")
+    mark = [{"signal": "data_a", "method": "qualified", "enable": "q2"}]
+    out = _bseq("out", ["q2", "data_a"], ["y"], "if (q2) y <= data_a;", crossing=mark)
+    assert _v8_errors(_cdc_module([sync, out], [_breg("q1"), _breg("q2")])) == []
+
+
+def test_gray_crossing_is_allowed_with_warning():
+    from pipeline.validator.structure import v8_domain
+    mark = [{"signal": "data_a", "method": "gray"}]
+    sync = _bseq("sync", ["data_a", "q1"], ["q1", "q2"], "q1 <= data_a;\nq2 <= q1;", crossing=mark)
+    out = _bseq("out", ["q2"], ["y"], "y <= q2;")
+    m = _cdc_module([sync, out], [_breg("q1", "logic [3:0]"), _breg("q2", "logic [3:0]")])
+    assert _v8_errors(m) == []
+    assert any("그레이" in i.message for i in v8_domain(m, {}) if i.severity == "warning")
+
+
+@pytest.mark.parametrize("name,sync_body,out_body,enable", [
+    ("one stage", "q1 <= en_a;\nq2 <= 1'b0;", "if (q1) y <= data_a;", "q1"),
+    ("logic between stages", "q1 <= en_a;\nq2 <= !q1;", "if (q2) y <= data_a;", "q2"),
+    ("stage one used elsewhere", "q1 <= en_a;\nq2 <= q1;", "if (q2 && q1) y <= data_a;", "q2"),
+    ("enable not synchronized", "q1 <= 1'b0;\nq2 <= 1'b1;", "if (q2) y <= data_a;", "q2"),
+    ("data read in else", "q1 <= en_a;\nq2 <= q1;", "if (q2) y <= '0; else y <= data_a;", "q2"),
+    ("data read outside if", "q1 <= en_a;\nq2 <= q1;", "y <= data_a;", "q2"),
+    ("second stage overridden", "q1 <= en_a;\nq2 <= q1;\nif (q2) q2 <= 1'b1;", "if (q2) y <= data_a;", "q2"),
+])
+def test_unsafe_crossings_are_still_rejected(name, sync_body, out_body, enable):
+    reads = (["en_a", "q1"] if "en_a" in sync_body else []) + (["q2"] if "if (q2)" in sync_body else [])
+    sync = _bseq("sync", reads, ["q1", "q2"], sync_body)
+    mark = [{"signal": "data_a", "method": "qualified", "enable": enable}]
+    out = _bseq("out", ["q1", "q2", "data_a"], ["y"], out_body, crossing=mark)
+    assert _v8_errors(_cdc_module([sync, out], [_breg("q1"), _breg("q2")])), name
+
+
+def test_unmarked_multibit_and_direct_reads_are_still_rejected():
+    sync = _bseq("sync", ["data_a", "q1"], ["q1", "q2"], "q1 <= data_a;\nq2 <= q1;")
+    out = _bseq("out", ["q2"], ["y"], "y <= q2;")
+    assert _v8_errors(_cdc_module([sync, out], [_breg("q1", "logic [3:0]"), _breg("q2", "logic [3:0]")]))
+    assert _v8_errors(_cdc_module([_bseq("out", ["data_a"], ["y"], "y <= data_a;")], []))
+
+
+def test_enable_from_another_source_and_comb_source_are_rejected():
+    # 허가 신호가 데이터와 다른 클럭(비동기 입력)에서 온 경우
+    sync = _bseq("sync", ["ext", "q1"], ["q1", "q2"], "q1 <= ext;\nq2 <= q1;")
+    mark = [{"signal": "data_a", "method": "qualified", "enable": "q2"}]
+    out = _bseq("out", ["q2", "data_a"], ["y"], "if (q2) y <= data_a;", crossing=mark)
+    ext = {"name": "ext", "dir": "input", "type": "logic", "domain": None}
+    assert _v8_errors(_cdc_module([sync, out], [_breg("q1"), _breg("q2")], [ext]))
+    # 조합 신호를 받는 2단
+    comb = {"id": "c", "kind": "comb", "reads": ["en_a"], "writes": ["w"], "body": "w = !en_a;"}
+    sync = _bseq("sync", ["w", "q1"], ["q1", "q2"], "q1 <= w;\nq2 <= q1;")
+    out = _bseq("out", ["q2"], ["y"], "y <= {4{q2}};")
+    wire = {"name": "w", "kind": "wire", "type": "logic"}
+    assert _v8_errors(_cdc_module([comb, sync, out], [wire, _breg("q1"), _breg("q2")]))

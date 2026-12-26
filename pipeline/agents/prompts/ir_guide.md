@@ -88,7 +88,12 @@ State properties the design must satisfy and assumptions about its inputs. `{"id
 - Do not use temporary variables inside a `seq` block. Move them to wires in a `comb` block.
 - `generate` is not allowed. Unroll with a `for` loop in a `comb` block. Move repeated computations into `functions`.
 - Do not use non-synthesizable system functions or system tasks (PLI, DPI, `$display`, `$random`, `$time`, `$finish`, etc.) in fragments or functions (V4 error). Use only the constant functions `$clog2`, `$bits`, `$signed`, `$unsigned`, `$countones`, `$onehot`, `$onehot0`, `$size`, `$high`, `$low`, `$left`, `$right`. Write simulation checks as `assertions` (SVA).
-- Asynchronous inputs (port `domain` is null) are read only as the `src` of a `cdc_sync`.
+- Asynchronous inputs (port `domain` is null) are read only as the `src` of a `cdc_sync`, or by one of the hand-written crossings below.
+- Hand-written crossings allowed in `seq` blocks (use them when the SPEC or the original design is written this way; otherwise prefer the cells):
+  - Two-flop synchronizer (1 bit, source is a register or an input port): `q1 <= src;` and `q2 <= q1;`, both unconditional, `q1` read nowhere else. No concatenation form.
+  - Gray-coded pointer: the same two statements on a multi-bit gray-coded register, plus `"crossing": [{"signal": "<src>", "method": "gray"}]` on the block that reads `src`.
+  - Enable-qualified data: every read of `src` is inside `if (<en> ...) begin ... end` (true branch), `<en>` being the output of a two-flop synchronizer or of a `cdc_sync`, plus `"crossing": [{"signal": "<src>", "method": "qualified", "enable": "<en>"}]` on the block.
+  Anything else (direct use, combinational mixing, one stage, logic between stages) is rejected.
 - The `dst` of a `cdc_sync` is 0 while the receiving domain is in reset or has just left it, and the sending-side value appears more than 2 clocks late. So define cross-domain status flags so that 0 is the safe meaning. Example: send "peer is ready" (1 = proceed) instead of "peer is in reset" (1 = stop), so that a not-yet-synchronized 0 reads as "stop" (P8a async_fifo: the initial 0 of an in-reset flag was read as "peer is awake", and the frame was dropped after receiving the first bit).
 - **PISO (parallel-in serial-out) shift register slice offset:**
   - When serially outputting a $W$-bit value `tmp[W-1:0]` MSB first (`MSB to LSB`) over a counter $k \in [0, W-1]$:
