@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from experiments.bench.common.ext_fix import failure_lines
 from experiments.bench.common.schema import BenchItem
 from experiments.bench.common.to_spec import _read_header_text
 
@@ -145,7 +146,7 @@ def agent_lines(item: BenchItem, rdir: Path, log: str, header: str, roles, isola
     import hashlib
 
     task = Task("repair", f"env_repair/{item.id}/{rdir.name}", ENV_TASK,
-                inputs={"compile.log": log[-6000:], "header.sv": header, "prompt.txt": item.prompt_text,
+                inputs={"compile.log": failure_lines(log)[-6000:], "header.sv": header, "prompt.txt": item.prompt_text,
                         "includes.txt": "\n".join(include_files(item))},
                 tools=False, outputs=["out/env.json"], isolate=isolate)
     work = RUNS / f"env-{hashlib.sha256(str(rdir).encode()).hexdigest()[:8]}" if isolate else rdir / "work"

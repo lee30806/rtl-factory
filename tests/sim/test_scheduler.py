@@ -423,6 +423,44 @@ def test_repair_conflict_lead_requests_architect_revision(tmp_path):
     assert "ARCHITECTURE_REVISED" in {r["code"] for r in rep["review"]}
 
 
+def _external_run(tmp_path, judgment):
+    """External TB only. It fails once; the first Repair asks for a SPEC change, the second patches."""
+    files = _files(tmp_path)
+    core = json.loads(files["Author"]["out/axis_adapter_core.ir.json"])
+    block = next(b for b in core["blocks"] if b["kind"] == "comb")
+    files["Repair|__r1"] = {"out/patches.json": json.dumps([{"op": "set", "target": f"blocks/{block['id']}", "field": "body",
+                                                            "value": block["body"] + "\n// reordered"}])}
+    files["Repair"] = {"out/patches.json": json.dumps([{"op": "request_interface_change", "reason": "[SPEC-TB mismatch] byte order"}])}
+    files["Arbiter|judge"] = {"out/judgment.json": json.dumps(judgment)}
+    seen = []
+
+    def external_tb(sv_files, top, eval_dir):
+        seen.append(top)
+        return {"ok": True} if len(seen) > 1 else {"ok": False, "stage": "sim", "log_tail": "check 1: expected 1 actual 0"}
+
+    roles = _roles(tmp_path, files)
+    roles.counts["author"] = 1
+    run = tmp_path / "run"
+    return run, Run(run, SPEC, roles, isolate=False, external_tb=external_tb, co_verify=False).execute()
+
+
+def test_external_failure_judged_code_wrong_returns_to_repair(tmp_path):
+    run, rep = _external_run(tmp_path, {"verdict": "code_wrong", "reqs": ["ADP-01"], "reason": "the SPEC states the order", "fix": "reorder the bytes"})
+    assert rep["status"] == "pass", json.dumps(rep, ensure_ascii=False)[:2000]
+    codes = [r["code"] for r in rep["review"]]
+    assert "JUDGMENT" in codes and "INTERFACE_CHANGE" not in codes
+    given = json.loads((run / "work" / "repair__axis_adapter_core__c0__r1" / "failure.json").read_text())
+    assert given["judgment"]["fix"] == "reorder the bytes"
+    assert rep["candidates"]["axis_adapter_core/c0"]["repairs"] == 1   # the request itself is not counted
+
+
+def test_external_failure_judged_spec_wrong_stops_for_spec_revision(tmp_path):
+    _, rep = _external_run(tmp_path, {"verdict": "spec_wrong", "reqs": ["ADP-01"], "reason": "the prompt says otherwise", "prompt_quote": "little end first"})
+    codes = [r["code"] for r in rep["review"]]
+    assert rep["status"] == "failed" and "JUDGMENT" in codes and "INTERFACE_CHANGE" in codes
+    assert _calls(tmp_path).count("Repair") == 1 and "Repair|__r1" not in _calls(tmp_path)
+
+
 def _files_interface_change(tmp_path, verdict):
     """Both Verifiers fail on a wrong property and Repair requests an L1 change. The Arbiter judges each failing Verifier."""
     f = _files_wrong_v1(tmp_path)

@@ -8,7 +8,7 @@ from typing import Any
 @dataclass
 class EvalSpec:
     kind: str = "iverilog"                              # iverilog | chipverilog | realbench | cvdp | yosys_lec
-    tb_files: list[str] = field(default_factory=list)   # external TB files that may be shown to agents (Repair, SPEC correction), excluding the reference model
+    tb_files: list[str] = field(default_factory=list)   # external TB files used for grading; never shown to agents
     pass_pattern: str = "Your Design Passed|PASS"
     top_tb: str | None = None
     lec_resets: list[dict[str, str]] = field(default_factory=list)   # yosys_lec: resets applied in the first cycle [{"port", "active"}]

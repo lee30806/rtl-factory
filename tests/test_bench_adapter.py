@@ -436,9 +436,8 @@ def test_ext_fix_check_requires_change_reasons_and_alarm(tmp_path: Path):
 
 
 def test_ext_fix_revise_spec_with_agent_hides_reference_rtl(tmp_path: Path):
-    """The SpecWriter receives external TB, candidate RTL and logs and fixes the SPEC. The reference RTL does not enter the work directory."""
+    """The SpecWriter receives candidate RTL and what failed, and fixes the SPEC. No testbench, data file, log or reference RTL enters the work directory."""
     from experiments.bench.common import ext_fix
-    from experiments.bench.common.runner import _prepare_iverilog_tb
     from experiments.bench.common.to_spec import with_prompt_appendix
 
     item, top_l1, tables = _axis_item_and_l1(tmp_path)
@@ -449,33 +448,28 @@ def test_ext_fix_revise_spec_with_agent_hides_reference_rtl(tmp_path: Path):
     shutil.copy(item.reference_rtl[0], src / "verified_axis_adapter.v")
     item.eval = EvalSpec(tb_files=[str(src / "testbench.v")])
     item.reference_rtl = [str(src / "verified_axis_adapter.v")]
-    tb_dir = ext_fix.tb_bundle(item, tmp_path / "tb", _prepare_iverilog_tb)
-    assert sorted(p.name for p in tb_dir.iterdir()) == ["expected.txt", "testbench.v"]
-
     rtl = tmp_path / "c0.sv"
     rtl.write_text("module axis_adapter; endmodule\n", encoding="utf-8")
-    log = tmp_path / "sim.log"
-    log.write_text("Failed at 40: m_axis_tkeep=0 (expected 1)\n", encoding="utf-8")
-    cands = {"c0": {"rtl": [rtl], "result": {"ok": False, "stage": "sim"}, "logs": [log]}}
-    task = ext_fix.make_task(item, "external_fail", G / "block_spec.md", tables, "module axis_adapter; endmodule", tb_dir, cands, {})
-    assert "candidates/c0/sim.log" in task.inputs and "tb" in task.inputs
-    assert not any("verified" in k or "upstream" in k for k in task.inputs)
+    cands = {"c0": {"rtl": [rtl], "result": {"ok": False, "stage": "sim", "log_tail": "Failed at 40: m_axis_tkeep=0 (expected 1)\n"}}}
+    task = ext_fix.make_task(item, "external_fail", G / "block_spec.md", tables, "module axis_adapter; endmodule", cands, {})
+    assert "Failed at 40" in task.inputs["candidates/c0/result.json"]
+    assert not any(k == "tb" or k.endswith(".log") or "verified" in k or "upstream" in k for k in task.inputs)
 
     # the original text appendix is not given to the agent. A SPEC equal to the one without the appendix is 'unchanged'
     with_appx = tmp_path / "with_appendix.md"
     with_appx.write_text(with_prompt_appendix((G / "block_spec.md").read_text(encoding="utf-8"), item.prompt_text), encoding="utf-8")
-    given = ext_fix.make_task(item, "external_fail", with_appx, tables, "", tb_dir, cands, {}).inputs["spec.md"]
+    given = ext_fix.make_task(item, "external_fail", with_appx, tables, "", cands, {}).inputs["spec.md"]
     assert "Appendix A" not in given
     same = {"SpecWriter|from external testbench results": {"out/spec.md": given, "out/changes.json": json.dumps(CHANGE, ensure_ascii=False)}}
     (tmp_path / "f2").mkdir()
     unchanged, _, errs, _ = ext_fix.revise_spec(item, tmp_path / "ext0", "external_fail", with_appx, top_l1, tables, "",
-                                                tb_dir, cands, {}, _fake_roles(tmp_path / "f2", same), isolate=False)
+                                                cands, {}, _fake_roles(tmp_path / "f2", same), isolate=False)
     assert unchanged is None and any("did not change" in e for e in errs)
 
     files = {"SpecWriter|from external testbench results": {"out/spec.md": f"@{_revised_spec(tmp_path)}",
                                          "out/changes.json": json.dumps(CHANGE, ensure_ascii=False)}}
     new, changes, errs, res = ext_fix.revise_spec(item, tmp_path / "ext1", "external_fail", G / "block_spec.md", top_l1, tables,
-                                                  "module axis_adapter; endmodule", tb_dir, cands, {}, _fake_roles(tmp_path, files),
+                                                  "module axis_adapter; endmodule", cands, {}, _fake_roles(tmp_path, files),
                                                   isolate=False)
     assert res.ok and not errs and new is not None
     assert "after reset is released" in new.read_text(encoding="utf-8")
@@ -644,7 +638,7 @@ def test_run_spec_gaps_and_external_evidence(tmp_path: Path):
     assert run.spec_gaps() == ["EXC-01 Undefined: result of denormal inputs", "Architect assumption: [spec_gap] overflow gives infinity"]
     ev = run.external_evidence({"ok": False, "stage": "sim", "diagnosis": "8 of 10 self checks match.", "tb_files": {"tb.v": "..."}, "log_tail": "x"})
     assert ev["spec_gaps"][0].startswith("EXC-01") and ev["external_tb"]["diagnosis"].startswith("8 of 10 self checks")
-    assert ev["external_tb"]["tb_files"] == {"tb.v": "..."} and "undefined" in ev["external_tb"]["note"]
+    assert "tb_files" not in ev["external_tb"] and "not shown" in ev["external_tb"]["note"]
     assert "log_tail" not in ev["external_tb"]
 
 
@@ -664,24 +658,19 @@ def test_seed_modules_takes_candidate_when_parent_chose_none(tmp_path: Path):
     assert run.state["author_count"] == 1
 
 
-def test_external_tb_files_excludes_reference(tmp_path: Path):
-    from experiments.bench.common.runner import external_tb_files
-    src = tmp_path / "src"
-    src.mkdir()
-    (src / "testbench.v").write_text("module tb; endmodule\n", encoding="utf-8")
-    (src / "expected.txt").write_text("1\n", encoding="utf-8")
-    (src / "ref.v").write_text("module ref; endmodule\n", encoding="utf-8")
-    item = BenchItem("rtllm", "x", "sequential", "x", "", "", reference_rtl=[str(src / "ref.v")],
-                     eval=EvalSpec(tb_files=[str(src / "testbench.v")]))
-    assert external_tb_files(item) == {"expected.txt": "1\n", "testbench.v": "module tb; endmodule\n"}
-    des = tmp_path / "des"
-    des.mkdir()
-    (des / "ref.v").write_text("module ref; endmodule\n", encoding="utf-8")
-    tb = 'module ref_tb; initial $display("Error! mismatch"); endmodule\n'
-    (des / "ref_TB.v").write_text(tb, encoding="utf-8")
-    cv = BenchItem("chipverilog", "y", "standalone", "y", "", "", reference_rtl=[str(des / "ref.v")], eval=EvalSpec(kind="chipverilog"))
-    assert external_tb_files(cv) == {"ref_TB.v": tb}
-    assert external_tb_files(BenchItem("x", "z", "c", "z", "", "", eval=EvalSpec(kind="yosys_lec"))) == {}
+def test_failure_summary_names_what_failed_without_testbench_source():
+    from experiments.bench.common.ext_fix import failure_summary
+    cocotb = failure_summary({"stage": "sim", "failed_tests": ["test_runner.py::test_x"],
+                              "diagnosis": "failed tests ['test_runner.py::test_x[4-0]']. assert dut_output == expected_output, ( | AssertionError: Expected 2, got 1. | assert 1 == 2",
+                              "log_tail": "def test_x(dut):"})
+    assert "test_x" in cocotb and "Expected 2, got 1" in cocotb and "assert 1 == 2" in cocotb
+    assert "expected_output" not in cocotb and "def test_x" not in cocotb
+    display = failure_summary({"stage": "sim", "log_tail": "WARNING: /a/b/testbench.v:65: $readmemh(wfull.txt): Not enough words\n"
+                                                          "Failed at 3: clk=0, clk_div=1 (expected 0)\n/a/b/testbench.v:27: $finish called"})
+    assert display == "Failed at 3: clk=0, clk_div=1 (expected 0)"
+    compiled = failure_summary({"stage": "compile", "log_tail": "%Error: /a/b/tb.sv:12:3: Pin not found: 'q'\n   12 |   .q(expected_q),\n      |    ^"})
+    assert compiled == "%Error: tb.sv:12:3: Pin not found: 'q'"
+    assert failure_summary({"stage": "sim_timeout"}) == "failed at stage sim_timeout with no further detail"
 
 
 # -- simulation model path --

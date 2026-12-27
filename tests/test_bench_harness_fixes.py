@@ -18,7 +18,6 @@ GOLDEN_ROOT = (ROOT / "tests" / "golden") if (ROOT / "tests" / "golden").exists(
 if (ROOT / "experiments").exists():
     from experiments.bench.adapters import chipverilog as cv  # noqa: E402
     from experiments.bench.adapters import realbench as rb_adapter  # noqa: E402
-    from experiments.bench.common.ext_fix import chipverilog_tb_files, tb_is_self_checking  # noqa: E402
     from experiments.bench.common.runner import add_usage, dir_usage, task_usage, header_directives  # noqa: E402
     from experiments.bench.common import to_spec as ts  # noqa: E402
     from experiments.bench.common import metrics as bench_metrics  # noqa: E402
@@ -28,7 +27,6 @@ if (ROOT / "experiments").exists():
 else:
     from src.rtl_factory.bench.adapters import chipverilog as cv  # noqa: E402
     from src.rtl_factory.bench.adapters import realbench as rb_adapter  # noqa: E402
-    from src.rtl_factory.bench.common.ext_fix import chipverilog_tb_files, tb_is_self_checking  # noqa: E402
     from src.rtl_factory.bench.common.runner import add_usage, dir_usage, task_usage, header_directives  # noqa: E402
     from src.rtl_factory.bench.common import to_spec as ts  # noqa: E402
     from src.rtl_factory.bench.common import metrics as bench_metrics  # noqa: E402
@@ -41,20 +39,7 @@ CV_JSONL = ROOT / "build" / "cvdp_datasets" / "cvdp_chipverilog.jsonl"
 needs_cv = pytest.mark.skipif(not (CV_JSONL.exists() and (cv.CV_ROOT / "Src").exists()), reason="no ChipVerilog dataset")
 
 
-def test_tb_self_checking_matches_official_rule():
-    assert tb_is_self_checking('initial $display("Error! out is incorrect %h", out);')
-    assert tb_is_self_checking('$display("MISMATCH at %0t", $time);')
-    assert not tb_is_self_checking('initial $display("out = %h", out);')          # print only
-    assert not tb_is_self_checking('// $display("fail")\n/* "error" */ $display("ok");')   # phrases inside comments are not counted
 
-
-@needs_cv
-def test_chipverilog_self_checking_tbs_are_the_official_twelve(tmp_path: Path):
-    items = cv.load_chipverilog(CV_JSONL, tmp_path)
-    with_tb = sorted(it.id.rsplit("_", 1)[0].removeprefix("cvdp_chipverilog_") for it in items if chipverilog_tb_files(it))
-    assert len(with_tb) == 12
-    # the 4 print-only TBs are excluded as verdict basis
-    assert not {"if_stage", "mips_16_core_top", "register_file", "or1200_top"} & set(with_tb)
 
 
 def test_grader_defect_only_for_tool_verdicts():
@@ -761,21 +746,13 @@ def test_zero_leakage_isolation_and_log_sanitization(tmp_path: Path):
     assert "/datasets/RealBench" not in clean_log
     assert "<REDACTED_REF>" in clean_log
 
-    # 2) make_task excludes equivalence.log and masks log contents
+    # 2) make_task passes what failed, without paths of the reference
     spec_f = tmp_path / "spec.md"
     spec_f.write_text("# or1200_genpc SPEC\n", encoding="utf-8")
-    tb_d = tmp_path / "tb"
-    tb_d.mkdir()
-    eq_f = tmp_path / "equivalence.log"
-    eq_f.write_text(raw_log, encoding="utf-8")
-    cex_f = tmp_path / "counterexample.log"
-    cex_f.write_text(f"cex from {ref_path}", encoding="utf-8")
-    cands = {"c0": {"rtl": [], "result": {"ok": False, "log_tail": f"fail at {ref_path}"}, "logs": [eq_f, cex_f]}}
-    task = ef.make_task(item, "external_fail", spec_f, "tables", "module or1200_genpc(); endmodule", tb_d, cands, {})
-    assert "candidates/c0/equivalence.log" not in task.inputs
-    assert "candidates/c0/counterexample.log" in task.inputs
-    assert ref_path not in str(task.inputs["candidates/c0/counterexample.log"])
+    cands = {"c0": {"rtl": [], "result": {"ok": False, "stage": "sim", "diagnosis": f"fail at {ref_path}"}}}
+    task = ef.make_task(item, "external_fail", spec_f, "tables", "module or1200_genpc(); endmodule", cands, {})
     assert ref_path not in str(task.inputs["candidates/c0/result.json"])
+    assert not any(k == "tb" or k.endswith(".log") for k in task.inputs)
 
     # 3) mismatch_trace.MAX_INPUTS >= 32 (prevents control signals being cut off in modules with 16 or more inputs)
     assert mt.MAX_INPUTS >= 32

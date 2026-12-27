@@ -252,19 +252,6 @@ def _prepare_iverilog_tb(item: BenchItem, tb_src_files: list[Path], eval_dir: Pa
     return local_tbs
 
 
-TB_FILE_CHARS = 8000
-
-
-def external_tb_files(item: BenchItem) -> dict[str, str]:
-    """External TB source and expected value files given to Repair (after the adjustments used for grading). The reference RTL is not included. Only the head of each file is kept."""
-    if not has_external_tb(item):
-        return {}
-    with tempfile.TemporaryDirectory() as tmp:
-        tb_dir = ext_fix.tb_bundle(item, Path(tmp) / "tb", _prepare_iverilog_tb)
-        files = sorted(f for f in tb_dir.iterdir() if f.is_file())
-        return {f.name: f.read_text(encoding="utf-8", errors="replace")[:TB_FILE_CHARS] for f in files}
-
-
 def has_external_tb(item: BenchItem) -> bool:
     """Problems where external grading results can support Repair and SPEC correction: RTLLM (iverilog TB), RealBench (Verilator TB), CVDP (cocotb tests),
     ChipVerilog (self-checking TB, or for equivalence-only problems a counterexample `counterexample.log` from running the same random inputs as the reference).
@@ -748,17 +735,12 @@ def run_and_score(item: BenchItem, run_dir: Path, eval_root: Path, spec_path: Pa
                   co_verify: bool = True, seed: dict[str, Any] | None = None) -> dict[str, Any]:
     """Unattended pipeline run (Run) → external grading and PPA per candidate → golden selection.
     With co_verify the internal Verifiers and the external TB verify together at E2; with skip_verifier only the external TB runs as E2 verification."""
-    tb_files = external_tb_files(item)
-
     def ext_tb_fn(sv_files, _top, eval_dir):
         r = env_fix.graded(item, sv_files, eval_dir, run_dir, evaluate_rtl, roles, isolate)
         if not r.get("ok"):
-            r = {
-                **r,
-                "log_tail": ext_fix.sanitize_log_text(str(r.get("log_tail", "")), item),
-                "diagnosis": ext_fix.sanitize_log_text(str(r.get("diagnosis", "")), item),
-                "tb_files": tb_files,
-            }
+            # agents are told which part failed, never given testbench files or raw logs
+            summary = ext_fix.sanitize_log_text(ext_fix.failure_summary(r), item)
+            r = {**r, "log_tail": summary, "diagnosis": summary}
         return r
 
     use_ext_tb = ext_tb_fn if (co_verify or skip_verifier) else None
@@ -923,19 +905,14 @@ def _ext_fix_spec(item: BenchItem, rdir: Path, trigger: str, spec_path: Path, ou
     for ck, c in scored["candidates"].items():
         if not c["bench_eval"].get("stage"):
             continue
-        # logs: RTLLM directly under eval/<c>/tb/, the ChipVerilog official tool under result_root/rtlf/<module>/<module>_t1/
-        # the raw equivalence.log is excluded to stop the reference RTL host path of the Yosys reference_precheck from leaking (the summary is in result.json and counterexample.log)
-        logs = [f for name in ("compile.log", "sim.log", "mismatch_trace.log", "counterexample.log")
-                for f in sorted((eval_root / ck / "tb").rglob(name)) if "trace" not in f.parent.name][:6]
         cands[ck] = {"rtl": sorted((eval_root / ck / "rtl").glob("*.sv")),
-                     "result": {"pipeline_ok": c["pipeline_ok"], **c["bench_eval"]}, "logs": logs}
+                     "result": {"pipeline_ok": c["pipeline_ok"], **c["bench_eval"]}}
     rep = scored["rep"]
     internal = {"pipeline_status": rep.get("status"), "chosen": rep.get("chosen"),
                 "passing_candidates": [ck for ck, c in scored["candidates"].items() if c["bench_eval"].get("ok")],
                 "review": [{"code": r["code"], "message": r["message"]} for r in rep.get("review", [])]}
-    tb_dir = ext_fix.tb_bundle(item, rdir / "tb", _prepare_iverilog_tb)
     new_spec, changes, errs, res = ext_fix.revise_spec(item, rdir / "spec", trigger, spec_path, top_l1, tables, header_text,
-                                                       tb_dir, cands, internal, roles, isolate=isolate)
+                                                       cands, internal, roles, isolate=isolate)
     return new_spec, changes, errs, res.attempts
 
 

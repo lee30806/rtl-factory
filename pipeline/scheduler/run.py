@@ -744,11 +744,21 @@ class Run:
         return list(dict.fromkeys(gaps))
 
     def external_evidence(self, ext_r: dict) -> dict:
-        """Evidence attached to an external TB (grading) failure: undefined behaviors, one-line diagnosis, test source and expected value files."""
-        out: dict = {"spec_gaps": self.spec_gaps(), "external_tb": {k: ext_r[k] for k in ("stage", "diagnosis", "tb_files") if ext_r.get(k)}}
-        out["external_tb"]["note"] = ("The external testbench is the grading criterion. If the input of a failed check falls under undefined behavior in spec_gaps, "
-                                      "the expected value in tb_files is the correct behavior, so put that behavior into the IR. Do not change behavior the SPEC defines to fit the TB")
+        """Evidence attached to an external TB (grading) failure: undefined behaviors and which part failed. No testbench files."""
+        out: dict = {"spec_gaps": self.spec_gaps(), "external_tb": {k: ext_r[k] for k in ("stage", "diagnosis") if ext_r.get(k)}}
+        out["external_tb"]["note"] = ("The external testbench is the grading criterion and is not shown; diagnosis says which part failed. The SPEC decides the correct "
+                                      "behavior. If the failing input falls under spec_gaps, or the SPEC and the expected value differ, do not patch: request a SPEC change")
         return out
+
+    def judge(self, name: str, ir: dict, failure: dict, claim: str, workdir) -> dict | None:
+        """Ruling on Repair's SPEC change request under the external TB: spec_wrong, code_wrong or undetermined. None if the agent failed."""
+        res = self.agent("arbiter", arbiter.make_judge_task(name, self.spec_path, ir, failure, claim), arbiter.check_judge(self.spec_path))
+        if not res.ok:
+            return None
+        v = json.loads(Path(res.outputs[arbiter.JUDGE_OUT]).read_text(encoding="utf-8"))
+        detail = "; ".join(f"{k}: {v[k]}" for k in ("reqs", "reason", "prompt_quote", "fix", "assumptions") if v.get(k))
+        self.review("JUDGMENT", f"{ir['module']}: {v['verdict']} ({detail[:800]})", str(res.workdir), "arbiter")
+        return v
 
     def failure_report(self, lib: dict, top: str, v: dict) -> dict:
         out = Path(v["out"])
@@ -1094,6 +1104,8 @@ class Run:
                     "contracts": architect.contracts_for(tree.get("contracts", []), top_ir, mod)}
                 n = _seq(st)
                 mod_failure = {**failure, "arbiter_verdict": st["last_arbiter"]} if st.get("last_arbiter") else failure
+                if judgment := st.pop("judgment", None):
+                    mod_failure = {**mod_failure, "judgment": judgment}
                 rres = self.agent("repair", repair.make_task(f"repair/{mod}/c{c}/r{n}{self.arch_tag()}", st["ir"],
                                                              self.spec_path, mod_failure, st["history"], block, lead=pin),
                                   repair.check(st["ir"], siblings=set(block["siblings"]) if block else None, pinned=bool(pin)))
@@ -1114,6 +1126,17 @@ class Run:
                         if any(x in ("test_wrong", "spec_ambiguous") for x in verdicts):
                             stop = {}   # arbitrate already switched to waiting for approval
                             break
+                    elif failed and not st.get("judged"):
+                        # external TB run: before accepting the request, judge whether the SPEC or the code is wrong (once per module and run)
+                        judgment = self.judge(f"arbiter/judge/{mod}/c{c}/r{n}{self.arch_tag()}", st["ir"], mod_failure, reason, rres.workdir)
+                        st["judged"] = True
+                        if judgment and judgment["verdict"] == "code_wrong":
+                            st["judgment"] = judgment
+                            st["repairs"] -= 1   # the request changed nothing, so it does not count against the limit
+                            self.save_mod(keys[mod], st)
+                            tried.pop()
+                            continue
+                        self.save_mod(keys[mod], st)
                     self.review("INTERFACE_CHANGE", f"{mod} candidate {c}: Repair requested an L1 change: {reason}", rres.workdir, "repair")
                     stop = dict(status="interface_change")
                     break

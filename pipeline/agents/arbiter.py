@@ -106,6 +106,61 @@ def check(spec: str | Path):
     return _check
 
 
+# ---------------------------------------------------------------- SPEC or code, under the external TB
+JUDGE_VERDICTS = {"spec_wrong", "code_wrong", "undetermined"}
+JUDGE_OUT = "out/judgment.json"
+
+JUDGE_TASK = """\
+# Task: judge whether the SPEC or the code is wrong
+
+You are the Arbiter agent of an RTL generation pipeline. The design failed grading by an external testbench, and Repair asks for a SPEC change instead of fixing the code.
+The testbench is final and is not shown; `failure.json` says which part failed. Do not judge the testbench. Decide which side must change.
+
+## Inputs
+- `spec_guide.md`: the SPEC reading guide
+- `spec.md`: the SPEC. Its appendix is the original prompt
+- `ir.json`: the current code
+- `failure.json`: the failure report
+- `claim.txt`: Repair's reason for asking for a SPEC change
+
+## Verdicts
+- `spec_wrong`: a SPEC sentence contradicts the prompt, or leaves open something the prompt settles. Quote the prompt sentence and name the requirements.
+- `code_wrong`: the SPEC and the prompt already give the expected behavior and the code does not do it. Name the requirements and say what to change.
+- `undetermined`: the prompt does not settle it. List the SPEC assumptions not supported by the prompt, the most likely wrong first
+  (timing such as latency and register stage counts included).
+
+Check Repair's claim against the prompt rather than accepting it.
+
+Write `{out}`:
+{{"verdict": "spec_wrong | code_wrong | undetermined", "reqs": ["requirement ID or section N"], "reason": "why, citing the failing value or cycle",
+  "prompt_quote": "for spec_wrong", "fix": "for code_wrong", "assumptions": ["for undetermined"]}}
+"""
+
+
+def make_judge_task(name: str, spec: str | Path, ir: dict, failure: dict, claim: str) -> Task:
+    inputs = {"spec.md": Path(spec), "spec_guide.md": SPEC_GUIDE, "ir.json": json.dumps(ir, ensure_ascii=False, indent=1),
+              "failure.json": json.dumps(failure, ensure_ascii=False, indent=1), "claim.txt": claim}
+    return Task("arbiter", name, JUDGE_TASK.format(out=JUDGE_OUT), inputs=inputs, tools=False, outputs=[JUDGE_OUT])
+
+
+def check_judge(spec: str | Path):
+    known = {r.id for r in load(spec).requirements}
+
+    def _check(work: Path) -> list[str]:
+        try:
+            v = json.loads((work / JUDGE_OUT).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            return [f"cannot read the judgment: {e}"]
+        verdict = v.get("verdict") if isinstance(v, dict) else None
+        if verdict not in JUDGE_VERDICTS:
+            return [f"verdict must be one of {sorted(JUDGE_VERDICTS)}"]
+        need = {"spec_wrong": ("reqs", "reason", "prompt_quote"), "code_wrong": ("reqs", "reason", "fix"), "undetermined": ("reason", "assumptions")}
+        errs = [f"{verdict} needs {k}" for k in need[verdict] if not v.get(k)]
+        errs += [f"requirement not in the SPEC: {r}" for r in v.get("reqs") or [] if r not in known and not str(r).lower().startswith("section ")]
+        return errs
+    return _check
+
+
 # ---------------------------------------------------------------- P11 R6
 R6_VERDICTS = {"spec_gap", "regen_defect"}
 
