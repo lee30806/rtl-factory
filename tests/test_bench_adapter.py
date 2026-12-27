@@ -135,70 +135,70 @@ def test_b0_auto_decide_expectation_and_conflict(tmp_path: Path):
 PULSE_SPEC_MD = """\
 # pulse_detect SPEC
 
-## 1. 목적과 범위
+## 1. Purpose and scope
 
-`pulse_detect`는 단일 비트 직렬 입력 `data_in`에서 1클럭 폭의 양의 펄스(`0 -> 1 -> 0`)를 검출하여 `data_out`으로 알리는 동기식 검출기입니다.
-범위 밖 항목은 다중 비트 버스 입력 및 가변 폭 펄스 검출입니다.
+`pulse_detect` is a synchronous detector that detects a 1-clock-wide positive pulse (`0 -> 1 -> 0`) on the single-bit serial input `data_in` and reports it on `data_out`.
+Out of scope are multi-bit bus inputs and variable-width pulse detection.
 
-## 2. 클럭, 리셋, 전력
+## 2. Clock, reset and power
 
-| 도메인 | 클럭 포트 | 주파수 | 리셋 포트 | 리셋 극성 | 리셋 동기 | 도메인 간 관계 | 전력 도메인 | isolation | retention |
+| Domain | Clock port | Frequency | Reset port | Reset polarity | Reset sync | Domain relation | Power domain | isolation | retention |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| sys | clk | 100 MHz | rst_n | low | 비동기 | 단일 도메인 | 없음 | 없음 | 없음 |
+| sys | clk | 100 MHz | rst_n | low | asynchronous | single domain | none | none | none |
 
-## 3. 인터페이스
+## 3. Interfaces
 
-| 포트 또는 번들 | 방향 | 타입 | 프로토콜 태그 | 도메인 |
+| Port or bundle | Direction | Type | Protocol tag | Domain |
 | --- | --- | --- | --- | --- |
 | clk | input | logic | – | sys |
 | rst_n | input | logic | – | sys |
 | data_in | input | logic | – | sys |
 | data_out | output | logic | – | sys |
 
-## 4. 파라미터
+## 4. Parameters
 
-| 이름 | 타입 | 기본값 | 허용 범위 |
+| Name | Type | Default | Allowed range |
 | --- | --- | --- | --- |
 
-## 5. 기능 요구사항
+## 5. Functional requirements
 
-- PD-01 (필수) 매 `clk` 상승 에지에서 입력 `data_in`을 샘플링하며, 직전 두 클럭과 현재 클럭의 `data_in` 순서가 `0 -> 1 -> 0`일 때 해당 세 번째 클럭 에지 직후 `data_out`을 1로 구동한다.
-- PD-02 (필수) `data_in`이 2클럭 이상 연속 1(`0 -> 1 -> 1 -> 0`)이거나 `0 -> 1 -> 0` 조건을 만족하지 않는 모든 사이클에는 `data_out`을 0으로 구동한다.
-- PD-03 (필수) `0 -> 1 -> 0 -> 1 -> 0`처럼 중첩된 입력 시퀀스에서는 두 번째 `0`과 세 번째 `0` 사이클에서 각각 `data_out`을 1로 구동한다.
+- PD-01 (required) Sample the input `data_in` at every `clk` rising edge, and when `data_in` of the two previous clocks and the current clock is `0 -> 1 -> 0`, drive `data_out` to 1 right after that third clock edge.
+- PD-02 (required) Drive `data_out` to 0 in every cycle where `data_in` is 1 for two or more consecutive clocks (`0 -> 1 -> 1 -> 0`) or the `0 -> 1 -> 0` condition does not hold.
+- PD-03 (required) For an overlapping input sequence such as `0 -> 1 -> 0 -> 1 -> 0`, drive `data_out` to 1 in the cycle of the second `0` and of the third `0`.
 
-## 6. 타이밍과 성능
+## 6. Timing and performance
 
-- PD-T01 (필수) `data_in`의 세 번째 값(`0`)이 샘플링된 `clk` 상승 에지부터 1클럭 동안 `data_out`이 1로 유지된다.
+- PD-T01 (required) `data_out` stays 1 for one clock from the `clk` rising edge at which the third value (`0`) of `data_in` is sampled.
 
-## 7. 예외와 코너 케이스
+## 7. Exceptions and corner cases
 
-- PD-E01 (필수) 비동기 저활성 리셋 `rst_n`이 0이면 즉시 내부 히스토리를 초기화하고 `data_out`을 0으로 구동한다.
+- PD-E01 (required) When the asynchronous active-low reset `rst_n` is 0, clear the internal history at once and drive `data_out` to 0.
 
-## 8. 예시 시나리오
+## 8. Example scenarios
 
-### SC-01 정상: 단일 펄스 및 중첩 펄스 검출
+### SC-01 normal: single and overlapping pulse detection
 
-| 입력 (data_in 시퀀스) | 기대 출력 (data_out 시퀀스) |
+| input (data_in sequence) | expected output (data_out sequence) |
 | --- | --- |
 | 0, 1, 0, 1, 0 | 0, 0, 1, 0, 1 |
 
-### SC-02 코너: 2사이클 연속 1 무시
+### SC-02 corner: ignoring 1 for two cycles
 
-| 입력 (data_in 시퀀스) | 기대 출력 (data_out 시퀀스) |
+| input (data_in sequence) | expected output (data_out sequence) |
 | --- | --- |
 | 0, 1, 1, 0 | 0, 0, 0, 0 |
 
-## 9. 구현 제약
+## 9. Implementation constraints
 
-### 필수 구조
-- 단일 클럭(`clk`) 및 비동기 저활성 리셋(`rst_n`) 도메인으로 구현한다.
+### Required structure
+- Implement as a single clock (`clk`) domain with asynchronous active-low reset (`rst_n`).
 
-### 금지 사항
-- 외부 메모리나 조합 루프를 사용하지 않는다.
+### Prohibited
+- Do not use external memory or combinational loops.
 
-## 10. 열린 질문
+## 10. Open questions
 
-- 없음
+- none
 """
 
 
@@ -304,7 +304,7 @@ def attach_checker(h):
             hist.clear()
             return None if s["data_out"] == 0 else "reset: data_out != 0"
         exp = 1 if len(hist) >= 2 and hist[-2:] == [0, 1] and s["data_in"] == 0 else 0
-        # 레지스터 출력이므로 직전 클럭 에지에서 샘플링된 시퀀스 결과는 다음 사이클에 보임
+        # the output is registered, so the result of the sequence sampled at the previous clock edge is seen in the next cycle
         hist.append(s["data_in"])
         if len(hist) >= 4:
             exp_reg = 1 if hist[-4:-1] == [0, 1, 0] else 0
@@ -345,7 +345,7 @@ async def test_ignore_long_high(dut):
         "Architect": {
             "out/ir/pulse_detect.ir.json": json.dumps(top_ir),
             "out/ir/pulse_detect_core.ir.json": json.dumps(child_l1),
-            "out/assumptions.json": json.dumps({"assumptions": [{"text": "하위 모듈 하나로 구성", "affects": []}]}),
+            "out/assumptions.json": json.dumps({"assumptions": [{"text": "built as a single submodule", "affects": []}]}),
         },
         "Author|__c1": {"out/pulse_detect_core.ir.json": json.dumps(core_py)},
         "Author": {"out/pulse_detect_core.ir.json": json.dumps(core_sv)},
@@ -393,16 +393,16 @@ def _axis_item_and_l1(tmp_path: Path):
 
 def _revised_spec(tmp_path: Path, alarm: bool = True) -> Path:
     text = (G / "block_spec.md").read_text(encoding="utf-8")
-    text = text.replace("m_axis_tkeep은 항상 1이다.", "m_axis_tkeep은 리셋이 풀린 뒤 항상 1이다.")
+    text = text.replace("`m_axis_tkeep` is always 1.", "`m_axis_tkeep` is always 1 after reset is released.")
     if alarm:
-        text += "- Q-02 [SPEC 재검토 알람] 외부 테스트벤치 근거로 ADP-04를 바꿈: 리셋 중 값은 정하지 않음. 근거: testbench.v 40ns\n"
+        text += "- Q-02 [SPEC review alarm] ADP-04 changed on the evidence of the external testbench: the value during reset is not specified. Evidence: testbench.v 40ns\n"
     p = tmp_path / ("spec_alarm.md" if alarm else "spec_noalarm.md")
     p.write_text(text, encoding="utf-8")
     return p
 
 
-CHANGE = [{"reqs": ["ADP-04"], "before": "m_axis_tkeep은 항상 1이다.", "after": "m_axis_tkeep은 리셋이 풀린 뒤 항상 1이다.",
-           "evidence": "testbench.v 40ns: m_axis_tkeep 비교는 리셋 해제 뒤부터", "reason": "SPEC이 리셋 중 값을 외부 기준과 다르게 정함"}]
+CHANGE = [{"reqs": ["ADP-04"], "before": "`m_axis_tkeep` is always 1.", "after": "`m_axis_tkeep` is always 1 after reset is released.",
+           "evidence": "testbench.v 40ns: m_axis_tkeep is compared only after reset is released", "reason": "the SPEC defines the value during reset differently from the external reference"}]
 
 
 def test_ext_fix_check_requires_change_reasons_and_alarm(tmp_path: Path):
@@ -421,17 +421,17 @@ def test_ext_fix_check_requires_change_reasons_and_alarm(tmp_path: Path):
         return w
 
     assert chk(work(_revised_spec(tmp_path), CHANGE)) == []
-    assert any("바뀌지 않음" in e for e in chk(work(G / "block_spec.md", CHANGE)))
-    assert any("재검토 알람" in e for e in chk(work(_revised_spec(tmp_path, alarm=False), CHANGE)))
+    assert any("did not change" in e for e in chk(work(G / "block_spec.md", CHANGE)))
+    assert any("review alarm" in e for e in chk(work(_revised_spec(tmp_path, alarm=False), CHANGE)))
     assert any("reason" in e for e in chk(work(_revised_spec(tmp_path), [{**CHANGE[0], "reason": ""}])))
-    assert any("없는 요구사항" in e for e in chk(work(_revised_spec(tmp_path), [{**CHANGE[0], "reqs": ["ADP-99"]}])))
-    assert any("하나 이상" in e for e in chk(work(_revised_spec(tmp_path), [])))
+    assert any("not in the fixed SPEC" in e for e in chk(work(_revised_spec(tmp_path), [{**CHANGE[0], "reqs": ["ADP-99"]}])))
+    assert any("at least one" in e for e in chk(work(_revised_spec(tmp_path), [])))
     # changes outside requirements: scenario and question IDs and section numbers are accepted, unknown IDs rejected
-    assert chk(work(_revised_spec(tmp_path), [{**CHANGE[0], "reqs": ["SC-01", "Q-02", "2절", "8절 SC-01", "10절 Q-01"]}])) == []
-    assert len(chk(work(_revised_spec(tmp_path), [{**CHANGE[0], "reqs": ["SC-99", "Q-99", "11절"]}]))) == 3
+    assert chk(work(_revised_spec(tmp_path), [{**CHANGE[0], "reqs": ["SC-01", "Q-02", "section 2", "section 8 SC-01", "section 10 Q-01"]}])) == []
+    assert len(chk(work(_revised_spec(tmp_path), [{**CHANGE[0], "reqs": ["SC-99", "Q-99", "section 11"]}]))) == 3
     w = work(_revised_spec(tmp_path), [{**CHANGE[0], "reqs": ["SC-09"]}])
     md = (w / "out" / "spec.md").read_text(encoding="utf-8")
-    (w / "out" / "spec.md").write_text(md.replace("\n## 9.", "\n### SC-09 종류 없는 제목\n\n## 9."), encoding="utf-8")
+    (w / "out" / "spec.md").write_text(md.replace("\n## 9.", "\n### SC-09 a title without a kind\n\n## 9."), encoding="utf-8")
     assert chk(w) == []
 
 
@@ -465,12 +465,12 @@ def test_ext_fix_revise_spec_with_agent_hides_reference_rtl(tmp_path: Path):
     with_appx = tmp_path / "with_appendix.md"
     with_appx.write_text(with_prompt_appendix((G / "block_spec.md").read_text(encoding="utf-8"), item.prompt_text), encoding="utf-8")
     given = ext_fix.make_task(item, "external_fail", with_appx, tables, "", tb_dir, cands, {}).inputs["spec.md"]
-    assert "부록 A" not in given
+    assert "Appendix A" not in given
     same = {"SpecWriter|from external testbench results": {"out/spec.md": given, "out/changes.json": json.dumps(CHANGE, ensure_ascii=False)}}
     (tmp_path / "f2").mkdir()
     unchanged, _, errs, _ = ext_fix.revise_spec(item, tmp_path / "ext0", "external_fail", with_appx, top_l1, tables, "",
                                                 tb_dir, cands, {}, _fake_roles(tmp_path / "f2", same), isolate=False)
-    assert unchanged is None and any("바뀌지 않음" in e for e in errs)
+    assert unchanged is None and any("did not change" in e for e in errs)
 
     files = {"SpecWriter|from external testbench results": {"out/spec.md": f"@{_revised_spec(tmp_path)}",
                                          "out/changes.json": json.dumps(CHANGE, ensure_ascii=False)}}
@@ -478,7 +478,7 @@ def test_ext_fix_revise_spec_with_agent_hides_reference_rtl(tmp_path: Path):
                                                   "module axis_adapter; endmodule", tb_dir, cands, {}, _fake_roles(tmp_path, files),
                                                   isolate=False)
     assert res.ok and not errs and new is not None
-    assert "리셋이 풀린 뒤" in new.read_text(encoding="utf-8")
+    assert "after reset is released" in new.read_text(encoding="utf-8")
     assert changes == CHANGE and (tmp_path / "ext1" / "changes.json").exists()
 
 
@@ -703,42 +703,42 @@ endmodule
 """
 
 
-def _tick_spec(tmp_path: Path, kind: str = "- 구현 종류: 시뮬레이션 모델") -> Path:
+def _tick_spec(tmp_path: Path, kind: str = "- Implementation kind: simulation model") -> Path:
     from pipeline.importer import spec_tables
     t = spec_tables.tables_md(TICK_L1)
     p = tmp_path / "tick_spec.md"
     p.write_text(f"""# tick SPEC
 
-## 1. 목적과 범위
-시간에 따라 토글하는 출력.
+## 1. Purpose and scope
+An output that toggles over time.
 
 {t}
 
-## 5. 기능 요구사항
-- FR-01 (필수) 출력 o는 시각 0에 0이고 HALF 시간마다 반전한다.
+## 5. Functional requirements
+- FR-01 (required) Output `o` is 0 at time 0 and inverts every HALF time units.
 
-## 6. 타이밍과 성능
-- TIM-01 (필수) 출력 o의 변화 간격은 HALF 시간이다.
+## 6. Timing and performance
+- TIM-01 (required) The interval between changes of output `o` is HALF time units.
 
-## 7. 예외와 코너 케이스
-- EXC-01 미정의: HALF가 0일 때의 출력 o
+## 7. Exceptions and corner cases
+- EXC-01 Undefined: output `o` when HALF is 0
 
-## 8. 예시 시나리오
-### SC-01 정상: 토글
-| 입력(시각) | 기대 출력 |
+## 8. Example scenarios
+### SC-01 normal: toggle
+| input (time) | expected output |
 | --- | --- |
 | 0 | 0 |
 
-### SC-02 코너: 두 번째 토글
-| 입력(시각) | 기대 출력 |
+### SC-02 corner: second toggle
+| input (time) | expected output |
 | --- | --- |
 | 10 | 0 |
 
-## 9. 구현 제약
+## 9. Implementation constraints
 {kind}
 
-## 10. 열린 질문
-- 없음
+## 10. Open questions
+- none
 """, encoding="utf-8")
     return p
 
@@ -893,7 +893,7 @@ def test_strip_to_header_conditional_directives_and_lessons():
     assert lessons == []
     hdr = strip_to_header("`ifdef USE_T\nmodule t(input a);\nassign x = a;\nendmodule\n`endif\n", "t", lessons)
     assert hdr.rstrip().endswith("endmodule\n`endif")
-    assert len(lessons) == 1 and "지시문 결함" in lessons[0]
+    assert len(lessons) == 1 and "directive defect" in lessons[0]
 
 
 def test_reset_traits_follow_prompt_and_record_lesson():
@@ -903,10 +903,10 @@ def test_reset_traits_follow_prompt_and_record_lesson():
     assert traits("Synchronous reset. if (!rst_n) q <= 0;", "clk", "rst_n", lessons=lessons) == ("pos", "low", False)
     assert lessons == []
     assert traits("Synchronous reset: if (!wrstn) clear.", "wclk", "wrstn", top="asyn_fifo", lessons=lessons) == ("pos", "low", False)
-    assert len(lessons) == 1 and "충돌" in lessons[0]
+    assert len(lessons) == 1 and "conflict" in lessons[0]
     lessons.clear()
     assert traits("dual clock FIFO", "wclk", "wrstn", top="asyn_fifo", lessons=lessons)[2] is True
-    assert len(lessons) == 1 and "기본값" in lessons[0]
+    assert len(lessons) == 1 and "default" in lessons[0]
     assert traits("always @(posedge clk or negedge rst_n)", "clk", "rst_n")[2] is True
 
 
@@ -917,7 +917,7 @@ def test_reset_falling_edge_phrase_is_async_and_default_lesson():
                   "clk_b", "brstn")[2] is True
     lessons: list[str] = []
     assert traits("Counts up on every clock.", "clk", "rst_n", lessons=lessons)[2] is True
-    assert len(lessons) == 1 and "기본값" in lessons[0]
+    assert len(lessons) == 1 and "default" in lessons[0]
 
 
 def test_header_l1_does_not_read_reference_rtl(tmp_path: Path):
@@ -952,7 +952,7 @@ def test_prompt_param_conflicts_and_stage_depth():
     out = prompt_param_conflicts("parameter DEPTH = 16, WIDTH = 8. Use 4-bit Gray code as pointer for a FIFO with depth 8.", params)
     assert len(out) == 1 and "DEPTH=16" in out[0] and " 8" in out[0]
     assert prompt_param_conflicts("depth is configurable (DEPTH = 16).", params) == []
-    assert prompt_stage_depth("A fixed-latency pipeline. reg sign_1: Stage-1 copy. reg sign_2. reg sign_20: Stage-20 copy. reg rm_1, rm_2, rm_15.") == (20, "prompt.txt의 단 번호 레지스터 sign_1 ~ sign_20")
+    assert prompt_stage_depth("A fixed-latency pipeline. reg sign_1: Stage-1 copy. reg sign_2. reg sign_20: Stage-20 copy. reg rm_1, rm_2, rm_15.") == (20, "stage-numbered registers sign_1 ~ sign_20 in prompt.txt")
     assert prompt_stage_depth("A 3-stage pipeline multiplier.")[0] == 3
     assert prompt_stage_depth("Combinational adder with a_1 and a_2 inputs.") == (None, None)
 
@@ -964,17 +964,17 @@ def test_header_l1_records_param_conflict_and_depth_hint(tmp_path: Path):
                      reference_rtl=[])
     _, _, notes = extract_header_l1(item, tmp_path / "l1")
     assert len(notes["param_conflicts"]) == 1 and notes["stage_depth_hint"] == 4
-    assert any("파라미터 충돌" in x for x in notes["lessons"]) and any("지연 추정" in x for x in notes["lessons"])
+    assert any("parameter conflict" in x for x in notes["lessons"]) and any("latency estimate" in x for x in notes["lessons"])
 
 
 def test_lessons_collect_spec_alarms(tmp_path: Path):
-    """The result lessons merge the LESSON of notes.json and the [LESSON] and [SPEC 재검토 알람] lines of SPEC section 10, keeping equal sentences once."""
+    """The result lessons merge the LESSON of notes.json and the [LESSON] and [SPEC review alarm] lines of SPEC section 10, keeping equal sentences once."""
     from experiments.bench.common.runner import _lessons
     (tmp_path / "spec" / "l1_extract").mkdir(parents=True)
-    (tmp_path / "spec" / "l1_extract" / "notes.json").write_text(json.dumps({"lessons": ["리셋 판정 기본값: x"]}), encoding="utf-8")
-    (tmp_path / "spec" / "spec.md").write_text("# t SPEC\n\n## 9. 구현 제약\n- Q-00 [LESSON] 9절 줄은 무시\n\n## 10. 열린 질문\n\n- Q-01 [LESSON] 리셋 판정 기본값: x\n"
-                                               "- Q-02 [SPEC 재검토 알람] DEPTH=16과 깊이 8이 어긋남\n- Q-03 일반 질문은 넣지 않음\n", encoding="utf-8")
-    assert _lessons(tmp_path) == ["리셋 판정 기본값: x", "[SPEC 재검토 알람] DEPTH=16과 깊이 8이 어긋남"]
+    (tmp_path / "spec" / "l1_extract" / "notes.json").write_text(json.dumps({"lessons": ["reset decision default: x"]}), encoding="utf-8")
+    (tmp_path / "spec" / "spec.md").write_text("# t SPEC\n\n## 9. Implementation constraints\n- Q-00 [LESSON] a section 9 line is ignored\n\n## 10. Open questions\n\n- Q-01 [LESSON] reset decision default: x\n"
+                                               "- Q-02 [SPEC review alarm] DEPTH=16 and depth 8 disagree\n- Q-03 an ordinary question is not included\n", encoding="utf-8")
+    assert _lessons(tmp_path) == ["reset decision default: x", "[SPEC review alarm] DEPTH=16 and depth 8 disagree"]
 
 
 def test_chipverilog_diagnose_sim():
@@ -1004,7 +1004,7 @@ def test_generate_spec_proceeds_with_warning_when_only_undefined_output_remains(
     item, _, _ = _axis_item_and_l1(tmp_path)
     base = (G / "block_spec.md").read_text(encoding="utf-8")
     assert "## 8." in base
-    undef = base.replace("## 8.", "- EXC-09 미정의: 입력이 없을 때의 m_axis_tdata 값\n\n## 8.")
+    undef = base.replace("## 8.", "- EXC-09 Undefined: the value of `m_axis_tdata` when there is no input\n\n## 8.")
 
     def gen(name: str, spec: str):
         d = tmp_path / name

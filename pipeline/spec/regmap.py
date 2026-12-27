@@ -149,9 +149,9 @@ def check(fields: list[Field], params: dict[str, int] | None = None, array_depth
     return issues
 
 
-# Korean particles attach directly (as after "CTRL.enable"), so ASCII identifier boundaries are used instead of \b.
+# ASCII identifier boundaries, so text attached to "CTRL.enable" does not hide it.
 _REF = re.compile(r"(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]*[A-Z0-9])\.([a-z][a-z0-9_]*)(?![A-Za-z0-9_])")
-_REGWORD = re.compile(r"(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]*[A-Z0-9])(?:\[[^\]]*\])?\s*레지스터")
+_REGWORD = re.compile(r"(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]*[A-Z0-9])(?:\[[^\]]*\])?\s+(?i:registers?)\b")
 
 
 def cross_check(spec, fields: list[Field]) -> list[SpecIssue]:
@@ -172,9 +172,9 @@ def cross_check(spec, fields: list[Field]) -> list[SpecIssue]:
                     issues.append(SpecIssue("REG_REF_REG", "warning", f"{fname}:{no}", f"레지스터 맵에 없는 레지스터일 수 있음: {reg}"))
         for t in sec.tables:
             cols = {h.lower(): h for h in t.header}
-            rk = next((cols[k] for k in ("register", "레지스터") if k in cols), None)
-            fk = next((cols[k] for k in ("field", "필드") if k in cols), None)
-            bk = next((cols[k] for k in ("bits", "비트") if k in cols), None)
+            rk = next((cols[k] for k in ("register",) if k in cols), None)
+            fk = next((cols[k] for k in ("field",) if k in cols), None)
+            bk = next((cols[k] for k in ("bits",) if k in cols), None)
             if not (rk and fk):
                 continue
             for r, no in zip(t.dicts(), t.row_lines):

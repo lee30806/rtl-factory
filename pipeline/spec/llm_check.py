@@ -18,7 +18,7 @@ from pipeline.agents.runner import AgentConfig, load_agents, run_agent, scope_vi
 from pipeline.spec.issues import SpecIssue
 from pipeline.spec.parse import Spec, load
 
-KINDS = {"ambiguous": "모호한 문장", "contradiction": "서로 모순되는 요구사항", "missing_corner": "빠진 코너 케이스"}
+KINDS = {"ambiguous": "ambiguous sentence", "contradiction": "contradicting requirements", "missing_corner": "missing corner case"}
 
 TASK = """\
 # Task: write SPEC review questions
@@ -29,10 +29,10 @@ and turn them into questions to send to the author.
 ## What to look for
 - ambiguous: requirement sentences that can be interpreted in two or more ways (missing numbers, conditions or ordering)
 - contradiction: requirements that are inconsistent with each other
-- missing_corner: corner cases that are not defined and not marked as "미정의" (undefined) either
+- missing_corner: corner cases that are not defined and not marked as `Undefined:` either
 
 ## Result
-Write one JSON of the form below to `out/questions.json`. Write at most {max_items} questions, most important first. Write `question` and `why` in Korean, the language of `spec.md`.
+Write one JSON of the form below to `out/questions.json`. Write at most {max_items} questions, most important first. Write `question` and `why` in English.
 
 {{"items": [{{"kind": "ambiguous|contradiction|missing_corner", "refs": ["related requirement ID"], "question": "sentence asking the author", "why": "why you see it that way"}}]}}
 
@@ -46,23 +46,23 @@ def validate(raw: object, spec: Spec, fname: str) -> tuple[list[SpecIssue], list
     """(review items, format problems)."""
     problems: list[str] = []
     if not isinstance(raw, dict) or not isinstance(raw.get("items"), list):
-        return [], ["최상위가 {\"items\": [...]} 형태가 아님"]
+        return [], ["the top level is not of the form {\"items\": [...]}"]
     known = {r.id: r for r in spec.requirements}
     out = []
     for n, it in enumerate(raw["items"]):
         if not isinstance(it, dict) or it.get("kind") not in KINDS or not str(it.get("question", "")).strip():
-            problems.append(f"항목 {n}: kind({sorted(KINDS)})나 question이 없음")
+            problems.append(f"item {n}: kind ({sorted(KINDS)}) or question is missing")
             continue
         refs = [r for r in it.get("refs", []) if isinstance(r, str)]
         unknown = [r for r in refs if r not in known]
         if unknown:
-            problems.append(f"항목 {n}: SPEC에 없는 요구사항 인용 {unknown}")
+            problems.append(f"item {n}: cites requirements not in the SPEC {unknown}")
         line = next((known[r].line for r in refs if r in known), None)
         msg = f"[{KINDS[it['kind']]}] {it['question'].strip()}"
         if refs:
-            msg += f" (관련: {', '.join(refs)})"
+            msg += f" (related: {', '.join(refs)})"
         if it.get("why"):
-            msg += f" — 근거: {str(it['why']).strip()}"
+            msg += f" — reason: {str(it['why']).strip()}"
         out.append(SpecIssue(f"LLM_{it['kind'].upper()}", "question", f"{fname}:{line}" if line else fname, msg, "llm"))
     return out, problems
 
@@ -80,21 +80,21 @@ def run(spec_path: Path, cfg: AgentConfig, work: Path, max_items: int = 15) -> d
            "scope_violations": scope, "problems": [], "review": []}
     out = work / "out" / "questions.json"
     if not out.exists():
-        res["problems"].append("결과 파일 out/questions.json이 없음")
+        res["problems"].append("result file out/questions.json is missing")
         return res
     try:
         raw = json.loads(out.read_text(encoding="utf-8"))
     except json.JSONDecodeError as e:
-        res["problems"].append(f"JSON 파싱 실패: {e}")
+        res["problems"].append(f"JSON parse failed: {e}")
         return res
     items, problems = validate(raw, spec, spec_path.name)
-    res["problems"] += problems + [f"쓰기 범위 밖 변경: {s}" for s in scope]
+    res["problems"] += problems + [f"change outside the write scope: {s}" for s in scope]
     res["review"] = [i.to_dict() for i in items]
     return res
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="SPEC LLM 검사 (coding agent)")
+    ap = argparse.ArgumentParser(description="SPEC LLM check (coding agent)")
     ap.add_argument("spec")
     ap.add_argument("--agents", required=True)
     ap.add_argument("--agent", required=True)
@@ -105,7 +105,7 @@ def main(argv=None) -> int:
     out = Path(args.out)
     res = run(Path(args.spec), cfg, out / "work", args.max_items)
     (out / "llm_review.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"{res['agent']} {res['duration_s']}초: 질문 {len(res['review'])}개, 문제 {res['problems'] or '없음'}")
+    print(f"{res['agent']} {res['duration_s']}s: {len(res['review'])} questions, problems {res['problems'] or 'none'}")
     for i in res["review"]:
         print(f"  {i['where']}: {i['message'][:150]}")
     return 0 if not res["problems"] else 1

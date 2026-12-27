@@ -65,7 +65,7 @@ def test_mismatch_report_bundles_four_parts():
     assert [x["state"] for x in rep["fsm_trace"]["state_q"]][:5] == ["IDLE", "HEADER", "PAYLOAD", "PAYLOAD", "IDLE"]
     assert "blocks/k_fsm/transitions/tr3" in rep["fanin"]["fsm_transitions"] and "blocks/k_cnt" in rep["fanin"]["nodes"]
     assert rep["fanin"]["values"][0] == {"cycle": 0, "byte_cnt": 0, "pkt_valid": 0, "state_q": 0}
-    assert rep["spec"]["clauses"] == ["- FR-03: 페이로드 N바이트를 모두 받은 다음 사이클에 pkt_valid를 한 사이클 1로 만든다."]
+    assert rep["spec"]["clauses"] == ["- FR-03: The cycle after all N payload bytes are received, drive `pkt_valid` to 1 for one cycle."]
     assert mismatch_report(LIB["pkt_parser"], {"scoreboard": None, "protocol": [], "properties": []}, [], SPEC) is None
 
 

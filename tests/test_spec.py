@@ -14,12 +14,12 @@ def test_parse_i3c_sections_requirements_scenarios():
     s = load(I3C)
     assert s.module == "i3c_ctrl_top" and sorted(s.sections) == list(TEMPLATE)
     assert len(s.requirements) == 97 and len({r.id for r in s.requirements}) == 97
-    assert sum(r.level == "미정의" for r in s.requirements) == 3
+    assert sum(r.level == "undefined" for r in s.requirements) == 3
     assert [x["id"] for x in s.scenarios] == [f"SC-0{i}" for i in range(1, 8)]
     assert all(x["table"] is not None for x in s.scenarios)
     assert [q["id"] for q in s.questions] == [f"Q-0{i}" for i in range(1, 8)]
     r = s.requirement("FR-PRIV-02")
-    assert r.level == "필수" and r.section == 5 and set(r.refs) == {"FR-BUS-09", "FR-BUS-10", "FR-BUS-11"}
+    assert r.level == "required" and r.section == 5 and set(r.refs) == {"FR-BUS-09", "FR-BUS-10", "FR-BUS-11"}
     assert I3C.read_text().splitlines()[r.line - 1].startswith("- FR-PRIV-02")
 
 
@@ -38,19 +38,19 @@ def test_i3c_block_top_l1_passes_v1_to_v3():
 
 MINI = """# two_dom SPEC
 
-## 1. 목적과 범위
+## 1. Purpose and scope
 x
 
-## 2. 클럭, 리셋, 전력
+## 2. Clock, reset and power
 
-| 도메인 | 클럭 포트 | 주파수 | 리셋 포트 | 리셋 극성 | 리셋 동기 | 도메인 간 관계 | 전력 도메인 | isolation | retention |
+| Domain | Clock port | Frequency | Reset port | Reset polarity | Reset sync | Domain relation | Power domain | isolation | retention |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a | clk_a | 250 MHz | rst_a | high | 동기 | b와 비동기 | PD_A | clamp0 | 없음 |
-| b | clk_b | 32 kHz | rst_b_n | low | 동기 | a와 비동기 | PD_AON | 없음 | 있음 |
+| a | clk_a | 250 MHz | rst_a | high | synchronous | asynchronous to b | PD_A | clamp0 | none |
+| b | clk_b | 32 kHz | rst_b_n | low | synchronous | asynchronous to a | PD_AON | none | yes |
 
-## 3. 인터페이스
+## 3. Interfaces
 
-| 포트 또는 번들 | 방향 | 타입 | 프로토콜 태그 | 도메인 |
+| Port or bundle | Direction | Type | Protocol tag | Domain |
 | --- | --- | --- | --- | --- |
 | **s** (sink) | | | valid_ready | a |
 | s_valid | input | logic | | |
@@ -64,7 +64,7 @@ def test_two_domain_spec():
     a, b = ir["domains"]
     assert a["async_to"] == ["b"] and b["async_to"] == ["a"] and b["freq_mhz"] == pytest.approx(0.032)
     assert a["reset"] == {"port": "rst_a", "active": "high", "async": False}
-    assert ir["power_domains"] == [{"name": "PD_A", "isolation": "clamp0"}, {"name": "PD_AON", "retention": "있음"}]
+    assert ir["power_domains"] == [{"name": "PD_A", "isolation": "clamp0"}, {"name": "PD_AON", "retention": "yes"}]
     assert ir["params"] == []
     assert validate(Module(ir), {}, upto=3) == []
 
@@ -122,8 +122,8 @@ def test_regmap_xlsx_and_doc_table(tmp_path):
     wb.save(p)
     fields, issues = reg_parse(p)
     assert issues == [] and [f.name for f in fields] == ["enable", "mode"]
-    doc = parse("# t SPEC\n\n## 5. 기능 요구사항\n\n| 레지스터 | 필드 | 비트 |\n| --- | --- | --- |\n"
-                "| CTRL | mode | 3:1 |\n| CTRL | gone | 0 |\n\n- FR-1 (필수) CTRL.enable과 CTRL.speed를 본다.\n")
+    doc = parse("# t SPEC\n\n## 5. Functional requirements\n\n| register | field | bits |\n| --- | --- | --- |\n"
+                "| CTRL | mode | 3:1 |\n| CTRL | gone | 0 |\n\n- FR-1 (required) Look at CTRL.enable and CTRL.speed.\n")
     msgs = [i.message for i in cross_check(doc, fields)]
     assert any("비트(3:1)" in m for m in msgs) and any("CTRL.gone" in m for m in msgs) and any("CTRL.speed" in m for m in msgs)
 
@@ -149,17 +149,17 @@ def test_i3c_passes_gate_with_review_items():
 
 
 @pytest.mark.parametrize("edit, expect", [
-    (lambda t: t.replace("## 9. 구현 제약", "## 9. 구현 메모"), ("warning", "SEC_TITLE")),
-    (lambda t: t.replace("## 10. 열린 질문", "## 11. 기타"), ("error", "SEC_MISSING")),
-    (lambda t: t.replace("- FR-BUS-01 (필수)", "- FR-BUS-00 (필수)"), ("error", "REQ_DUP")),
-    (lambda t: t.replace("- FR-BUS-01 (필수)", "- FR-BUS-01"), ("error", "REQ_LEVEL")),
-    (lambda t: t.replace("(FR-ARB-01)을 따른다", "(FR-ARB-99)을 따른다"), ("error", "REQ_REF")),
+    (lambda t: t.replace("## 9. Implementation constraints", "## 9. Implementation notes"), ("warning", "SEC_TITLE")),
+    (lambda t: t.replace("## 10. Open questions", "## 11. Other"), ("error", "SEC_MISSING")),
+    (lambda t: t.replace("- FR-BUS-01 (required)", "- FR-BUS-00 (required)"), ("error", "REQ_DUP")),
+    (lambda t: t.replace("- FR-BUS-01 (required)", "- FR-BUS-01"), ("error", "REQ_LEVEL")),
+    (lambda t: t.replace("(FR-ARB-01)", "(FR-ARB-99)"), ("error", "REQ_REF")),
     (lambda t: t.replace("ibi_trunc", "ibi_cut").replace("| ibi_cut |", "| ibi_trunc |"), ("error", "OUTPUT_NO_BEHAVIOR")),
-    (lambda t: t.replace("cmd_daa_cnt에", "카운트에"), ("warning", "PORT_UNREFERENCED")),
-    (lambda t: t.replace("코너:", "예외:"), ("error", "SCENARIO_MISSING")),
-    (lambda t: t.replace("| 기대 버스 순서 | 기대 출력 |", "| 버스 순서 | 출력 |", 1), ("error", "SCENARIO_TABLE")),
+    (lambda t: t.replace("`cmd_daa_cnt`", "the count"), ("warning", "PORT_UNREFERENCED")),
+    (lambda t: t.replace("corner:", "exception:"), ("error", "SCENARIO_MISSING")),
+    (lambda t: t.replace("| expected bus sequence | expected output |", "| bus sequence | output |", 1), ("error", "SCENARIO_TABLE")),
     (lambda t: t.replace("| cmd_len | input | logic [7:0] | | |", "| cmd_len | input | logic [7:0 | | |"), ("error", "L1_V3")),
-    (lambda t: t.replace("| 도메인 | 클럭 포트 |", "| 영역 | 클럭 포트 |"), ("error", "TABLE_PARSE")),
+    (lambda t: t.replace("| Domain | Clock port |", "| Area | Clock port |"), ("error", "TABLE_PARSE")),
 ])
 def test_checks_catch_spec_defects(edit, expect):
     res, codes = _codes(edit(TEXT))
@@ -175,18 +175,18 @@ def _make_pdf(path):
     titles = list(TEMPLATE.values())
     for p in range(3):
         page = doc.new_page()
-        page.insert_text((40, 30), "회사 SPEC 머리말", fontsize=8, fontname="korea")
+        page.insert_text((40, 30), "Company SPEC running head", fontsize=8, fontname="korea")
         y = 70
         for n in range(p * 4 + 1, min(p * 4 + 5, 11)):
             page.insert_text((40, y), f"{n}. {titles[n - 1]}", fontsize=14, fontname="korea")
-            page.insert_text((40, y + 20), f"{n}번 섹션의 본문 문장입니다.", fontsize=10, fontname="korea")
+            page.insert_text((40, y + 20), f"Body sentence of section {n}.", fontsize=10, fontname="korea")
             y += 60
         if p == 0:  # table drawn with lines under section 2
             x0, y0, w, h = 40, 320, 120, 20
             for r in range(3):
                 for c in range(3):
                     page.draw_rect(pymupdf.Rect(x0 + c * w, y0 + r * h, x0 + (c + 1) * w, y0 + (r + 1) * h), color=(0, 0, 0))
-                    page.insert_text((x0 + c * w + 4, y0 + r * h + 14), ["도메인", "clk", "rst_n"][c] if r == 0 else f"v{r}{c}",
+                    page.insert_text((x0 + c * w + 4, y0 + r * h + 14), ["domain", "clk", "rst_n"][c] if r == 0 else f"v{r}{c}",
                                      fontsize=10, fontname="korea")
     doc.set_toc([[1, f"{n}. {t}", (n - 1) // 4 + 1] for n, t in TEMPLATE.items()])
     doc.save(path)
@@ -200,9 +200,9 @@ def test_pdf_conversion_template_headings_and_table(tmp_path):
     r = convert(p)
     rep = r["report"]
     assert rep["template_matched"] == 10 and rep["toc_check"]["ratio"] == 1.0
-    assert rep["tables"] == 1 and "| 도메인 | clk | rst_n |" in r["markdown"]
-    assert "머리말" not in r["markdown"]  # headers repeated on each page are removed
-    assert "## 2. 클럭, 리셋, 전력" in r["markdown"] and "5번 섹션의 본문 문장입니다." in r["markdown"]
+    assert rep["tables"] == 1 and "| domain | clk | rst_n |" in r["markdown"]
+    assert "running head" not in r["markdown"]  # headers repeated on each page are removed
+    assert "## 2. Clock, reset and power" in r["markdown"] and "Body sentence of section 5." in r["markdown"]
 
 
 @pytest.mark.skipif(not (ROOT / "experiments/specs/MIPI-I3C-Basic-Specification-v1-2-public-edition-er01.pdf").exists(),
@@ -253,10 +253,10 @@ def test_waveform_annotations():
     spec = load(I3C)
     ok = _json.loads((ROOT / "examples/i3c_basic_controller/figures.json").read_text())
     assert check_annotations(spec, ok) == []
-    bad = [{"figure": 1, "tag": "규범", "description": "x", "reqs": []},
-           {"figure": 2, "tag": "규범", "description": "x", "reqs": ["FR-BUS-01", "TR-99"]},
-           {"figure": 3, "tag": "예시", "description": "", "scenario": "SC-99"},
-           {"figure": 4, "tag": "참고", "description": "x"}]
+    bad = [{"figure": 1, "tag": "normative", "description": "x", "reqs": []},
+           {"figure": 2, "tag": "normative", "description": "x", "reqs": ["FR-BUS-01", "TR-99"]},
+           {"figure": 3, "tag": "example", "description": "", "scenario": "SC-99"},
+           {"figure": 4, "tag": "reference", "description": "x"}]
     codes = [(i.severity, i.code, i.where.split(":")[-1]) for i in check_annotations(spec, bad)]
     assert ("error", "WAVE_REQ", "Figure 1") in codes and ("warning", "WAVE_REQ", "Figure 2") in codes
     assert ("error", "WAVE_REQ", "Figure 2") in codes and ("error", "WAVE_DESC", "Figure 3") in codes
@@ -273,14 +273,14 @@ def test_llm_check_turns_questions_into_review_items(tmp_path):
     from pipeline.spec.llm_check import run as llm_run
 
     q = {"items": [
-        {"kind": "ambiguous", "refs": ["TR-10"], "question": "20 사이클은 어느 시점부터 세는가?", "why": "시작점이 없음"},
-        {"kind": "missing_corner", "refs": [], "question": "TX FIFO가 빈 채로 쓰기 명령이 오래 기다리면?"},
+        {"kind": "ambiguous", "refs": ["TR-10"], "question": "From which point are the 20 cycles counted?", "why": "no starting point"},
+        {"kind": "missing_corner", "refs": [], "question": "What if a write command waits long with an empty TX FIFO?"},
         {"kind": "contradiction", "refs": ["FR-ZZ-01"], "question": "x"},
         {"kind": "style", "question": "y"}]}
     res = llm_run(I3C, _qcfg("questions", q), tmp_path / "w")
     assert [i["code"] for i in res["review"]] == ["LLM_AMBIGUOUS", "LLM_MISSING_CORNER", "LLM_CONTRADICTION"]
     assert res["review"][0]["where"] == f"spec.md:{load(I3C).requirement('TR-10').line}" and res["review"][0]["source"] == "llm"
-    assert any("FR-ZZ-01" in p for p in res["problems"]) and any("항목 3" in p for p in res["problems"])
+    assert any("FR-ZZ-01" in p for p in res["problems"]) and any("item 3" in p for p in res["problems"])
     merged = check_run(load(I3C), llm_review=res["review"])
     assert sum(i["source"] == "llm" for i in merged["review"]) == 3
 
@@ -301,7 +301,7 @@ def test_sync_reset_same_cycle_phrasing_is_flagged():
     """In synchronous reset, "output=0 while rst=1" demands the very cycle reset is applied, which a registered output cannot satisfy (P8 CRC-E01, P8a COBS-E01)."""
     text = (ROOT / "tests" / "golden" / "axis_cobs_decode" / "block_spec.md").read_text()
     assert _reset_codes(text) == []
-    bad = text.replace("rst=1을 본 다음 클럭부터 rst=1인 동안", "rst=1인 동안", 1)
+    bad = text.replace("From the clock after `rst`=1 is seen, while `rst`=1", "While `rst`=1", 1)
     codes = _reset_codes(bad)
     assert [c for c, _ in codes] == ["RESET_SAME_CYCLE"] and "COBS-E01" in codes[0][1]
 
@@ -311,69 +311,69 @@ def test_multi_clock_reset_usage_condition_is_required():
     text = (ROOT / "tests" / "fixtures" / "multiclock" / "mc_top.spec.md").read_text()
     assert [c for c, _ in _reset_codes(text)] == ["MULTI_RESET_USAGE"]
     line = next(ln for ln in text.splitlines() if ln.startswith("- MC-"))
-    ok = text.replace(line, line + "\n- MC-90 (필수) a_rst_n과 b_rst_n은 함께, 가장 느린 클럭 4사이클 이상 건다.", 1)
+    ok = text.replace(line, line + "\n- MC-90 (required) `a_rst_n` and `b_rst_n` are asserted together for at least 4 cycles of the slowest clock.", 1)
     assert _reset_codes(ok) == []
 
 
 NORESET_SPEC = """# sh8 SPEC
 
-## 1. 목적과 범위
+## 1. Purpose and scope
 
-`sh8`은 리셋이 없는 8비트 오른쪽 시프트 레지스터입니다.
+`sh8` is an 8-bit right shift register without reset.
 
-## 2. 클럭, 리셋, 전력
+## 2. Clock, reset and power
 
-| 도메인 | 클럭 포트 | 주파수 | 리셋 포트 | 리셋 극성 | 리셋 동기 | 도메인 간 관계 | 전력 도메인 | isolation | retention |
+| Domain | Clock port | Frequency | Reset port | Reset polarity | Reset sync | Domain relation | Power domain | isolation | retention |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| sys | clk | 100 MHz | 없음 | – | – | 단일 | 없음 | 없음 | 없음 |
+| sys | clk | 100 MHz | none | – | – | single | none | none | none |
 
-## 3. 인터페이스
+## 3. Interfaces
 
-| 포트 또는 번들 | 방향 | 타입 | 프로토콜 태그 | 도메인 |
+| Port or bundle | Direction | Type | Protocol tag | Domain |
 | --- | --- | --- | --- | --- |
 | clk | input | logic | – | sys |
 | d | input | logic | – | sys |
 | q | output | logic [7:0] | – | sys |
 
-## 4. 파라미터
+## 4. Parameters
 
-| 이름 | 타입 | 기본값 | 허용 범위 |
+| Name | Type | Default | Allowed range |
 | --- | --- | --- | --- |
 
-## 5. 기능 요구사항
+## 5. Functional requirements
 
-- SH-01 (필수) clk 상승 에지마다 q는 {d, q[7:1]}이 된다.
-- SH-02 (필수) q의 초기값은 8'h00이다.
+- SH-01 (required) At every rising edge of clk, `q` becomes {d, q[7:1]}.
+- SH-02 (required) The initial value of `q` is 8'h00.
 
-## 6. 타이밍과 성능
+## 6. Timing and performance
 
-- SH-T01 (필수) q는 레지스터 출력이다.
+- SH-T01 (required) `q` is a register output.
 
-## 7. 예외와 코너 케이스
+## 7. Exceptions and corner cases
 
-- SH-E01 미정의: 처음 8사이클 동안 d로 채워지지 않은 q의 비트.
+- SH-E01 Undefined: bits of `q` not yet filled by d during the first 8 cycles.
 
-## 8. 예시 시나리오
+## 8. Example scenarios
 
-### SC-01 정상: 1 넣기
+### SC-01 normal: shifting in 1
 
-| 입력 | 기대 출력 |
+| input | expected output |
 | --- | --- |
-| 사이클 0~7에 d=1 | 사이클 7에 q=8'hFF |
+| d=1 in cycles 0~7 | q=8'hFF in cycle 7 |
 
-### SC-02 코너: 0 넣기
+### SC-02 corner: shifting in 0
 
-| 입력 | 기대 출력 |
+| input | expected output |
 | --- | --- |
-| 사이클 0~7에 d=0 | 사이클 7에 q=8'h00 |
+| d=0 in cycles 0~7 | q=8'h00 in cycle 7 |
 
-## 9. 구현 제약
+## 9. Implementation constraints
 
-- 리셋 포트를 두지 않는다.
+- Do not add a reset port.
 
-## 10. 열린 질문
+## 10. Open questions
 
-- 없음
+- none
 """
 
 
@@ -382,7 +382,7 @@ def test_initial_value_without_reset_is_an_error():
     res = check_run(parse(NORESET_SPEC))
     hit = [i for i in res["issues"] if i["code"] == "INIT_NO_RESET"]
     assert len(hit) == 1 and "SH-02" in hit[0]["message"] and res["gate"] == "fail"
-    ok = check_run(parse(NORESET_SPEC.replace("- SH-02 (필수) q의 초기값은 8'h00이다.\n", "")))
+    ok = check_run(parse(NORESET_SPEC.replace("- SH-02 (required) The initial value of `q` is 8'h00.\n", "")))
     assert not [i for i in ok["issues"] if i["code"] == "INIT_NO_RESET"] and ok["gate"] == "pass", ok["issues"]
 
 
@@ -402,9 +402,9 @@ def test_reset_sync_conflict_between_table_and_text():
     text = (ROOT / "tests" / "golden" / "axis_cobs_decode" / "block_spec.md").read_text()   # section 2: synchronous reset
     codes = lambda t: [i["code"] for i in check_run(parse(t))["issues"] if i["code"] == "RESET_SYNC_CONFLICT"]  # noqa: E731
     assert codes(text) == []
-    ok = text.replace("## 10.", "### 금지 사항\n- 비동기 리셋 사용 (rst는 clk에 동기해서만 쓴다)\n\n## 10.", 1)
+    ok = text.replace("## 10.", "### Prohibited\n- using an asynchronous reset (use `rst` only synchronously to clk)\n\n## 10.", 1)
     assert codes(ok) == []   # same direction as the table
-    bad = text.replace("### 금지 사항", "- 리셋은 비동기 리셋으로 구현한다.\n\n### 금지 사항", 1)
+    bad = text.replace("### Prohibited", "- Implement the reset as an asynchronous reset.\n\n### Prohibited", 1)
     assert codes(bad) == ["RESET_SYNC_CONFLICT"]
-    bad2 = text.replace("## 10.", "### 금지 사항\n- 동기 리셋 사용\n\n## 10.", 1)
+    bad2 = text.replace("## 10.", "### Prohibited\n- using a synchronous reset\n\n## 10.", 1)
     assert codes(bad2) == ["RESET_SYNC_CONFLICT"]

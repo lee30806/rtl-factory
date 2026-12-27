@@ -218,7 +218,7 @@ def test_spec_writer_gate(tmp_path):
     (tmp_path / "good.md").write_text(good)
     assert spec_writer.gate(tmp_path / "good.md", ir) == []
     (tmp_path / "bad.md").write_text(good.replace("| sys | clk |", "| sys | clk2 |", 1))
-    assert any(e.startswith("[2~4절]") for e in spec_writer.gate(tmp_path / "bad.md", ir))
+    assert any(e.startswith("[sections 2-4]") for e in spec_writer.gate(tmp_path / "bad.md", ir))
 
 
 def test_porter_gate_keeps_draft_structure(tmp_path):
@@ -259,7 +259,7 @@ def test_comb_block_top_spec_and_harness_view(tmp_path):
     l1, _ = block_top_l1(load(ROOT / "tests" / "fixtures" / "comb_top" / "add8.spec.md"))
     assert l1["domains"] == [] and {p["domain"] for p in l1["ports"]} == {None}
     md = spec_tables.tables_md(l1)
-    assert "| 없음 | 없음 |" in md and "비동기" not in md
+    assert "| none | none |" in md and "asynchronous" not in md
     assert spec_tables.roundtrip_diff(l1, block_top_l1(parse("# add8 SPEC\n\n" + md))[0]) == []
     cfg = harness_config(Module(l1))
     assert cfg["clocks"] == {"comb": (COMB_CLK, 10.0)} and set(cfg["port_domains"].values()) == {"comb"}

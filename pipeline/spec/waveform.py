@@ -127,22 +127,22 @@ def check_annotations(spec, annotations: list[dict], fname: str = "figures.json"
     for a in annotations:
         w = f"{fname}:Figure {a.get('figure')}"
         tag = a.get("tag")
-        if tag not in ("규범", "예시"):
-            out.append(SpecIssue("WAVE_TAG", "error", w, f"태그는 규범 또는 예시여야 함: {tag!r}"))
+        if tag not in ("normative", "example"):
+            out.append(SpecIssue("WAVE_TAG", "error", w, f"the tag must be normative or example: {tag!r}"))
         if not a.get("description"):
             out.append(SpecIssue("WAVE_DESC", "error", w, "설명이 없음 (어느 부분이 요구이고 어느 부분이 한 가지 예인지)"))
-        if tag == "규범":
+        if tag == "normative":
             ids = a.get("reqs", [])
             if not ids:
-                out.append(SpecIssue("WAVE_REQ", "error", w, "규범 그림인데 연결한 요구사항이 없음"))
+                out.append(SpecIssue("WAVE_REQ", "error", w, "a normative figure has no linked requirement"))
             for rid in ids:
                 r = reqs.get(rid)
                 if r is None:
                     out.append(SpecIssue("WAVE_REQ", "error", w, f"없는 요구사항 {rid}"))
                 elif r.section != 6:
-                    out.append(SpecIssue("WAVE_REQ", "warning", w, f"{rid}는 6번 섹션(타이밍과 성능)의 요구사항이 아님"))
-        if tag == "예시" and a.get("scenario") not in scs:
-            out.append(SpecIssue("WAVE_SCENARIO", "warning", w, f"예시 그림이 8번 섹션 시나리오에 편입되지 않음: {a.get('scenario')!r}"))
+                    out.append(SpecIssue("WAVE_REQ", "warning", w, f"{rid} is not a requirement of section 6 (Timing and performance)"))
+        if tag == "example" and a.get("scenario") not in scs:
+            out.append(SpecIssue("WAVE_SCENARIO", "warning", w, f"example figure is not included in a section 8 scenario: {a.get('scenario')!r}"))
     return out
 
 

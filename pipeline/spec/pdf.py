@@ -25,11 +25,12 @@ try:
 except ImportError:  # old name
     import fitz as pymupdf
 
+from pipeline.spec import ko_input
 from pipeline.spec.parse import TEMPLATE
 
 _NUM = re.compile(r"^(\d+(?:\.\d+){0,5})\.?\s+(\S.*)$")
-_FIG = re.compile(r"^(Figure|그림)\s+(\d+)[.:]?\s+(.*)$")
-_TAB = re.compile(r"^(Table|표)\s+(\d+)[.:]?\s+(.*)$")
+_FIG = re.compile(rf"^(Figure|{ko_input.FIGURE})\s+(\d+)[.:]?\s+(.*)$")
+_TAB = re.compile(rf"^(Table|{ko_input.TABLE})\s+(\d+)[.:]?\s+(.*)$")
 SCANNED_CHARS = 50
 
 

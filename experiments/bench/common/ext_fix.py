@@ -5,7 +5,7 @@ The external testbench is the final criterion of the design. The SPEC is correct
 - internal_mismatch: a candidate passed the external TB but internal verification (Verifier tests, Arbiter verdict) did not pass it.
   The internal tests read the SPEC differently from the external criterion.
 The corrected SPEC is the basis on which the pipeline rebuilds RTL and internal tests from scratch, so mismatches with internal verification are resolved too.
-For every changed requirement a reason (`changes.json`) and a section 10 `[SPEC 재검토 알람]` are left.
+For every changed requirement a reason (`changes.json`) and a section 10 `[SPEC review alarm]` are left.
 The reference RTL (reference_rtl) is not given. Only the external TB and its data files, candidate RTL and grading logs are given.
 """
 from __future__ import annotations
@@ -21,12 +21,12 @@ from experiments.bench.common.schema import BenchItem
 from experiments.bench.common.to_spec import attachment_inputs, strip_prompt_appendix, with_prompt_appendix
 from pipeline.agents import roles as roles_mod, spec_writer
 from pipeline.agents.task import RUNS, Task, TaskResult, run_task
-from pipeline.spec.parse import load as load_spec
+from pipeline.spec.parse import REVIEW_ALARM, load as load_spec
 
 OUT = "out/spec.md"
 CHANGES = "out/changes.json"
-ALARM = "[SPEC 재검토 알람]"
-_SECTION_REF = re.compile(r"(?:10|[1-9])절")   # fixes in places without IDs such as tables and body text
+ALARM = REVIEW_ALARM
+_SECTION_REF = re.compile(r"(?i:section)\s+(?:10|[1-9])(?!\d)")   # fixes in places without IDs such as tables and body text
 
 _HOST_DATASET_PATH_RE = re.compile(
     r"/(?:[^\s\"'`()\[\]{}:;,]*/)*(?:datasets|ChipVerilog|Des|RealBench|RTLLM|cvdp_datasets)(?:/[^\s\"'`()\[\]{}:;,]*)*"
@@ -96,17 +96,17 @@ With the fixed SPEC, the pipeline rebuilds the RTL and internal tests from scrat
      - **Same-cycle/immediately registered check:** if the output is checked right after the first clock edge after driving the input (T_sample) (e.g. at the next falling edge `FallingEdge` or T_sample + eps), the design must register the output as 1 immediately at that clock edge T_sample.
      - **Latency cycle calculation:** if t_check occurs after the K-th rising clock edge from T_sample, the pipeline latency is exactly K cycles.
      - **Avoid 1-cycle latency distortion:** do not use the vague phrase "next cycle"; describe clock edges and register stage counts concretely, as in "registered at clock edge Tn where the input transition is first sampled and held for 1 cycle until Tn+1 (no extra 2-stage flip-flop delay)".
-4. In section 10, for each changed requirement add `- Q-xx {alarm} 외부 테스트벤치 근거로 <요구사항 ID>를 바꿈: <무엇을 어떻게>. 근거: <파일과 시각, 기대값>`
-   (changed <requirement ID> based on the external testbench: <what and how>. Evidence: <file and time, expected value>), numbering after the existing questions. If you followed behavior that differs from standard or looks like a testbench defect, record that judgment too.
-5. Write the changes and fix rationale to `{changes}` as a JSON array. One item has the form below. Each entry of `reqs` is a requirement ID, a scenario ID (`SC-xx`) or a question ID (`Q-xx`) that exists in the fixed SPEC. For a change to a place without an ID (a table or sentence), use the section number, such as `"2절"` or `"9절"`.
+4. In section 10, for each changed requirement add `- Q-xx {alarm} changed <requirement ID> based on the external testbench: <what and how>. Evidence: <file and time, expected value>`,
+   numbering after the existing questions. If you followed behavior that differs from standard or looks like a testbench defect, record that judgment too.
+5. Write the changes and fix rationale to `{changes}` as a JSON array. One item has the form below. Each entry of `reqs` is a requirement ID, a scenario ID (`SC-xx`) or a question ID (`Q-xx`) that exists in the fixed SPEC. For a change to a place without an ID (a table or sentence), use the section number, such as `"section 2"` or `"section 9"`.
    {{"reqs": ["changed or added requirement ID"], "before": "previous sentence (empty string if newly added)", "after": "new sentence",
     "evidence": "basis in the external testbench (file, time or cycle, expected value)", "reason": "fix rationale (which cause from step 2, and why it is fixed this way)"}}
 6. Fix until `python3 tools/pl.py spec_gate {out} --tables tables.md --top {top}` gives `"ok": true`.
 
 ## Rules
-- Write the SPEC text in Korean, as in `spec.md` and `template.md` (section names, requirement levels and markers are parsed literally).
+- Write the SPEC text in English, even when the inputs are in another language (section names, requirement levels and markers are parsed literally).
 - Do not create or modify files other than `{out}` and `{changes}`.
-- Keep the section 3 ports (name, direction, type) and section 4 parameters exactly as in `tables.md`. However, if the external testbench or `prompt.txt` expects a different reset synchronicity (`동기`/`비동기`) or reset polarity (`high`/`low`) than section 2, fix the reset synchronicity/polarity in the section 2 table as well.
+- Keep the section 3 ports (name, direction, type) and section 4 parameters exactly as in `tables.md`. However, if the external testbench or `prompt.txt` expects a different reset synchronicity (`synchronous`/`asynchronous`) or reset polarity (`high`/`low`) than section 2, fix the reset synchronicity/polarity in the section 2 table as well.
 - Write requirements as values and cycles observed at the ports. Do not copy the candidate RTL's code structure. Write internal structure only where `prompt.txt` states it explicitly.
 - Fine timing (edge detection, pulses, flag valid windows): describe a pulse that the external testbench checks right after a particular clock edge (e.g. the falling edge) as a synchronous registered output held for 1 cycle from the clock edge that sampled the input transition, and do not put unnecessary 2-stage shift register delays or glitch-prone combinational outputs into the requirements.
 - Do not change requirements unrelated to the external testbench.
@@ -151,9 +151,9 @@ def check(top_l1: dict, prev_text: str, item: BenchItem | None = None):
             changes_raw = (work / CHANGES).read_text(encoding="utf-8")
             changes = json.loads(changes_raw)
         except (OSError, json.JSONDecodeError) as e:
-            return errs + [f"수정 사유를 읽을 수 없음 ({CHANGES}): {e}"]
+            return errs + [f"cannot read the change reasons ({CHANGES}): {e}"]
         if not isinstance(changes, list) or not changes:
-            return errs + [f"{CHANGES}는 바꾼 내용이 하나 이상인 JSON 배열이어야 함"]
+            return errs + [f"{CHANGES} must be a JSON array with at least one change"]
         try:
             spec_raw = (work / OUT).read_text(encoding="utf-8")
             spec = load_spec(work / OUT)
@@ -161,27 +161,27 @@ def check(top_l1: dict, prev_text: str, item: BenchItem | None = None):
             return errs
         for doc_name, doc_txt in ((OUT, spec_raw), (CHANGES, changes_raw)):
             if _HOST_DATASET_PATH_RE.search(doc_txt):
-                errs.append(f"격리 위반 (Zero-Leakage): {doc_name}에 호스트 데이터셋 또는 정답 RTL 경로 참조가 포함됨")
+                errs.append(f"isolation violation (Zero-Leakage): {doc_name} contains a reference to a host dataset or reference RTL path")
             elif item is not None:
                 for ref_p in (item.reference_rtl or []):
                     if str(ref_p) in doc_txt or str(Path(ref_p).resolve()) in doc_txt:
-                        errs.append(f"격리 위반 (Zero-Leakage): {doc_name}에 정답 RTL 절대 경로 참조가 포함됨")
+                        errs.append(f"isolation violation (Zero-Leakage): {doc_name} contains an absolute path of the reference RTL")
                         break
         known = {r.id for r in spec.requirements} | {x["id"] for x in spec.scenarios + spec.questions}
         known |= set(re.findall(r"^###\s+(SC-\d+)\b", spec_raw, re.M))   # scenarios whose title omits normal/corner
         for i, c in enumerate(changes):
             if not isinstance(c, dict):
-                errs.append(f"{CHANGES}[{i}]가 객체가 아님")
+                errs.append(f"{CHANGES}[{i}] is not an object")
                 continue
             if not c.get("reqs"):
-                errs.append(f"{CHANGES}[{i}]: 바꾼 요구사항 ID(reqs)가 없음")
-            errs += [f"{CHANGES}[{i}]: 고친 SPEC에 없는 요구사항 {r}" for r in c.get("reqs") or []
+                errs.append(f"{CHANGES}[{i}]: no changed requirement ID (reqs)")
+            errs += [f"{CHANGES}[{i}]: requirement {r} is not in the fixed SPEC" for r in c.get("reqs") or []
                      if r not in known and not _SECTION_REF.match(str(r))]
             for k in ("after", "evidence", "reason"):
                 if not str(c.get(k, "")).strip():
-                    errs.append(f"{CHANGES}[{i}]: {k}가 비어 있음")
+                    errs.append(f"{CHANGES}[{i}]: {k} is empty")
         if not any(ALARM in q["text"] for q in spec.questions):
-            errs.append(f"10절에 `- Q-xx {ALARM} ...` 항목이 없음 (바꾼 요구사항마다 하나)")
+            errs.append(f"section 10 has no `- Q-xx {ALARM} ...` item (one per changed requirement)")
         return errs
     return _check
 

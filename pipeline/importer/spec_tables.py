@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from pipeline.ir.model import frozen_l1
 
-SEC2_HEAD = ["도메인", "클럭 포트", "주파수", "리셋 포트", "리셋 극성", "리셋 동기", "도메인 간 관계", "전력 도메인", "isolation", "retention"]
-SEC3_HEAD = ["포트 또는 번들", "방향", "타입", "프로토콜 태그", "도메인"]
-SEC4_HEAD = ["이름", "타입", "기본값", "허용 범위"]
+SEC2_HEAD = ["Domain", "Clock port", "Frequency", "Reset port", "Reset polarity", "Reset sync", "Domain relation", "Power domain", "isolation", "retention"]
+SEC3_HEAD = ["Port or bundle", "Direction", "Type", "Protocol tag", "Domain"]
+SEC4_HEAD = ["Name", "Type", "Default", "Allowed range"]
 
 
 def _row(cells: list[str]) -> str:
@@ -36,27 +36,27 @@ def section2(l1: dict) -> str:
         if r:
             ports = [r["port"], *(x["port"] for x in r.get("extra", []))]
             acts = [r["active"], *(x["active"] for x in r.get("extra", []))]
-            sync = ("비동기 (블록 안에서 동기화)" if r.get("synchronize") else "비동기") if r["async"] else "동기"
+            sync = ("asynchronous (synchronized inside the block)" if r.get("synchronize") else "asynchronous") if r["async"] else "synchronous"
         else:   # domain without reset
-            ports, acts, sync = ["없음"], ["–"], "–"
+            ports, acts, sync = ["none"], ["–"], "–"
         rel = []
         s = d.get("sync_to")
         same_clock = next((x for x in doms if x is not d and x["clock"] == d["clock"] and doms.index(x) < doms.index(d)), None)
         if s and not (same_clock and s["div"] == 1 and s["domain"] == same_clock["name"]):
-            rel.append(f"{s['domain']}에서 {s['div']}분주")
+            rel.append(f"{s['domain']} divided by {s['div']}")
         if d.get("async_to"):
-            rel.append(f"{', '.join(d['async_to'])}와 비동기")
+            rel.append(f"asynchronous to {', '.join(d['async_to'])}")
         if not rel:
-            rel.append("같은 클럭" if same_clock else ("단일 도메인" if len(doms) == 1 else "–"))
+            rel.append("same clock" if same_clock else ("single domain" if len(doms) == 1 else "–"))
         pd = d.get("power_domain")
         p = pds.get(pd, {})
         rows.append([d["name"], d["clock"], _freq(d.get("freq_mhz")), ", ".join(ports), ", ".join(acts), sync, ", ".join(rel),
-                     pd or "없음", p.get("isolation", "없음"), p.get("retention", "없음")])
+                     pd or "none", p.get("isolation", "none"), p.get("retention", "none")])
     if not doms:   # combinational block: one marker row that is not a domain (l1 does not read it)
-        rows.append(["없음", "없음", "–", "없음", "–", "–", "조합 블록", "없음", "없음", "없음"])
+        rows.append(["none", "none", "–", "none", "–", "–", "combinational block", "none", "none", "none"])
     if any(d["edge"] == "neg" for d in doms):   # add the clock edge column only when there is a falling-edge domain
-        head = SEC2_HEAD[:2] + ["클럭 에지"] + SEC2_HEAD[2:]
-        rows = [r[:2] + ["하강" if d["edge"] == "neg" else "상승"] + r[2:] for r, d in zip(rows, doms)]
+        head = SEC2_HEAD[:2] + ["Clock edge"] + SEC2_HEAD[2:]
+        rows = [r[:2] + ["falling" if d["edge"] == "neg" else "rising"] + r[2:] for r, d in zip(rows, doms)]
         return _table(head, rows)
     return _table(SEC2_HEAD, rows)
 
@@ -75,7 +75,7 @@ def section3(l1: dict) -> str:
             for s in p["signals"]:
                 rows.append([s["name"], s["dir"], s["type"], "", ""])
         else:
-            rows.append([p["name"], p["dir"], p["type"], "–", p["domain"] if p["domain"] is not None else "비동기" if l1["domains"] else "–"])
+            rows.append([p["name"], p["dir"], p["type"], "–", p["domain"] if p["domain"] is not None else "asynchronous" if l1["domains"] else "–"])
     return _table(SEC3_HEAD, rows)
 
 
@@ -137,5 +137,5 @@ def interface_diff(header_l1: dict, spec_l1: dict) -> list[str]:
 
 def tables_md(l1: dict) -> str:
     """SPEC sections 2-4 (titles included). The SpecWriter puts them in as they are."""
-    return (f"## 2. 클럭, 리셋, 전력\n\n{section2(l1)}\n\n## 3. 인터페이스\n\n{section3(l1)}\n\n"
-            f"## 4. 파라미터\n\n{section4(l1)}\n")
+    return (f"## 2. Clock, reset and power\n\n{section2(l1)}\n\n## 3. Interfaces\n\n{section3(l1)}\n\n"
+            f"## 4. Parameters\n\n{section4(l1)}\n")

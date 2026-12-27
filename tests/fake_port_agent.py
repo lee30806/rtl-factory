@@ -36,10 +36,10 @@ elif (cwd / "tables.md").exists():
     spec = head + "\n" + tables + tail
     if (cwd / "spec_prev.md").exists():
         spec = (cwd / "spec_prev.md").read_text()
-        spec = re.sub(r"(\n## 6\.)", "\n- FAKE-99 (필수) R6 차이에서 더한 요구사항.\n\\1", spec, count=1)
+        spec = re.sub(r"(\n## 6\.)", "\n- FAKE-99 (required) A requirement added from the R6 difference.\n\\1", spec, count=1)
     (out / "spec.md").write_text(spec)
 elif (cwd / "r6.json").exists():
-    (out / "verdict.json").write_text(json.dumps({"verdict": "spec_gap", "reqs": [], "reason": "SPEC이 정하지 않음",
-                                                  "proposal": "요구사항을 더함"}))
+    (out / "verdict.json").write_text(json.dumps({"verdict": "spec_gap", "reqs": [], "reason": "the SPEC does not define it",
+                                                  "proposal": "add a requirement"}))
 else:
-    raise SystemExit("모르는 과제")
+    raise SystemExit("unknown task")

@@ -693,11 +693,11 @@ def _round_fields(scored: dict[str, Any]) -> dict[str, Any]:
             "bench_pass_any": scored["bench_pass_any"], "golden": scored.get("golden")}
 
 
-SPEC_ALARM_RE = re.compile(r"^-\s*Q-\d+\s*(\[(?:LESSON|SPEC 재검토 알람)\]\s*.*)$")
+SPEC_ALARM_RE = re.compile(r"^-\s*Q-\d+\s*(\[(?:LESSON|SPEC review alarm)\]\s*.*)$")
 
 
 def _lessons(out_dir: Path) -> list[str]:
-    """LESSONs left in notes.json by header extraction (extract_header_l1) and `[LESSON]` and `[SPEC 재검토 알람]` lines left in section 10 by the SPEC writer.
+    """LESSONs left in notes.json by header extraction (extract_header_l1) and `[LESSON]` and `[SPEC review alarm]` lines left in section 10 by the SPEC writer.
     A LESSON in notes is copied into the SPEC as `[LESSON]`, so identical sentences are merged."""
     out_dir = Path(out_dir)
     f = out_dir / "spec" / "l1_extract" / "notes.json"

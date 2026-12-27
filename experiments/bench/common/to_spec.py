@@ -9,6 +9,7 @@ from typing import Any
 import pyslang
 
 from experiments.bench.common.schema import BenchItem
+from pipeline.spec import ko_input
 from pipeline.agents import roles as roles_mod, spec_writer
 from pipeline.agents.task import ROOT, Task, TaskResult, run_task
 from pipeline.importer import r1 as r1_mod, r2 as r2_mod, spec_tables
@@ -47,13 +48,13 @@ def clock_reset_evidence(ports: list[str], prompt_text: str, code_texts: list[st
     for m in _ANNOT_CLK.finditer(header_raw):
         if m.group(1) in pset:
             clocks[m.group(1)] = "neg" if (m.group(2) or "").lower() == "negedge" else "pos"
-            why[m.group(1)] = "헤더 주석 @clock"
+            why[m.group(1)] = "header comment @clock"
     for m in _ANNOT_RST.finditer(header_raw):
         if m.group(1) in pset and m.group(1) not in clocks:
             words = m.group(2).lower()
             resets[m.group(1)] = {"active": "low" if "low" in words else ("high" if "high" in words else None),
                                   "async": True if "async" in words else (False if "sync" in words else None)}
-            why[m.group(1)] = "헤더 주석 @reset"
+            why[m.group(1)] = "header comment @reset"
     # the sensitivity list regex applies only to finished RTL code (code_texts) (example phrases in a natural-language prompt are not code)
     for text in code_texts:
         text = re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?\*/", "", text, flags=re.S))
@@ -73,14 +74,14 @@ def clock_reset_evidence(ports: list[str], prompt_text: str, code_texts: list[st
                 if n == rst:
                     if n not in resets:
                         resets[n] = {"active": "low" if e == "negedge" else "high", "async": True}
-                        why.setdefault(n, "감응 목록의 비동기 리셋")
+                        why.setdefault(n, "sensitivity list: asynchronous reset")
                 elif n not in resets:
                     clocks.setdefault(n, "neg" if e == "negedge" else "pos")
-                    why.setdefault(n, "감응 목록의 에지")
+                    why.setdefault(n, "sensitivity list: edge")
             if cond and not rst and len(edges) == 1 and cond.group(2) in pset and cond.group(2) not in clocks \
                     and re.search(r"rst|reset|clr|clear", cond.group(2), re.I) and cond.group(2) not in resets:
                 resets[cond.group(2)] = {"active": "low" if cond.group(1) else "high", "async": False}
-                why[cond.group(2)] = "클럭 블록 첫 조건의 동기 리셋"
+                why[cond.group(2)] = "clock block first condition: synchronous reset"
     for n in ports:
         ln = port_line(prompt_text, n).lower()
         if not ln or n in clocks or n in resets:
@@ -92,11 +93,11 @@ def clock_reset_evidence(ports: list[str], prompt_text: str, code_texts: list[st
         if len(head_words) <= 6 and head_words and re.fullmatch(r"clock|clk", head_words[-1]) \
                 and not re.search(r"enable|gate|gating|count|divid|select|line|pad|output|domain", head):
             clocks[n] = "neg" if re.search(r"falling|negative", ln) else "pos"
-            why[n] = "포트 설명 줄"
+            why[n] = "port description line"
         elif len(head_words) <= 6 and head_words and re.fullmatch(r"reset|clear", head_words[-1]):
             a, s = port_reset_traits(prompt_text, n)
             resets[n] = {"active": a, "async": s}
-            why[n] = "포트 설명 줄"
+            why[n] = "port description line"
     return {"clocks": clocks, "resets": resets, "why": why}
 
 
@@ -187,7 +188,7 @@ The Architect, Author and Verifier agents implement and verify the design from s
 
 ## Inputs
 - `template.md`: the SPEC authoring template. Follow its format rules (title, names and order of the 10 sections, requirement ID lines, scenario tables, open questions) exactly
-- `tables.md`: initial section 2–4 tables extracted from the module header and the original text. The section 3 ports (name, direction, type) and section 4 parameters are the header contract, so keep them as-is; but if the reset synchronicity (`동기`/`비동기`) or reset polarity (`high`/`low`) in section 2 differs from the description in the `prompt.txt` original, correct the section 2 table to match `prompt.txt`. Treat reset synchronicity as explicit only when the original states it with the words synchronous/asynchronous or with sensitivity-list code. A behavioral description such as "when rst is asserted on the rising clock edge" is not explicit, so keep `비동기` and record it under open questions as [LESSON]
+- `tables.md`: initial section 2–4 tables extracted from the module header and the original text. The section 3 ports (name, direction, type) and section 4 parameters are the header contract, so keep them as-is; but if the reset synchronicity (`synchronous`/`asynchronous`) or reset polarity (`high`/`low`) in section 2 differs from the description in the `prompt.txt` original, correct the section 2 table to match `prompt.txt`. Treat reset synchronicity as explicit only when the original states it with the words synchronous/asynchronous or with sensitivity-list code. A behavioral description such as "when rst is asserted on the rising clock edge" is not explicit, so keep `asynchronous` and record it under open questions as [LESSON]
 - `prompt.txt`: the full original benchmark natural-language specification
 - `header.sv`: the module header declaring ports and parameters
 - `notes.json`: fixed parameters, macro constants, reused sub-cell info, configuration macros not defined in the provided includes (`config_macros`),
@@ -196,19 +197,19 @@ The Architect, Author and Verifier agents implement and verify the design from s
   transcribe information found only in the figures, such as state names, transition conditions and signal order, into sections 5–8 as text. Do not leave those parts empty without looking at the figures.
 
 ## What to do
-Write the 10-section SPEC to `{out}`. Write the SPEC text in Korean, as in `template.md` (section names, requirement levels and markers are parsed literally).
+Write the 10-section SPEC to `{out}`. Write the SPEC text in English, even when the inputs are in another language (section names, requirement levels and markers are parsed literally).
 - **Full isolation; external exploration and web search are absolutely forbidden (Zero-Leakage Isolation / NO WebSearch / NO WebFetch):** apart from the local files provided inside the current working directory (`.`) (`template.md`, `tables.md`, `prompt.txt`, `header.sv`, `notes.json`, `figures/`), exploring or reading the parent directory (`..`) or the host file system (e.g. `/Users/...`, `build/datasets/...`, original reference RTL files) is strictly forbidden, and never call web search tools (`search_web`, `WebSearch`, `WebFetch`).
 - **Strictly keep the write scope and clean up temporary files:** write all needed final outputs only to `{out}` (or inside the `out/` directory). Do not create temporary files (e.g. `.sv`, `.py`, `.txt`) in the working directory root (`.`); if you need to run scripts or do temporary processing, use `/tmp` or under `out/`, or always delete them before finishing.
 - **The original is the basis of the contract, not a summary:** external grading compares all outputs, cycle by cycle or by formal equivalence, against a reference built from `prompt.txt`. Transcribe
   the original's register bit maps, address/command decodes, status bits, internal register names and stage organization, and default values into sections 5, 7 and 9
-  without omitting any. The pipeline automatically appends the full original text after the finished SPEC as `## 부록 A. 원문 명세` (Appendix A. Original specification), but requirements not in sections 5–9
+  without omitting any. The pipeline automatically appends the full original text after the finished SPEC as `## Appendix A. Original specification`, but requirements not in sections 5–9
   are not verified, so do not treat the existence of the appendix as grounds for omission.
 - After writing, if the bench check (`PROMPT_COVERAGE`) reports identifiers, bit ranges or numeric literals of `prompt.txt` missing from the SPEC, put each item
   in the right place among the section 5 decode tables, section 7 boundary conditions, and section 9 required structure.
 - The title must be `# {top} SPEC`.
-- **Base sections 2, 3 and 4 on `tables.md`, but do not change the section 3 ports (name, direction, type) or section 4 parameters.** However, if the `prompt.txt` original states a reset synchronicity (`동기`/`비동기`, explicit only via the words synchronous/asynchronous or sensitivity-list code) or reset polarity (`high`/`low`) different from section 2 of `tables.md`, fix the reset synchronicity/polarity in the section 2 table to match the `prompt.txt` original.
-- Section 1 (`## 1. 목적과 범위`): explain the module's purpose in one paragraph and state the out-of-scope items.
-  - **Operation flow subsection:** if `prompt.txt` has a description of the processing order (Processing Flow, operation overview, step-by-step description), put a `### 동작 흐름`
+- **Base sections 2, 3 and 4 on `tables.md`, but do not change the section 3 ports (name, direction, type) or section 4 parameters.** However, if the `prompt.txt` original states a reset synchronicity (`synchronous`/`asynchronous`, explicit only via the words synchronous/asynchronous or sensitivity-list code) or reset polarity (`high`/`low`) different from section 2 of `tables.md`, fix the reset synchronicity/polarity in the section 2 table to match the `prompt.txt` original.
+- Section 1 (`## 1. Purpose and scope`): explain the module's purpose in one paragraph and state the out-of-scope items.
+  - **Operation flow subsection:** if `prompt.txt` has a description of the processing order (Processing Flow, operation overview, step-by-step description), put a `### Behavior flow`
     subsection at the end of section 1 and transcribe that description without summarizing (no limit on the number of sentences). It becomes the context grounding the requirements of sections 5–7 and reduces room for the Author's interpretation.
   - **Parameter values take precedence over numbers in the text:** if the parameter defaults in `header.sv` conflict with concrete numbers in the `prompt.txt` text (depth, pointer width, number of address bits), follow the parameter values. The testbench instantiates with the header, so the parameters are the actual contract,
     and numbers in the text are read as examples of another configuration. Recompute numbers derived from parameters, such as pointer width and address width, from the parameter values and write them in sections 5, 7 and 9
@@ -225,17 +226,17 @@ Write the 10-section SPEC to `{out}`. Write the SPEC text in Korean, as in `temp
     - Even for structures that downstream tools find hard to handle, such as dynamic resets (reset vector branches by `except_prefix`), compound initialization or special bus timing, do not arbitrarily reduce the original specification to constants or omit it; specify it fully in sections 5–7 and 9.
   - **Handling unreferenced phantom ports:**
     - For phantom ports that are declared in `header.sv` but never mentioned or driven in the `prompt.txt` text or the external testbench (e.g. a Verilog internal function argument mistakenly copied into the module header), keep the declaration in the section 3 interface table, but state that no unnecessary gating conditions are put on the core internal behavior.
-- Section 5 (`## 5. 기능 요구사항`): in the form `- REQ-01 (필수) ...`, describe behavior with concrete numbers, conditions and timing so that every output port and input port
-  appears at least once.
+- Section 5 (`## 5. Functional requirements`): in the form `- REQ-01 (required) ...`, describe behavior with concrete numbers, conditions and timing so that every output port and input port
+  appears at least once. Write every port name in backticks (`in`, `full`): the checker ignores a bare name that is also an English word.
   - **Important (`spec_gate` rule):** every port name in the section 3 interface table (for bundles, the bundle name or sub-signal name; excluding clocks and resets) must
     appear verbatim at least once in the requirement sentences of sections 5–7, and the driving condition and value of every output port must be defined.
-  - **One-sentence rule:** each requirement ID line (`- ID (필수) ...`) contains **only one sentence** ending with a period (two or more sentences raise a `REQ_MULTI` warning).
+  - **One-sentence rule:** each requirement ID line (`- ID (required) ...`) contains **only one sentence** ending with a period (two or more sentences raise a `REQ_MULTI` warning).
   - **Decode tables allowed:** do not mash content with many conditions, such as address maps, register bit maps, command/status bits, opcode branches and FSM state transitions, into
-    one sentence. Write one line `- FR-RD-02 (필수) <선택 입력>에 따른 <출력>은 아래 표를 따른다.` (<output> by <select input> follows the table below) and put a `| 조건 | 출력 |` markdown table right
+    one sentence. Write one line `- FR-RD-02 (required) <output> follows the table below, selected by <select input>.` and put a `| condition | output |` markdown table right
     below it. The table rows are part of that requirement; transcribe every case in the original (values, bit positions, default branch) one row each. Port names in table cells
     also count as `spec_gate` port references. Transcribe what the original gives as a table as a table.
-  - **No undefined outputs (bench check `UNDEFINED_OUTPUT`):** do not leave an output port's value as `- ID 미정의: ...`. Grading compares all outputs, so
-    undefined is the same as failure. If the original does not state the output in some case, fix the default the original implies as (필수):
+  - **No undefined outputs (bench check `UNDEFINED_OUTPUT`):** do not leave an output port's value as `- ID Undefined: ...`. Grading compares all outputs, so
+    undefined is the same as failure. If the original does not state the output in some case, fix the default the original implies as (required):
     0 when nothing is selected in a read multiplexer choosing among several sources (apply only to address decodes/unmapped addresses within the cycle in which an access occurs);
     register outputs (read data updated on clock edges, response/status outputs) hold their last value outside update cycles unless the original gives a separate instruction such as "0 otherwise"
     (do not clear to 0 just because the access ended);
@@ -243,26 +244,26 @@ Write the 10-section SPEC to `{out}`. Write the SPEC text in Korean, as in `temp
     (the same result as the widest access), not 0; registers in cycles without a write condition
     hold their previous value; reserved bits of a register store and read back the written value like other fields unless the original gives a separate instruction such as "read as 0", "writes ignored" or "read-only"
     (do not clear them to 0 or block writes). If you decided reserved bits whose position the original states without behavior this way, record
-    "예약 비트: 쓴 값 저장" (reserved bits: store written value) in section 10 `- Q-xx [LESSON]`. If the original says an opcode uses only some bits, or the upper bits of the code table are not used for distinction,
+    "reserved bits: store the written value" in section 10 `- Q-xx [LESSON]`. If the original says an opcode uses only some bits, or the upper bits of the code table are not used for distinction,
     the decode looks only at those bits. Record the decided value and its rationale in section 10 as `- Q-xx [LESSON] ...`. The only exceptions are outputs before the first value in a reset-less domain
     (`INIT_NO_RESET`) and when only one domain is reset (`MULTI_RESET_USAGE`).
   - **Prompt fidelity rule:** do not invent and force as mandatory requirements any special first-cycle behavior right after reset release not written in `prompt.txt` (e.g. whether the value during reset counts as the first input bit). After reset release, specify outputs only for explicitly applied input sequences.
   - **Keep stated structures even if non-standard, and leave a review alarm:** if `prompt.txt` states structures that determine output timing, such as register stage counts, synchronizer stage counts,
     the register organization producing pointers or flags, or output toggle timing by counter value, write those stage counts,
     latencies and phases as-is in the mandatory requirements of sections 5, 6 and 9 even if they differ from standard practice. Such designs are verified against cycle-level expectations, so changing to a "better" structure
-    makes a correct design fail. Then record in section 10, in the form `- Q-01 [SPEC 재검토 알람] ...`, how it differs from standard and its impact, so a human reviews it again.
+    makes a correct design fail. Then record in section 10, in the form `- Q-01 [SPEC review alarm] ...`, how it differs from standard and its impact, so a human reviews it again.
   - **Match flag latencies determined by structure to the section 7 numbers (template section 6 rule):** from the register organization stated in `prompt.txt`, compute
     when status flags actually rise and how many items are accepted until then, and write those in sections 6 and 7 as-is. Do not write idealized numbers inconsistent with the structure
     ("the flag rises immediately when N items are full and inputs are ignored then") in section 7. If two sentences are inconsistent, follow the structure, fix the numbers, and record it in section 10 as
-    `- Q-xx [SPEC 재검토 알람] ...`. The external reference TB uses the cycle behavior of the stated structure as its expectation.
-- Section 6 (`## 6. 타이밍과 성능`): in the form `- TIM-01 (필수) ...`, state the output update latency relative to clock edges and the throughput, one sentence per line.
+    `- Q-xx [SPEC review alarm] ...`. The external reference TB uses the cycle behavior of the stated structure as its expectation.
+- Section 6 (`## 6. Timing and performance`): in the form `- TIM-01 (required) ...`, state the output update latency relative to clock edges and the throughput, one sentence per line.
   - **Do not invent latencies, and preserve pipeline stage counts:** do not set exact latency cycle counts, handshake response cycles or cycle numbers not in `prompt.txt`. However, when `prompt.txt` states a concrete pipeline/pointer register organization that determines the latency cycle count, reflect that organization as-is, and do not arbitrarily introduce precomputation (lookahead next-state) that pulls the pipeline latency 1 cycle earlier.
-    Benchmark testbenches strictly check against expected-value vectors cycle-accurately, so when the prompt states a concrete register organization, do not liberally add non-verification disclaimers such as "전달 지연은 구현에 따름(검증하지 않음)" (propagation latency is implementation-defined, not verified).
+    Benchmark testbenches strictly check against expected-value vectors cycle-accurately, so when the prompt states a concrete register organization, do not liberally add non-verification disclaimers such as "propagation latency is implementation dependent (not verified)".
     If there is an output flag announcing results (e.g. `o_en`, `valid`, `done`, `rdy`) and `prompt.txt` does not force a stage count, write it relative to the flag, as in "the result in cycles where o_en=1 delivers the results of the inputs
-    received earlier with i_en=1, in the order received", and leave the latency as "구현에 따름(검증하지 않음)". Do not turn expressions without a number, such as "several stages of registers",
+    received earlier with i_en=1, in the order received", and leave the latency as "implementation dependent (not verified)". Do not turn expressions without a number, such as "several stages of registers",
     into a specific cycle count: an invented value makes correct designs with a different latency fail.
   - **Designs said to have fixed latency get a defined latency (template section 6 rule):** if `prompt.txt` says fixed latency (fixed-latency pipeline),
-    do not leave it as "구현에 따름". If a latency number is written, use it; otherwise use as the latency cycle count the largest stage number in a list of stage-numbered registers (`<name>_1` to `<name>_N`) or
+    do not leave it as "implementation dependent". If a latency number is written, use it; otherwise use as the latency cycle count the largest stage number in a list of stage-numbered registers (`<name>_1` to `<name>_N`) or
     in "N-stage pipeline" (this value is `stage_depth_hint` in `notes.json`). A value read from the structure is
     an estimate, so record it in section 10 as `- Q-xx [LESSON] ...` with its rationale.
   - **Fine timing and edge-detect/pulse output specification (mandatory):** when the original requires an edge detector or "a pulse output asserted for one clock cycle" under some condition, and it is a single-clock-domain design that does not require an explicit multi-stage CDC synchronizer (e.g. 2FF):
@@ -270,33 +271,33 @@ Write the 10-section SPEC to `{out}`. Write the SPEC text in Korean, as in `temp
     - When stating this in sections 5 and 6, pin down the clock edge timing clearly, as in **"the output is registered as 1 at clock edge Tn where the transition is detected/sampled and held for 1 clock cycle until Tn+1 (no extra 2-stage shift delay)"**.
     - Do not use vague expressions such as "the cycle after sampling" on their own (this leads implementers to misread the delay as after Tn+1 via a 2-stage shift register).
     - In a synchronous clock domain, do not specify that the pulse output is driven by combinational logic directly from inputs without a register (`comb`, `in && !r_prev`) (to prevent glitches that change asynchronously with input changes and vanish before the clock edge, and timing mismatches).
-- Section 7 (`## 7. 예외와 코너 케이스`): in the form `- EXC-01 (필수) ...`, state the initial values of all output ports on reset assertion and boundary-condition behavior, one sentence per line.
-  - Unless it is a simulation model (below), do not write initial values (simulation start values) for outputs of a domain whose reset port is `없음` (none) in `tables.md` section 2. This holds even if `prompt.txt` mentions initial statements or
-    initial values: the pipeline cannot use initial statements, so it cannot guarantee them. Write outputs before their first value is determined in the form `- EXC-02 미정의: ...`
+- Section 7 (`## 7. Exceptions and corner cases`): in the form `- EXC-01 (required) ...`, state the initial values of all output ports on reset assertion and boundary-condition behavior, one sentence per line.
+  - Unless it is a simulation model (below), do not write initial values (simulation start values) for outputs of a domain whose reset port is `none` in `tables.md` section 2. This holds even if `prompt.txt` mentions initial statements or
+    initial values: the pipeline cannot use initial statements, so it cannot guarantee them. Write outputs before their first value is determined in the form `- EXC-02 Undefined: ...`
     (spec_gate `INIT_NO_RESET` error).
-  - For a domain whose reset synchronicity is `동기` (synchronous) in `tables.md` section 2, write "outputs are initialized from the cycle after the reset signal is seen", not "in the very cycle reset is asserted". Conversely, for a domain whose reset synchronicity is `비동기` (asynchronous), specify "the output/register is initialized immediately (asynchronously) when the reset signal is asserted", and do not distort it to "from the next cycle".
-  - If `tables.md` section 2 has two or more reset ports for different clocks, always include a mandatory requirement sentence putting all reset port names in one sentence, "모든 리셋(<포트 이름들>)을 함께, 가장 느린 클럭 4사이클 이상 건다." (assert all resets (<port names>) together for at least 4 cycles of the slowest clock), and an undefined sentence for resetting only one side (in the form `- EXC-02 미정의: ...`).
-- **Combinational blocks:** if `tables.md` section 2 has only a single row with domain "없음" (none) and inter-domain relation "조합 블록" (combinational block), it is a combinational block with no clock or reset.
-  In section 6, instead of clock latency, write a sentence such as "출력은 레지스터를 거치지 않는 입력의 조합 함수다." (outputs are a combinational function of the inputs without registers), and in section 7 write, without reset sentences,
+  - For a domain whose reset synchronicity is `synchronous` in `tables.md` section 2, write "outputs are initialized from the cycle after the reset signal is seen", not "in the very cycle reset is asserted". Conversely, for a domain whose reset synchronicity is `asynchronous`, specify "the output/register is initialized immediately (asynchronously) when the reset signal is asserted", and do not distort it to "from the next cycle".
+  - If `tables.md` section 2 has two or more reset ports for different clocks, always include a mandatory requirement sentence putting all reset port names in one sentence, "All resets (<port names>) are asserted together for at least 4 cycles of the slowest clock.", and an undefined sentence for resetting only one side (in the form `- EXC-02 Undefined: ...`).
+- **Combinational blocks:** if `tables.md` section 2 has only a single row with domain "none" and domain relation "combinational block", it is a combinational block with no clock or reset.
+  In section 6, instead of clock latency, write a sentence such as "Outputs are a combinational function of the inputs, without registers.", and in section 7 write, without reset sentences,
   only the outputs for boundary inputs (maximum, 0, overflow, divide by zero, etc.). Do not use the words cycle, clock edge, reset or initial value.
 - **Simulation models:** if the design requires non-synthesizable time-based behavior (outputs that change by time delay alone without inputs, behavior depending on `#` delays or initial statements),
-  write `- 구현 종류: 시뮬레이션 모델` (implementation kind: simulation model) at the start of section 9. The pipeline builds this design as a behavioral model without synthesis. Instead of cycles, write as mandatory requirements in time units
+  write `- Implementation kind: simulation model` at the start of section 9. The pipeline builds this design as a behavioral model without synthesis. Instead of cycles, write as mandatory requirements in time units
   the initial value, the time of the first change and the change interval, transcribing the initial values and delays `prompt.txt` states as-is. The forbidden words of the combinational block rule do not apply.
-  If it is a synthesizable circuit with no input ports and constant outputs, write `- 구현 종류: 합성` (implementation kind: synthesis) in section 9 (spec_gate `NO_INPUT_KIND` error).
-- Section 8 (`## 8. 예시 시나리오`): write two or more subheadings (`###`) such as `### SC-01 정상: ...` (normal) and `### SC-02 코너: ...` (corner), with markdown tables (`| 입력 | 기대 출력 |`). Describe expected output sequences per input sequence rather than forcing array lengths of particular cycle numbers.
-- Section 9 (`## 9. 구현 제약`): write `### 필수 구조` (required structure) and `### 금지 사항` (prohibitions) (state constants or sub-cells if `notes.json` has them).
+  If it is a synthesizable circuit with no input ports and constant outputs, write `- Implementation kind: synthesis` in section 9 (spec_gate `NO_INPUT_KIND` error).
+- Section 8 (`## 8. 예시 시나리오`): write two or more subheadings (`###`) such as `### SC-01 normal: ...` and `### SC-02 corner: ...`, with markdown tables (`| input | expected output |`). Describe expected output sequences per input sequence rather than forcing array lengths of particular cycle numbers.
+- Section 9 (`## 9. Implementation constraints`): write `### Required structure` and `### Prohibited` (state constants or sub-cells if `notes.json` has them).
   - **Registers and stage organization specified by the original (mandatory):** if `named_registers` in `notes.json` is not empty, put a
-    `#### 원문 명시 레지스터와 단 구성` subsection inside `### 필수 구조`, and transcribe the internal registers, intermediate signals and pipeline stages the original names **without omitting any**,
+    `#### Registers and stages stated in the original` subsection inside `### Required structure`, and transcribe the internal registers, intermediate signals and pipeline stages the original names **without omitting any**,
     in the form `- <name>: <role and update condition the original states, stage it belongs to>`. Equivalence grading expects exactly the cycle behavior this organization produces, so
     leaving it as "internal implementation is free" makes a correct design fail. After transcribing all names, match the largest stage number to the section 6 latency.
-  - **Instances specified by the original (mandatory):** if `named_instances` in `notes.json` is not empty, put a `#### 원문 명시 인스턴스` subsection inside `### 필수 구조` and
+  - **Instances specified by the original (mandatory):** if `named_instances` in `notes.json` is not empty, put a `#### Instances stated in the original` subsection inside `### Required structure` and
     transcribe them in the form `- <instance name>: <submodule>, <position the original states>`. Also list memory/register arrays the original names
     in the same subsection. The original IP's testbench sometimes reads internal names via hierarchical paths, so do not change names or positions.
-  - **Preserve headers/macros/includes (mandatory):** if `prompt.txt`, `header.sv` or `notes.json` state macro definitions (`define), constants, header includes (`include "..."`) or preprocessor directives, always state them in `### 필수 구조` to force the RTL implementation to declare and include them at the very top without omission.
+  - **Preserve headers/macros/includes (mandatory):** if `prompt.txt`, `header.sv` or `notes.json` state macro definitions (`define), constants, header includes (`include "..."`) or preprocessor directives, always state them in `### Required structure` to force the RTL implementation to declare and include them at the very top without omission.
   - **Specify default values and unmapped branches (V condition: hold vs clear):** for unmapped addresses, unspecified default conditions and idle cycles in address decoders, register maps, multiplexers and case statements, clearly state in the section 5 functional requirements and section 9 required structure whether to hold the previous state value (`hold`) or initialize to a specific default value (`clear`). If the prompt states or requires holding the previous value on unmapped address access, state that no unnecessary default branch clearing the output to 0 is added.
-- Section 10 (`## 10. 열린 질문`): if there are none, write `- 없음` (none).
+- Section 10 (`## 10. 열린 질문`): if there are none, write `- none`.
   - **Copy LESSONs (mandatory):** if `lessons` in `notes.json` has items, write every one of them in section 10 as-is, in the form `- Q-xx [LESSON] <content>`, without omitting any
-    (these were found by tools, such as header directive defects and reset determination conflicts, and must be checked by a human). In that case, do not write `- 없음` in section 10.
+    (these were found by tools, such as header directive defects and reset determination conflicts, and must be checked by a human). In that case, do not write `- none` in section 10.
 - **The prompt takes precedence:** if the examples in these instructions differ from `prompt.txt`, follow `prompt.txt` and record the difference in section 10 as `- Q-xx [LESSON] ...`.
 
 After writing, always run the command below to confirm it gives `"ok": true`; if there are errors, fix them all before exiting:
@@ -306,7 +307,7 @@ python3 tools/pl.py spec_gate {out} --tables tables.md --top {top}
 
 ## Rules
 - Do not create or modify files other than `{out}`.
-- Requirement lines must keep the form `- <ID> (필수) <sentence>` (mandatory level in parentheses). Write undefined items as `- <ID> 미정의: <sentence>`.
+- Requirement lines must keep the form `- <ID> (required) <sentence>` (obligation level in parentheses). Write undefined items as `- <ID> Undefined: <sentence>`.
 """
 
 
@@ -339,7 +340,7 @@ def strip_to_header(sv_text: str, top: str, lessons: list[str] | None = None) ->
                 elif ls.startswith("`endif"):
                     if cond_depth == 0:
                         if lessons is not None:
-                            lessons.append(f"헤더 지시문 결함: 모듈 {top} 앞에 짝이 없는 `endif가 있어 헤더에서 뺐다. 원본 헤더의 조건부 지시문을 확인해야 한다.")
+                            lessons.append(f"header directive defect: an unmatched `endif before module {top} was removed from the header. Check the conditional directives of the original header.")
                         continue
                     cond_depth -= 1
                 pre_lines.append(ls)
@@ -349,8 +350,8 @@ def strip_to_header(sv_text: str, top: str, lessons: list[str] | None = None) ->
         # if the module declaration is inside an `ifdef block, the closing `endif follows the module and gets cut off: close it at the end of the header
         closing = "`endif\n" * cond_depth
         if cond_depth and lessons is not None:
-            lessons.append(f"헤더 지시문 결함: 모듈 {top} 선언이 닫히지 않은 조건부 지시문(`ifdef/`ifndef) {cond_depth}개 안에 있다. "
-                           "헤더 끝에 `endif를 붙여 닫았다. 어떤 매크로 조건에서 이 모듈이 정의되는지 사용자가 확인해야 한다.")
+            lessons.append(f"header directive defect: module {top} is declared inside {cond_depth} unclosed conditional directive(s) (`ifdef/`ifndef). "
+                           "Closed with `endif at the end of the header. The user must check under which macro conditions this module is defined.")
 
         depth = 0
         seen_paren = False
@@ -395,7 +396,7 @@ def infer_reset_and_clock_traits(prompt_text: str, clk_port: str, rst_port: str 
     dual_in_prompt = bool(re.search(r"(both\s+(the\s+)?(rising|positive)\s+and\s+(falling|negative)\s+edges|(rising|positive)\s+and\s+(falling|negative)\s+edges\s+of\s+(the\s+)?clock)", text_low))
     if (has_pos_hint and has_neg_hint) or dual_in_prompt:
         clk_edge = "both"
-    elif (has_neg_hint and not has_pos_hint) or re.search(rf"negedge\s+{ck_l}|(falling|negative)\s+edge\s+of\s+.*{ck_l}|하강\s*에지", text_low):
+    elif (has_neg_hint and not has_pos_hint) or re.search(rf"negedge\s+{ck_l}|(falling|negative)\s+edge\s+of\s+.*{ck_l}|{ko_input.FALLING_EDGE}", text_low):
         clk_edge = "neg"
     else:
         clk_edge = "pos"
@@ -410,13 +411,13 @@ def infer_reset_and_clock_traits(prompt_text: str, clk_port: str, rst_port: str 
     # reset polarity: decided only from reset-related lines and per-port document blocks so that "active low" descriptions of unrelated data ports do not mix in
     rst_lines = "\n".join(
         ln for ln in cleaned_combined.splitlines()
-        if re.search(rf"\b(?:reset|rst|clear|clr|{rl})\b|극성|저활성|고활성", ln)
+        if re.search(rf"\b(?:reset|rst|clear|clr|{rl})\b|{ko_input.POLARITY_WORDS}", ln)
     )
     rst_low_name = bool(re.search(r"(_n|n)$", rst_port, re.I)) and not rst_port.lower().endswith("en")
     explicit_low = (p_active == "low") or bool(
         re.search(
             rf"active[- ]low|low[- ]active|active\s+level\s*:\s*low|\bwhen\s+(?:the\s+)?(?:reset\s*(?:\({rl}\))?(?:\s+signal)?|{rl})\s+is\s+(?:asserted\s+)?low\b"
-            rf"|(?:reset|rst)\s*(?:\({rl}\))?\s*(?:signal\s*)?is\s*low|극성\s*\|\s*low|저활성"
+            rf"|(?:reset|rst)\s*(?:\({rl}\))?\s*(?:signal\s*)?is\s*low|{ko_input.ACTIVE_LOW}"
             rf"|(?:negative|falling)\s+edge\s+of\s+(?:the\s+)?(?:[\w-]+\s+){{0,4}}\(?{rl}\b"
             rf"|(?:negative|falling)\s+edge\s+of\s+(?:the\s+)?reset(?:\s+signal)?\b",
             rst_lines,
@@ -426,7 +427,7 @@ def infer_reset_and_clock_traits(prompt_text: str, clk_port: str, rst_port: str 
     explicit_high = (p_active == "high") or bool(
         re.search(
             rf"active[- ]high|high[- ]active|active\s+level\s*:\s*high|\bwhen\s+(?:the\s+)?(?:reset\s*(?:\({rl}\))?(?:\s+signal)?|{rl})\s+is\s+(?:asserted\s+)?high\b"
-            rf"|(?:reset|rst)\s*(?:\({rl}\))?\s*(?:signal\s*)?is\s*high|극성\s*\|\s*high|고활성"
+            rf"|(?:reset|rst)\s*(?:\({rl}\))?\s*(?:signal\s*)?is\s*high|{ko_input.ACTIVE_HIGH}"
             rf"|(?:positive|rising)\s+edge\s+of\s+(?:the\s+)?(?:[\w-]+\s+){{0,4}}\(?{rl}\b"
             rf"|(?:positive|rising)\s+edge\s+of\s+(?:the\s+)?reset(?:\s+signal)?\b",
             rst_lines,
@@ -453,7 +454,7 @@ def infer_reset_and_clock_traits(prompt_text: str, clk_port: str, rst_port: str 
             rf"|\b(?:reset|rst|{rl})\b[^.\n]{{0,50}}?\basync(?:hronous|hronously)\b"
             rf"|reset[^\n]{{0,40}}\n+(?:[ \t]*[-*+][ \t]+[^\n]+\n){{0,8}}[ \t]*[-*+]?[ \t]*type[ \t]*:[ \t]*asynchronous\b"
             rf"|(?:immediately|instantly)\s+(?:resets?|clears?|initializes?|forces?)[^.\n]{{0,80}}?(?:regardless|independent)\s+of\s+(?:the\s+)?clock"
-            rf"|비동기\s*(?:fifo|리셋)|(?:or|,)\s*(?:posedge|negedge)?\s*{rl}\b|negedge\s+{rl}\b"
+            rf"|{ko_input.ASYNC_RESET}|(?:or|,)\s*(?:posedge|negedge)?\s*{rl}\b|negedge\s+{rl}\b"
             rf"|(?:falling|rising|negative|positive)\s+edge\s+of\s+(?:the\s+)?(?:[\w-]+\s+){{0,4}}\(?{rl}\b"
             rf"|(?:on|at)\s+(?:every\s+|each\s+|the\s+)?(?:rising|positive|falling|negative)\s+edge\s+of\s+[^.\n,]{{1,50}}?\s+or\s+"
             rf"(?:when\s+|if\s+|on\s+|at\s+)?(?:the\s+)?(?:(?:falling|rising|negative|positive)\s+edge\s+of\s+(?:the\s+)?)?(?:{rl}\b|(?:[\w-]+\s+){{0,3}}reset(?:\s+signal)?\b)",
@@ -467,19 +468,19 @@ def infer_reset_and_clock_traits(prompt_text: str, clk_port: str, rst_port: str 
         rf"|\b(?:reset|rst|{rl})\b[^.\n]{{0,40}}\bsynchronous(?:ly)?\s+(?:to|with)\b"
         rf"|\b(?:reset|rst|{rl})\b[^.\n]{{0,40}}\bsynchroni[sz]ed\s+(?:to|with)\b"
         rf"|reset[^\n]{{0,40}}\n+(?:[ \t]*[-*+][ \t]+[^\n]+\n){{0,8}}[ \t]*[-*+]?[ \t]*type[ \t]*:[ \t]*synchronous\b"
-        rf"|동기\s*리셋|리셋\s*동기\s*\|\s*동기", text_low)))
+        rf"|{ko_input.SYNC_RESET}", text_low)))
     if hint_low and not re.search(rf"(?:or|,)\s*(?:posedge|negedge)?\s*{rl}\b", hint_low) and re.search(rf"always\s*@\s*\(\s*(?:posedge|negedge)\s+{ck_l}\s*\)", hint_low):
         is_async = False
     elif explicit_sync and not explicit_async:
         is_async = False
         if (is_async_module or async_name) and lessons is not None:
-            lessons.append(f"리셋 판정 충돌: 리셋 {rst_port}는 이름({top or rst_port})으로는 비동기로 보이지만 prompt.txt가 동기 리셋을 명시해 "
-                           "프롬프트대로 동기로 썼다. 의도가 맞는지 사용자가 확인해야 한다.")
+            lessons.append(f"reset decision conflict: reset {rst_port} looks asynchronous from its name ({top or rst_port}) but prompt.txt states a synchronous reset, "
+                           "so it is written as synchronous per the prompt. The user should confirm the intent.")
     else:
         # if the original does not say synchronous, asynchronous reset is the default
         is_async = True
         if not explicit_async and lessons is not None:
-            lessons.append(f"리셋 판정 기본값: prompt.txt에 리셋 {rst_port}의 동기/비동기가 없어 비동기로 정했다. 사용자가 확인해야 한다.")
+            lessons.append(f"reset decision default: prompt.txt does not say whether reset {rst_port} is synchronous, so it was taken as asynchronous. The user should confirm.")
     return clk_edge, active, is_async
 
 
@@ -514,15 +515,15 @@ def _inject_dummy_seq_if_empty(sv_text: str, top: str, prompt_text: str, incdirs
         named = {p for p in one_bit if CLK_RE.search(p)} | {p for p in one_bit if RST_RE.search(p)}
         for p in [*clks, *rsts]:
             if p in ev["why"] and p not in named:
-                lessons.append(f"클럭·리셋 판정: {p}는 이름으로는 알 수 없지만 {ev['why'][p]}에 따라 {'클럭' if p in clks else '리셋'}으로 보았다.")
+                lessons.append(f"clock/reset decision: {p} cannot be told from its name; taken as a {'clock' if p in clks else 'reset'} based on {ev['why'][p]}.")
     if len(clks) == 1 and len(rsts) > 1:
         # several resets on one clock (synchronous rst + asynchronous nReset): the port description says asynchronous, so one is the domain reset and the rest are synchronous inputs
         asyncs = [r for r in rsts if (ev["resets"].get(r) or {}).get("async") or port_reset_traits(prompt_text, r)[1]]
         if asyncs:
             keep = asyncs[0]
             if lessons is not None:
-                lessons.append(f"리셋이 여럿: 포트 설명이 비동기라 한 {keep}를 {clks[0]} 도메인 리셋으로, "
-                               f"{[r for r in rsts if r != keep]}는 동기 입력(조건 분기)으로 다룬다.")
+                lessons.append(f"several resets: {keep}, which the port description calls asynchronous, is the reset of domain {clks[0]}; "
+                               f"{[r for r in rsts if r != keep]} are handled as synchronous inputs (conditional branches).")
             rsts = [keep]
     data_ins = [p for p in in_ports if p not in clks and p not in rsts]
 
@@ -568,15 +569,15 @@ def _inject_dummy_seq_if_empty(sv_text: str, top: str, prompt_text: str, incdirs
         trait_lessons: list[str] = []
         edge, active, is_async = infer_reset_and_clock_traits(prompt_text, ck, rst, ref_hint=ref_hint, top=top, lessons=trait_lessons)
         # evidence from code or header comments overrides guesses from sentences
-        if ev["clocks"].get(ck) == "neg" and ev["why"].get(ck, "").startswith(("감응", "헤더")):
+        if ev["clocks"].get(ck) == "neg" and ev["why"].get(ck, "").startswith(("sensitivity list", "header comment")):
             edge = "neg"
-        if rst and (rv := ev["resets"].get(rst)) and ev["why"].get(rst, "").startswith(("감응", "헤더", "클럭 블록")):
+        if rst and (rv := ev["resets"].get(rst)) and ev["why"].get(rst, "").startswith(("sensitivity list", "header comment", "clock block")):
             active = rv["active"] or active
             is_async = is_async if rv["async"] is None else rv["async"]
             # reset LESSONs left by sentence guesses ("decided as synchronous", etc.) contradict the final decision, so replace them with evidence-based wording
             trait_lessons = [x for x in trait_lessons if rst not in x]
-            trait_lessons.append(f"리셋 판정: {rst}는 {ev['why'][rst]}에 따라 {'비동기' if is_async else '동기'}, "
-                                 f"active-{active}로 보았다. 원문이 동기/비동기를 말하지 않으면 사용자가 확인해야 한다.")
+            trait_lessons.append(f"reset decision: {rst} is {'asynchronous' if is_async else 'synchronous'} based on {ev['why'][rst]}, "
+                                 f"and active-{active}. If the original does not say synchronous or asynchronous, the user should confirm.")
         if lessons is not None:
             lessons.extend(trait_lessons)
         edges = ["posedge", "negedge"] if edge == "both" else (["negedge"] if edge == "neg" else ["posedge"])
@@ -641,13 +642,13 @@ def prompt_param_conflicts(prompt_text: str, params: list[dict]) -> list[str]:
             if v != default and v not in vals:
                 vals.append(v)
         if vals:
-            out.append(f"파라미터 충돌: header.sv의 {name}={default}인데 prompt.txt 본문은 {name} {', '.join(vals)}을(를) 말한다. "
-                       f"SPEC은 파라미터 값 {default}을(를) 따르고 본문 수치는 예시로 본다. 사용자가 확인해야 한다.")
+            out.append(f"parameter conflict: header.sv has {name}={default} but the prompt.txt body says {name} {', '.join(vals)}. "
+                       f"The SPEC follows the parameter value {default} and treats the body number as an example. The user should confirm.")
     return out
 
 
 _STAGE_ANNOT_RE = re.compile(r"\bstage[- ](\d{1,2})\s+(?:pipeline\s+)?(?:copy|register|value|output)", re.I)
-_FIXED_LATENCY_RE = re.compile(r"fixed[- ]latency|고정\s*지연", re.I)
+_FIXED_LATENCY_RE = re.compile(rf"fixed[- ]latency|{ko_input.FIXED_LATENCY}", re.I)
 
 
 def latency_hint(prompt_text: str) -> tuple[int | None, str | None]:
@@ -667,50 +668,50 @@ def latency_hint_errors(spec_text: str, prompt_text: str) -> list[str]:
     depth, why = latency_hint(prompt_text)
     if not depth:
         return []
-    from pipeline.spec.parse import parse
-    tim = [r for r in parse(spec_text).requirements if r.section == 6 and r.level == "필수"]
-    stated = [int(v) for r in tim if "구현에 따름" not in r.text for v in re.findall(r"(\d+)\s*(?:사이클|클럭|cycles?)", r.text)]
+    from pipeline.spec.parse import cycle_counts, parse
+    tim = [r for r in parse(spec_text).requirements if r.section == 6 and r.level == "required"]
+    stated = [v for r in tim if "implementation dependent" not in r.text.lower() for v in cycle_counts(r.text)]
     if stated and max(stated) >= depth:
         return []
-    now = f"{max(stated)}사이클로 정함" if stated else "지연을 정하지 않음"
-    return [f"[벤치 검사] LATENCY_HINT {why}로 보면 입력에서 출력까지 최소 {depth}단인데 6절이 {now}. 원문의 단 서술을 다시 대조해 "
-            f"입력 레지스터부터 출력 레지스터까지 단을 세어 6절에 지연 사이클 수를 (필수)로 쓴다 (이 값은 하한이다). "
-            f"다르게 정하면 근거를 10절 `- Q-xx [LESSON]`에 남긴다"]
+    now = f"states {max(stated)} cycles" if stated else "states no latency"
+    return [f"[bench check] LATENCY_HINT: {why} implies at least {depth} stages from input to output, but section 6 {now}. Re-read the stage description of the original, "
+            f"count the stages from the input register to the output register and write the latency cycle count in section 6 as (required) (this value is a lower bound). "
+            f"If you decide otherwise, leave the reason in section 10 as `- Q-xx [LESSON]`"]
 
 
 def prompt_stage_depth(prompt_text: str) -> tuple[int | None, str | None]:
     """Guess the pipeline depth of a fixed-latency design from a list of stage-numbered registers (sign_1 ~ sign_20) or "N-stage pipeline".
     (None, None) if neither fixed latency nor pipeline is mentioned."""
-    if not re.search(r"fixed[- ]latency|pipelin|고정\s*지연|파이프라인", prompt_text, re.I):
+    if not re.search(rf"fixed[- ]latency|pipelin|{ko_input.FIXED_LATENCY}|{ko_input.PIPELINE}", prompt_text, re.I):
         return None, None
     best, why = 0, None
-    for m in re.finditer(r"\b(\d+)[- ]stage\s+pipeline|\bpipeline\s+(?:of|with)\s+(\d+)\s+stages?|(\d+)\s*단\s*파이프라인", prompt_text, re.I):
+    for m in re.finditer(rf"\b(\d+)[- ]stage\s+pipeline|\bpipeline\s+(?:of|with)\s+(\d+)\s+stages?|{ko_input.STAGE_PIPELINE}", prompt_text, re.I):
         n = int(next(g for g in m.groups() if g))
         if n > best:
-            best, why = n, f'prompt.txt의 "{m.group(0)}"'
+            best, why = n, f'"{m.group(0)}" in prompt.txt'
     stems: dict[str, set[int]] = {}
     for m in re.finditer(r"\b([A-Za-z]\w*?)_(\d{1,3})\b", prompt_text):
         stems.setdefault(m.group(1), set()).add(int(m.group(2)))
     for stem, nums in stems.items():
         if len(nums) >= 3 and max(nums) > best:
-            best, why = max(nums), f"prompt.txt의 단 번호 레지스터 {stem}_{min(nums)} ~ {stem}_{max(nums)}"
+            best, why = max(nums), f"stage-numbered registers {stem}_{min(nums)} ~ {stem}_{max(nums)} in prompt.txt"
     stages = {int(m.group(1)) for m in _STAGE_ANNOT_RE.finditer(prompt_text)}
     if len(stages) >= 2:
         n = max(stages) + (1 if min(stages) == 0 else 0)          # Stage-0 ~ Stage-2 is 3 stages
         if n > best:
-            best, why = n, f"prompt.txt가 단 번호를 붙인 레지스터 (Stage-{min(stages)} ~ Stage-{max(stages)})"
+            best, why = n, f"registers prompt.txt numbers by stage (Stage-{min(stages)} ~ Stage-{max(stages)})"
     return (best, why) if best else (None, None)
 
 
-_EDGE_DETECT_RE = re.compile(r"\b(edge[- ]detect\w*|positive\s*edge|negative\s*edge|천이\s*감지|에지\s*검출)\b", re.I)
+_EDGE_DETECT_RE = re.compile(rf"\b(edge[- ]detect\w*|positive\s*edge|negative\s*edge|{ko_input.EDGE_DETECT})\b", re.I)
 
 
 def edge_detection_hint(prompt_text: str) -> str | None:
     """For modules that require edge detection or a one-cycle pulse output, give a standard synchronous one-cycle registered pulse timing hint."""
     if _EDGE_DETECT_RE.search(prompt_text):
-        return ("에지 검출 타이밍: prompt.txt가 에지 검출 또는 1사이클 펄스 출력을 요구하므로, "
-                "표준 1사이클 동기 등록 펄스(천이를 샘플링한 클럭 에지 Tn에서 출력이 1로 등록되어 Tn+1까지 1사이클 유지)로 "
-                "5·6절을 명세하고 불필요한 2단 쉬프트 지연(Tn+1 시작)이나 입력 직결 조합 출력을 두지 않는다.")
+        return ("edge detection timing: prompt.txt requires edge detection or a one-cycle pulse output, so specify in sections 5 and 6 a "
+                "standard one-cycle synchronous registered pulse (registered to 1 at the clock edge Tn that samples the transition and held for one cycle until Tn+1), "
+                "with no unnecessary two-stage shift delay (starting at Tn+1) and no combinational output wired directly from the input.")
     return None
 
 
@@ -741,7 +742,7 @@ def config_macros(prompt_text: str, incdirs: list[Path], defines: dict[str, str]
 # named by the original (3 of 208 left in fpu_addsub_pipeline) and outputs left "undefined" (or1200_sprs to_wbmux) led to equivalence failures.
 # Compensation: (1) append the whole original after the SPEC as an appendix so every agent sees it, (2) forbid undefined outputs,
 # (3) measure how many original identifiers, bit ranges and values survive in the SPEC and rewrite once after the first draft, and (4) give the list of named registers in notes.
-APPENDIX_HEAD = "## 부록 A. 원문 명세"
+APPENDIX_HEAD = "## Appendix A. Original specification"
 APPENDIX_NOTE = """\
 This appendix is the benchmark's original specification (`prompt.txt`) copied verbatim. The SPEC in sections 1–10 is the contract; if the two conflict, SPEC sections 5–9 take precedence.
 Details the SPEC summarized or omitted (register bits, address/command decodes, internal registers and stage organization, default values, operation flow) are implemented
@@ -751,7 +752,7 @@ _IDENT_RE = re.compile(r"(?<![\w`.])[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b")
 _BITS_RE = re.compile(r"\b\w+\[\d+(?::\d+)?\]")
 _LIT_RE = re.compile(r"\b\d+'[hbdoHBDO][0-9a-fA-F_xXzZ?]+\b|\b0x[0-9a-fA-F]+\b")
 _NAMED_REG_RE = re.compile(r"(?<![\w`.])[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*_\d+\b")
-_UNDEF_EXEMPT_RE = re.compile(r"리셋|초기|시뮬레이션\s*시작|첫\s*값|전원|reset|initial", re.I)
+_UNDEF_EXEMPT_RE = re.compile(r"reset|initial|simulation start|first value|power", re.I)
 COVERAGE_MIN = 0.8
 COVERAGE_MIN_TOKENS = 10
 
@@ -807,14 +808,14 @@ def named_registers(prompt_text: str, top: str = "") -> list[str]:
     return sorted({t for t in _NAMED_REG_RE.findall(prompt_text) if t != top and len(t) >= 3})
 
 
-UNDEFINED_TAG = "[벤치 검사] UNDEFINED_OUTPUT"
+UNDEFINED_TAG = "[bench check] UNDEFINED_OUTPUT"
 _UNDEF_QUOTE_RE = re.compile(r'["“]([^"“”]*undefined[^"“”]*)["”]', re.I)
 
 
 def undefined_output_errors(spec_text: str, top_l1: dict, prompt_text: str = "") -> list[str]:
     """Requirements in sections 5-7 that leave an output port value undefined. Exceptions: outputs before the first value in domains without reset, sentences that mention reset ports (only one side reset, etc.),
     and sentences quoting an "undefined" clause of the original."""
-    from pipeline.spec.parse import parse
+    from pipeline.spec.parse import mentions, parse
 
     outs: list[str] = []
     for p in top_l1.get("ports", []):
@@ -825,17 +826,18 @@ def undefined_output_errors(spec_text: str, top_l1: dict, prompt_text: str = "")
     prompt_words = " ".join(prompt_text.split()).lower()
     errs = []
     for r in parse(spec_text).requirements:
-        if r.section not in (5, 6, 7) or r.level != "미정의" or _UNDEF_EXEMPT_RE.search(r.text):
+        if r.section not in (5, 6, 7) or r.level != "undefined" or _UNDEF_EXEMPT_RE.search(r.text):
             continue
         if any(re.search(rf"(?<![A-Za-z0-9_]){re.escape(p)}(?![A-Za-z0-9_])", r.text) for p in resets):
             continue
         if any(" ".join(q.split()).lower() in prompt_words for q in _UNDEF_QUOTE_RE.findall(r.text)):
             continue
-        hit = [o for o in outs if re.search(rf"(?<![A-Za-z0-9_]){re.escape(o)}(?![A-Za-z0-9_])", r.text)]
+        hit = [o for o in outs if mentions(o).search(r.text)]
         if hit:
-            errs.append(f"{UNDEFINED_TAG} {r.id}: 출력 {', '.join(hit)}의 값을 미정의로 둠. 채점은 모든 출력을 비교하므로 "
-                        "원문이 암시하는 기본값(접근 사이클의 읽기 다중화 선택 없음·미매핑은 0, 레지스터 출력은 갱신 사이클 밖에서 마지막 값 유지, 데이터 변환 경로의 해당 없음은 그대로 통과, 쓰기 조건 아니면 "
-                        "이전 값 유지, 별도 지침 없는 예약 비트는 쓴 값 저장)을 (필수)로 정하고 근거를 10절 [LESSON]에 남긴다")
+            errs.append(f"{UNDEFINED_TAG} {r.id}: leaves the value of output {', '.join(hit)} undefined. Grading compares every output, so "
+                        "fix the default the original implies (0 for an unselected or unmapped read within the access cycle; register outputs hold the last value outside update cycles; "
+                        "data passes through when no conversion applies; registers hold without a write condition; reserved bits store the written value unless stated otherwise) "
+                        "as (required) and leave the reason in section 10 [LESSON]")
     return errs
 
 
@@ -844,9 +846,9 @@ def coverage_errors(prompt_text: str, spec_text: str, top: str, minimum: float =
     if cov["total"] < COVERAGE_MIN_TOKENS or cov["ratio"] >= minimum:
         return []
     shown = cov["missing"][:40]
-    more = f" 외 {len(cov['missing']) - len(shown)}개" if len(cov["missing"]) > len(shown) else ""
-    return [f"[벤치 검사] PROMPT_COVERAGE 원문 식별자·비트 범위·수치 {cov['found']}/{cov['total']} ({cov['ratio']:.0%})가 SPEC에 남음 "
-            f"(기준 {minimum:.0%}). 빠진 항목을 5절 디코드 표, 7절 경계 조건, 9절 필수 구조에 그대로 옮긴다: {', '.join(shown)}{more}"]
+    more = f" and {len(cov['missing']) - len(shown)} more" if len(cov["missing"]) > len(shown) else ""
+    return [f"[bench check] PROMPT_COVERAGE: {cov['found']}/{cov['total']} ({cov['ratio']:.0%}) of the identifiers, bit ranges and values of the original remain in the SPEC "
+            f"(minimum {minimum:.0%}). Carry the missing items into the section 5 decode tables, section 7 boundary conditions or section 9 required structure: {', '.join(shown)}{more}"]
 
 
 def bench_spec_check(top_l1: dict, prompt_text: str, top: str):
@@ -900,18 +902,18 @@ def header_check(top: str):
         text = (work / HEADER_OUT).read_text(encoding="utf-8", errors="replace")
         errs: list[str] = []
         if re.search(r"^\s*(always|assign|initial)\b", text, re.M):
-            errs.append("헤더에 본문(always/assign/initial)이 있음: 포트와 파라미터 선언만 쓴다")
+            errs.append("the header has a body (always/assign/initial): write only the port and parameter declarations")
         tree = pyslang.SyntaxTree.fromText(text)
         comp = pyslang.Compilation()
         comp.addSyntaxTree(tree)
         diags = [d for d in comp.getAllDiagnostics() if d.isError()]
         if diags:
-            errs.append("헤더가 파싱되지 않음: " + "; ".join(str(d.code) for d in diags[:3]))
+            errs.append("the header does not parse: " + "; ".join(str(d.code) for d in diags[:3]))
         tops = [i for i in comp.getRoot().topInstances if i.name == top]
         if not tops:
-            errs.append(f"모듈 이름이 {top!r}가 아님")
+            errs.append(f"the module name is not {top!r}")
         elif not [p for p in tops[0].body.portList if p.kind == pyslang.SymbolKind.Port]:
-            errs.append("포트가 하나도 없음")
+            errs.append("there are no ports")
         return errs
     return _check
 
@@ -963,7 +965,7 @@ def ensure_header(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
         agent_work, run_root = out.parent / "agent_work", None
     res = run_task(cfg, task, agent_work, check=header_check(item.top), retries=roles.limits.get("agent_retries", 2), run_root=run_root)
     if not res.ok:
-        raise RuntimeError(f"헤더 작성 실패: {res.errors[:3]}")
+        raise RuntimeError(f"header writing failed: {res.errors[:3]}")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(Path(res.outputs[HEADER_OUT]).read_text(encoding="utf-8"), encoding="utf-8")
     item.header_sv = str(out)
@@ -986,7 +988,7 @@ def add_table_ports(header: str, raw_header: str, prompt_text: str, top: str, le
         rows = [[c.strip().strip("`*") for c in line.strip().strip("|").split("|")] for line in block.strip().splitlines()]
         head = [c.lower() for c in rows[0]]
         cols = {k: next((i for i, h in enumerate(head) if re.search(pat, h)), None)
-                for k, pat in (("dir", r"direction|port type|i/o|방향"), ("width", r"width|size|bit|폭"), ("name", r"name|signal|이름|신호"))}
+                for k, pat in (("dir", rf"direction|port type|i/o|{ko_input.COLUMN_DIRECTION}"), ("width", rf"width|size|bit|{ko_input.COLUMN_WIDTH}"), ("name", rf"name|signal|{ko_input.COLUMN_NAME}"))}
         if None in cols.values():
             continue
         ports = [(r[cols["dir"]].lower(), r[cols["name"]], r[cols["width"]]) for r in rows[2:] if len(r) == len(head)]
@@ -1000,7 +1002,7 @@ def add_table_ports(header: str, raw_header: str, prompt_text: str, top: str, le
                 new.setdefault(name, f"    {d}{rng} {name}")
     if not new:
         return header
-    lessons.append(f"[헤더 보충] 원문 입출력 표에 있으나 header.sv에 없던 포트를 더함: {', '.join(new)} (표의 방향·폭 기준, 사용자 확인 필요).")
+    lessons.append(f"[header supplement] added ports found in the I/O table of the original but missing from header.sv: {', '.join(new)} (direction and width from the table; user check needed).")
     body = header[m.start():m.end()]
     cut = body.rfind(")")
     body = body[:cut].rstrip() + ",\n" + ",\n".join(new.values()) + "\n" + body[cut:]
@@ -1051,11 +1053,11 @@ def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]
     if cells and (rej := r1_res.get("rejects")) and all(r.get("file") in cell_names for r in rej):
         # only the provided cell is rejected by slang (ChipVerilog fpu: fpu_div.v re-declares an ANSI port as `reg` in the body; iverilog and official grading accept it).
         # the header extracts without cells, so extract again without them and still use the cells for generation and grading
-        lessons.append(f"[헤더 추출] 제공 셀 {sorted({r['file'] for r in rej})}을(를) slang이 거부해 셀 없이 헤더를 추출함: "
+        lessons.append(f"[header extraction] slang rejects provided cell(s) {sorted({r['file'] for r in rej})}, so the header was extracted without cells: "
                        f"{rej[0].get('message', '')[:120]}")
         r1_res = r1_mod.run(Inputs([aug_file], item.top, dict(item.params), incdirs, dict(item.defines)), work_dir)
     if r1_res.get("rejects") or not r1_res.get("ok"):
-        raise RuntimeError(f"R1 헤더 추출 실패: {r1_res.get('rejects') or r1_res.get('validate')}")
+        raise RuntimeError(f"R1 header extraction failed: {r1_res.get('rejects') or r1_res.get('validate')}")
 
     irs = {p.name.removesuffix(".ir.json"): json.loads(p.read_text(encoding="utf-8"))
            for p in sorted((work_dir / "r1" / "ir").glob("*.ir.json"))}
@@ -1082,10 +1084,10 @@ def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]
 
     errs = r2_mod.set_answers(req, answers)
     if errs:
-        raise RuntimeError(f"R2 응답 설정 오류: {errs}")
+        raise RuntimeError(f"R2 answer setup error: {errs}")
     applied_irs, apply_errs = r2_mod.apply(req, r1_res, irs)
     if apply_errs:
-        raise RuntimeError(f"R2 적용 오류: {apply_errs}")
+        raise RuntimeError(f"R2 apply error: {apply_errs}")
 
     top_ir = applied_irs[item.top]
     # header `define macros become local parameters in R1. SPEC tables (section 4) do not hold local parameters, so
@@ -1109,7 +1111,7 @@ def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]
         for name, val in reversed(list(local_vals.items())):
             if re.search(rf"\b{re.escape(name)}\b", t):
                 t = re.sub(rf"\b{re.escape(name)}\b", val if re.fullmatch(r"\d+", val) else f"({val})", t)
-                lessons.append(f"헤더 매크로 폭: 포트 타입의 {name}를 값 {val}로 바꿔 SPEC에 썼다 (매크로를 바꾸면 SPEC도 바꿔야 한다).")
+                lessons.append(f"header macro width: {name} in port types was written into the SPEC as value {val} (changing the macro requires changing the SPEC).")
         return _fold_widths(t)
 
     def _port(p: dict) -> dict:
@@ -1134,16 +1136,16 @@ def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]
     lessons.extend(conflicts)
     depth, depth_why = latency_hint(item.prompt_text)
     if depth:
-        lessons.append(f"지연 추정: prompt.txt에 지연 수가 없어 {depth_why}로 파이프라인 깊이를 최소 {depth}단으로 보았다. "
-                       f"6절 지연은 이 값을 기준으로 쓰되 사용자가 확인해야 한다.")
+        lessons.append(f"latency estimate: prompt.txt has no latency number, so the pipeline depth was taken as at least {depth} stages from {depth_why}. "
+                       f"Write the section 6 latency from this value; the user should confirm it.")
     edge_hint = edge_detection_hint(item.prompt_text)
     if edge_hint:
         lessons.append(edge_hint)
     cfg_macros = config_macros(item.prompt_text, incdirs, item.defines, raw_text)
     if cfg_macros["undefined"]:
-        lessons.append(f"구성 매크로: prompt.txt가 말하는 {', '.join(cfg_macros['undefined'])}은(는) 제공 include에 정의되어 있지 않다"
-                       "(주석 처리됨). 채점 정답은 이 매크로 없이 컴파일되므로 정의되지 않은 쪽 구성을 구현 대상으로 삼고 "
-                       "정의된 쪽 동작은 범위 밖에 둔다.")
+        lessons.append(f"configuration macros: {', '.join(cfg_macros['undefined'])}, mentioned by prompt.txt, is not defined in the provided includes "
+                       "(commented out). The reference is compiled without the macro, so implement the not-defined configuration and "
+                       "leave the behavior of the defined side out of scope.")
     notes = {
         "benchmark": item.benchmark,
         "id": item.id,
@@ -1215,7 +1217,7 @@ def generate_spec(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
     warns = undefined_output_errors(spec_out.read_text(encoding="utf-8"), top_l1, item.prompt_text)
     if warns:
         (work_dir / "spec_warnings.txt").write_text("\n".join(warns) + "\n", encoding="utf-8")
-        print(f"[{item.id}] 경고: 출력 미정의 {len(warns)}건을 남긴 채 진행", flush=True)
+        print(f"[{item.id}] warning: proceeding with {len(warns)} undefined outputs left", flush=True)
     if not gate_errs:
         from pipeline.spec.l1 import block_top_l1
         from pipeline.spec.parse import load as load_spec

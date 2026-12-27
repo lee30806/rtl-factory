@@ -198,7 +198,7 @@ def v2_refs(m: Module, library: dict[str, Module]) -> list[Issue]:
             elif port.bundle:
                 out.append(Issue("V2", f"ports/{port.bundle}", f"inout 포트는 번들에 넣지 않음: {port.name}"))
             elif len(tri.get(port.name, [])) != 1:
-                out.append(Issue("V2", f"ports/{port.name}", f"inout 포트는 tristate 블록 하나가 맡아야 함: {port.name} ({tri.get(port.name, [])})"))
+                out.append(Issue("V2", f"ports/{port.name}", f"an inout port must be handled by one tristate block: {port.name} ({tri.get(port.name, [])})"))
     for b in m.blocks:
         if b["kind"] == "tristate" and m.role not in ("top", "block_top"):
             out.append(Issue("V2", f'blocks/{b["id"]}', "tristate 블록은 top과 block_top에만 둠"))

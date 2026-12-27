@@ -39,6 +39,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+from pipeline.spec.parse import REVIEW_ALARM
 from pipeline.agents import arbiter, architect, author, repair, roles as roles_mod, sim_model, verifier
 from pipeline.agents.task import RUNS, ROOT, QuotaExceeded, TaskResult, run_task
 from pipeline.classifier.classify import classify_findings
@@ -519,7 +520,7 @@ class Run:
         for a in assumptions:   # assumptions that only split work inside a module stay in the Architect record (tree)
             if architect.needs_review(a):
                 self.review("ASSUMPTION", _assumption(a), "architect", "architect")
-                if "재검토" in _assumption(a):
+                if REVIEW_ALARM.lower() in _assumption(a).lower():
                     self.review("SPEC_REVIEW", _assumption(a), "architect", "architect")
         lib = {n: Module(c) for n, c in children.items()} | {top_ir["module"]: Module(top_ir)}
         tree = {"top": top_ir, "children": children, "frozen": frozen_scope(lib), "assumptions": assumptions,
@@ -1396,7 +1397,7 @@ class Run:
         spec = load_spec(self.spec_path)
         top_l1, _ = block_top_l1(spec)
         top, l1_json = top_l1["module"], json.dumps(top_l1, ensure_ascii=False, indent=1)
-        self.review("SIM_MODEL", f"{top}은 시뮬레이션 모델이라 합성과 PPA 대상이 아님 (합성 RTL로 쓸 수 없음)", "9. 구현 제약")
+        self.review("SIM_MODEL", f"{top}은 시뮬레이션 모델이라 합성과 PPA 대상이 아님 (합성 RTL로 쓸 수 없음)", "9. Implementation constraints")
         tbs = []
         if self.external_tb is None:
             for v in range(self.roles.counts.get("verifier", 1)):

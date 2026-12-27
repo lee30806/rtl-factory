@@ -161,7 +161,7 @@ def test_i2c_domain_reset_is_the_async_one(tmp_path: Path):
     it = next(i for i in cv.load_chipverilog(CV_JSONL, tmp_path / "src") if i.id == "cvdp_chipverilog_i2c_master_bit_ctrl_0013")
     l1, _, notes = extract_header_l1(it, tmp_path / "x")
     assert [(d["clock"], d["reset"]["port"], d["reset"]["active"], d["reset"]["async"]) for d in l1["domains"]] == [("clk", "nReset", "low", True)]
-    assert any("리셋이 여럿" in x for x in notes["lessons"])
+    assert any("several resets" in x for x in notes["lessons"])
 
 
 def test_header_extracts_without_rejected_cell(tmp_path: Path):
@@ -173,7 +173,7 @@ def test_header_extracts_without_rejected_cell(tmp_path: Path):
                                 cells=[str(cell)])
     l1, _, notes = ts.extract_header_l1(it, tmp_path / "x")
     assert [p["name"] for p in l1["ports"] if p["name"] != "clk"] == ["d", "q"]
-    assert any("셀 없이 헤더를 추출" in x and "cellx.v" in x for x in notes["lessons"])
+    assert any("without cells" in x and "cellx.v" in x for x in notes["lessons"])
 
 
 def test_conditional_macros_use_the_active_branch(tmp_path: Path):
@@ -248,9 +248,9 @@ def test_stage_budget_must_match_spec_latency(tmp_path: Path):
     """Stage counts are not changed at module boundaries: with a serial connection and a fixed latency in SPEC section 6, the stage_budget sum = latency. E4"""
     from pipeline.agents.architect import CONTRACTS, spec_latency, stage_budget_errors
     spec = tmp_path / "spec.md"
-    spec.write_text("# t SPEC\n\n## 6. 타이밍과 성능\n\n- TIM-01 (필수) 입력을 받은 에지부터 3사이클 뒤 출력이 바뀐다.\n", encoding="utf-8")
+    spec.write_text("# t SPEC\n\n## 6. Timing and performance\n\n- TIM-01 (required) The output changes 3 cycles after the edge that received the input.\n", encoding="utf-8")
     assert spec_latency(spec) == 3
-    spec.write_text("# t SPEC\n\n## 6. 타이밍과 성능\n\n- TIM-01 (필수) 지연은 구현에 따름(검증하지 않음).\n", encoding="utf-8")
+    spec.write_text("# t SPEC\n\n## 6. Timing and performance\n\n- TIM-01 (required) Latency is implementation dependent (not verified).\n", encoding="utf-8")
     assert spec_latency(spec) is None
     top, _ = _tree([{"from": "self.x", "to": "u_a.i"}, {"from": "u_a.o", "to": "u_b.i"}, {"from": "u_b.o", "to": "self.y"}])
     (tmp_path / CONTRACTS).parent.mkdir(parents=True, exist_ok=True)
@@ -267,10 +267,10 @@ def test_latency_hint_is_a_lower_bound_from_stage_annotations():
     prompt = "reg out_0: Stage-0 pipeline copy of the output.\nreg out_1: Stage-1 pipeline copy of the output.\n"
     assert latency_hint(prompt)[0] == 2
     assert latency_hint("source_1, source_2, source_3 feed the pipeline hazard check")[0] is None   # suffixes alone without stage numbers do not decide
-    head = "# t SPEC\n\n## 6. 타이밍과 성능\n\n"
-    assert latency_hint_errors(head + "- TIM-01 (필수) 지연은 구현에 따름(검증하지 않음).\n", prompt)
-    assert latency_hint_errors(head + "- TIM-01 (필수) 입력 뒤 1사이클에 출력한다.\n", prompt)
-    assert latency_hint_errors(head + "- TIM-01 (필수) 입력 뒤 3사이클에 출력한다.\n", prompt) == []
+    head = "# t SPEC\n\n## 6. Timing and performance\n\n"
+    assert latency_hint_errors(head + "- TIM-01 (required) Latency is implementation dependent (not verified).\n", prompt)
+    assert latency_hint_errors(head + "- TIM-01 (required) Output 1 cycle after the input.\n", prompt)
+    assert latency_hint_errors(head + "- TIM-01 (required) Output 3 cycles after the input.\n", prompt) == []
 
 
 def test_summary_counts_grader_defect_items():
@@ -315,7 +315,7 @@ def test_reset_lesson_matches_final_judgment(tmp_path: Path):
     l1, _, notes = extract_header_l1(BenchItem("cvdp", "t", "cid003", "t", "A register.", hdr), tmp_path)
     assert l1["domains"][0]["reset"] == {"port": "presetn", "active": "low", "async": True}
     resets = [x for x in notes["lessons"] if "presetn" in x]
-    assert resets and all("비동기" in x and "동기로 정했다" not in x for x in resets)
+    assert resets and all("is asynchronous" in x and "is synchronous" not in x for x in resets)
 
 
 def test_prompt_doc_structure_reset_extraction_and_domain_refine(tmp_path: Path):
@@ -349,7 +349,7 @@ def test_prompt_doc_structure_reset_extraction_and_domain_refine(tmp_path: Path)
     assert lessons == []
     # a behavior description ("if rst is high at the clock edge") does not state synchronous: asynchronous default + LESSON (the ChipVerilog register_file reference is asynchronous)
     assert infer_reset_and_clock_traits("On the rising edge of the clock (clk), if the reset (rst) is high, clear.", "clk", "rst", lessons=lessons) == ("pos", "high", True)
-    assert len(lessons) == 1 and "기본값" in lessons[0]
+    assert len(lessons) == 1 and "default" in lessons[0]
     lessons.clear()
 
     # 4) with finished RTL code (including combinational assign), return the code structure as is without injecting a dummy sequential block
@@ -363,15 +363,15 @@ def test_prompt_doc_structure_reset_extraction_and_domain_refine(tmp_path: Path)
     base_spec = GOLDEN_ROOT / "axis_cobs_decode" / "block_spec.md"
     ir = json.loads((GOLDEN_ROOT / "axis_cobs_decode" / "ir" / "axis_cobs_decode.ir.json").read_text())
     head, rest = base_spec.read_text().split("\n## 2.", 1)
-    async_md = spec_tables.tables_md(ir).replace("| high | 동기 |", "| high | 비동기 |")
-    spec_text = head + "\n" + async_md + rest[rest.index("\n## 5."):].replace("rst=1을 본 다음 사이클부터", "rst=1인 동안")
+    async_md = spec_tables.tables_md(ir).replace("| high | synchronous |", "| high | asynchronous |")
+    spec_text = head + "\n" + async_md + rest[rest.index("\n## 5."):].replace("From the clock after `rst`=1 is seen, while `rst`=1", "While `rst`=1")
     p = tmp_path / "refined.md"
     p.write_text(spec_text, encoding="utf-8")
     assert spec_writer.gate(p, ir, allow_domain_refine=False) != []
     assert spec_writer.gate(p, ir, allow_domain_refine=True) == []
     bad_port = tmp_path / "bad_port.md"
     bad_port.write_text(spec_text.replace("| sys | clk |", "| sys | clk2 |", 1), encoding="utf-8")
-    assert any(e.startswith("[2~4절]") for e in spec_writer.gate(bad_port, ir, allow_domain_refine=True))
+    assert any(e.startswith("[sections 2-4]") for e in spec_writer.gate(bad_port, ir, allow_domain_refine=True))
 
 
 def test_internal_pipeline_bugfixes_and_sv_testbench_mode(tmp_path: Path):
@@ -395,15 +395,15 @@ def test_internal_pipeline_bugfixes_and_sv_testbench_mode(tmp_path: Path):
     }
     spec = tmp_path / "spec.md"
     spec.write_text(
-        "# crc1 SPEC\n\n## 1. 목적과 범위\n1비트 플립플롭.\n\n## 2. 클럭, 리셋, 전력\n"
-        "| 도메인 | 클럭 포트 | 에지 | 주파수(MHz) | 리셋 포트 | 극성 | 동기/비동기 | 기준 도메인 | 분주비 |\n|---|---|---|---|---|---|---|---|---|\n"
-        "| sys | clk | pos | 100 | rst | high | 비동기 | - | - |\n\n"
-        "## 3. 인터페이스\n| 포트 | 방향 | 타입 | 도메인 | 설명 |\n|---|---|---|---|---|\n"
-        "| clk | input | logic | sys | 클럭 |\n| rst | input | logic | sys | 리셋 |\n| d | input | logic | sys | 입력 |\n| q | output | logic | sys | 출력 |\n\n"
-        "## 4. 파라미터\n없음\n\n## 5. 기능 요구사항\n- FR-01 (필수) rst=1이면 q=0, 아니면 상승 에지에서 q<=d.\n\n"
-        "## 6. 타이밍과 성능\n- TIM-01 (필수) 입력 뒤 1사이클에 출력한다.\n\n## 7. 예외와 코너 케이스\n없음\n\n"
-        "## 8. 예시 시나리오\n### SC-01 정상: 기본 동작\n| 사이클 | d | q |\n|---|---|---|\n| 1 | 1 | 1 |\n\n"
-        "## 9. 구현 제약\n없음\n\n## 10. 열린 질문\n없음\n",
+        "# crc1 SPEC\n\n## 1. Purpose and scope\nA 1-bit flip-flop.\n\n## 2. Clock, reset and power\n"
+        "| Domain | Clock port | Edge | Frequency (MHz) | Reset port | Polarity | Sync | Reference domain | Divider |\n|---|---|---|---|---|---|---|---|---|\n"
+        "| sys | clk | pos | 100 | rst | high | asynchronous | - | - |\n\n"
+        "## 3. Interfaces\n| Port | Direction | Type | Domain | Description |\n|---|---|---|---|---|\n"
+        "| clk | input | logic | sys | clock |\n| rst | input | logic | sys | reset |\n| d | input | logic | sys | input |\n| q | output | logic | sys | output |\n\n"
+        "## 4. Parameters\nnone\n\n## 5. Functional requirements\n- FR-01 (required) q=0 if rst=1, otherwise q<=d at the rising edge.\n\n"
+        "## 6. Timing and performance\n- TIM-01 (required) Output 1 cycle after the input.\n\n## 7. Exceptions and corner cases\nnone\n\n"
+        "## 8. Example scenarios\n### SC-01 normal: basic operation\n| cycle | d | q |\n|---|---|---|\n| 1 | 1 | 1 |\n\n"
+        "## 9. Implementation constraints\nnone\n\n## 10. Open questions\nnone\n",
         encoding="utf-8",
     )
     # 1) check that the external provided cell (cells/data_mem.v) is included in the Verifier inputs
@@ -416,7 +416,7 @@ def test_internal_pipeline_bugfixes_and_sv_testbench_mode(tmp_path: Path):
     arb_work = tmp_path / "arb"
     (arb_work / "out").mkdir(parents=True, exist_ok=True)
     (arb_work / "out" / "verdict.json").write_text(
-        json.dumps({"verdict": "test_wrong", "reqs": ["SC-01"], "reason": "클럭 2번 구동", "proposal": "1클럭만 구동"}),
+        json.dumps({"verdict": "test_wrong", "reqs": ["SC-01"], "reason": "the clock is driven twice", "proposal": "drive only one clock"}),
         encoding="utf-8",
     )
     assert arbiter.check(spec)(arb_work) == []
@@ -557,9 +557,9 @@ def test_edge_detection_hint_and_micro_timing_rules():
 
     hint = edge_detection_hint("Design a synchronous edge detector that detects positive and negative edges on an input signal. Assert for one clock cycle.")
     assert hint is not None
-    assert "에지 검출 타이밍" in hint
-    assert "1사이클 동기 등록 펄스" in hint
-    assert "불필요한 2단 쉬프트 지연" in hint
+    assert "edge detection timing" in hint
+    assert "one-cycle synchronous registered pulse" in hint
+    assert "unnecessary two-stage shift delay" in hint
 
     # an ordinary module has no hint
     assert edge_detection_hint("Design a 32-bit ALU.") is None

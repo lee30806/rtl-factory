@@ -50,7 +50,7 @@ You do not write behavior (L2, L3). The Author writes that for each module.
 
 ## Inputs
 - `spec_guide.md`: the SPEC reading guide. It states the purpose and binding force of each section. Read it before `spec.md`
-- `spec.md`: the fixed SPEC. Distribute the section 6 latencies and section 9 required structure into submodule contracts without changing the total. Section 10 [SPEC 재검토 알람] (SPEC review alarm) items are intentional non-standard structures
+- `spec.md`: the fixed SPEC. Distribute the section 6 latencies and section 9 required structure into submodule contracts without changing the total. Section 10 [SPEC review alarm] items are intentional non-standard structures
 - `block_top.json`: the Block Top's L1 built from the tables in SPEC sections 2–4 (do not change it)
 - `guide.md`: IR authoring guide (roles, bundles, domains, connection rules)
 - `examples/`: IR examples of a Block Top (`pkt_rx_top`) and a submodule (`pkt_parser`)
@@ -69,7 +69,7 @@ You do not write behavior (L2, L3). The Author writes that for each module.
    `connections`. If bundles have the same protocol, connect them at once by bundle name (e.g. `self.s_axis` → `u_core.s_axis`).
    When you instantiate a submodule (including provided cells), its outputs must be connected to the inputs of the module that uses the result or to Block Top outputs. Instances whose
    results are discarded are rejected by the checks.
-   If the SPEC (section 9 `#### 원문 명시 인스턴스` (instances specified by the original), appendix original text) gives a submodule instance name,
+   If the SPEC (section 9 `#### Instances stated in the original`, appendix original text) gives a submodule instance name,
    instantiate that submodule with exactly that name at the position the original states. The original IP's testbench sometimes reads internal names via hierarchical paths.
 4. Write what you decided because the SPEC did not (module boundaries, protocols between submodules, latency allocation, etc.) to `out/assumptions.json`
    as `{{"assumptions": [{{"text": "...", "affects": [...]}}, ...]}}`. `affects` is what the assumption touches:
@@ -104,7 +104,7 @@ You do not write behavior (L2, L3). The Author writes that for each module.
   each domain gets its own synchronized reset, so two domains sharing one reset port cannot be connected.
 - If the Block Top has inout ports, put a `tristate` block in the Block Top (the blocks table in `guide.md`), and give submodules
   `<name>_o`, `<name>_oe` (outputs) and `<name>_i` (input) ports instead of inout. The Block Top receives these three as wire signals and connects them to the `tristate`'s o, oe, i.
-- Even a non-standard synchronization latency or extra register stage count, if explicitly required by the SPEC, must not be arbitrarily omitted or changed: **keep the SPEC as-is for now**, and raise a SPEC review alarm by adding an item `{{"text": "[SPEC 재검토 알람] ...", "affects": ["timing"]}}` to `out/assumptions.json`.
+- Even a non-standard synchronization latency or extra register stage count, if explicitly required by the SPEC, must not be arbitrarily omitted or changed: **keep the SPEC as-is for now**, and raise a SPEC review alarm by adding an item `{{"text": "[SPEC review alarm] ...", "affects": ["timing"]}}` to `out/assumptions.json`.
 {limit}"""
 
 LIMIT = """- Use at most {n} submodules (role `module`). This block is not large, and splitting it only adds contracts between modules.
@@ -328,17 +328,17 @@ def dangling_instances(top_ir: dict, children: dict[str, dict]) -> list[str]:
 
 
 def spec_latency(spec: str | Path) -> int | None:
-    """Fixed latency cycle count set by the (필수) sentences of SPEC section 6. Returned only when a single value is determined; None for several values or "구현에 따름"."""
-    from pipeline.spec.parse import parse
+    """Fixed latency cycle count set by the (required) sentences of SPEC section 6. Returned only when a single value is determined; None for several values or "implementation dependent"."""
+    from pipeline.spec.parse import cycle_counts, parse
     try:
         reqs = parse(Path(spec).read_text(encoding="utf-8")).requirements
     except OSError:
         return None
     vals = set()
     for r in reqs:
-        if r.section != 6 or r.level != "필수" or "구현에 따름" in r.text or not re.search(r"지연|latency|뒤|후", r.text, re.I):
+        if r.section != 6 or r.level != "required" or "implementation dependent" in r.text.lower() or not re.search(r"latency|delay|after|later", r.text, re.I):
             continue
-        vals |= {int(v) for v in re.findall(r"(\d+)\s*(?:사이클|클럭|cycles?)", r.text, re.I)}
+        vals |= set(cycle_counts(r.text))
     vals.discard(0)
     return vals.pop() if len(vals) == 1 else None
 
@@ -355,13 +355,13 @@ def stage_budget_errors(top_ir: dict, work: Path, latency: int | None) -> list[s
         return []                                   # contract_errors reports it separately
     budget = raw.get("stage_budget") if isinstance(raw, dict) else None
     if not isinstance(budget, dict) or not budget:
-        return [f"[단 배분] SPEC 6절 지연이 {latency}사이클인데 {CONTRACTS}에 stage_budget(인스턴스별 레지스터 단 수)이 없음"]
+        return [f"[stage budget] SPEC section 6 latency is {latency} cycles but {CONTRACTS} has no stage_budget (register stages per instance)"]
     insts = {i["name"] for i in top_ir.get("instances", [])}
-    errs = [f"[단 배분] stage_budget의 {k}는 인스턴스가 아님" for k in budget if k not in insts]
+    errs = [f"[stage budget] {k} in stage_budget is not an instance" for k in budget if k not in insts]
     if not all(isinstance(v, int) and v >= 0 for v in budget.values()):
-        return errs + ["[단 배분] stage_budget 값은 0 이상의 정수"]
+        return errs + ["[stage budget] stage_budget values are integers of 0 or more"]
     if sum(budget.values()) != latency:
-        errs.append(f"[단 배분] stage_budget 합 {sum(budget.values())} ≠ SPEC 6절 지연 {latency}사이클: 모듈 경계로 단 수를 바꾸지 않는다")
+        errs.append(f"[stage budget] stage_budget sum {sum(budget.values())} ≠ SPEC section 6 latency of {latency} cycles: module boundaries must not change the stage count")
     return errs
 
 

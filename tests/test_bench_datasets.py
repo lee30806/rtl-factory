@@ -176,7 +176,7 @@ def test_cvdp_loader_both_shapes_newest_version_only(tmp_path: Path, capsys):
     ag, na = items
     assert ag.header_sv.startswith("module inc(") and ag.category == "cid003" and ag.eval.extra["track"] == "agentic"
     assert na.header_sv == "" and na.category == "cid005" and [Path(c).name for c in na.cells] == ["mycell.sv"]
-    assert "## 제공 문서 `docs/spec.md`" in na.prompt_text and "b = a + 1" in na.prompt_text
+    assert "## Provided document `docs/spec.md`" in na.prompt_text and "b = a + 1" in na.prompt_text
     assert [Path(p).name for p in na.eval.tb_files] == ["test_inc.py", "test_runner.py"]
     assert has_external_tb(na) and na.eval.extra["env"]["TOPLEVEL"] == "inc"
 
@@ -217,7 +217,7 @@ def test_ensure_header_rejects_bad_header(tmp_path: Path):
     raw = _cvdp_fixture(tmp_path)
     na = cvdp_mod.load_cvdp(raw, tmp_path / "src")[1]
     files = {"HeaderWriter": {"out/header.sv": "module other(input a);\nassign b = a;\nendmodule\n"}}
-    with pytest.raises(RuntimeError, match="헤더 작성 실패"):
+    with pytest.raises(RuntimeError, match="header writing failed"):
         ensure_header(na, tmp_path / "spec", _roles(tmp_path, files), isolate=False)
     w = tmp_path / "hc" / "out"
     w.mkdir(parents=True)
@@ -240,7 +240,7 @@ def test_config_macros_follow_provided_includes(tmp_path: Path):
                      header_sv="`include \"defs.v\"\nmodule sb(input clk, input rst, input [1:0] a, output [1:0] b);\nendmodule\n", incdirs=[str(inc)])
     _, _, notes = extract_header_l1(item, tmp_path / "l1")
     assert notes["config_macros"]["undefined"][0] == "OR1200_SB_IMPLEMENTED"
-    assert any(l.startswith("구성 매크로: ") and "OR1200_SB_IMPLEMENTED" in l for l in notes["lessons"])
+    assert any(l.startswith("configuration macros: ") and "OR1200_SB_IMPLEMENTED" in l for l in notes["lessons"])
 
 
 # ---------------------------------------------------------------- dataset specification and defect exclusion

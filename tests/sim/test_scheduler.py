@@ -616,7 +616,7 @@ def test_comb_path_constraint_is_reviewed(tmp_path, monkeypatch):
     from pipeline.scheduler import run as run_mod
 
     spec = tmp_path / "spec.md"
-    spec.write_text(SPEC.read_text().replace("### 금지 사항\n", "### 금지 사항\n- 입출력 사이의 조합 통과 경로(feedthrough)\n", 1))
+    spec.write_text(SPEC.read_text().replace("### Prohibited\n", "### Prohibited\n- input to output combinational pass-through (feedthrough)\n", 1))
     seen = []
 
     def fake(m, lib, rule):

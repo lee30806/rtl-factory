@@ -1,7 +1,7 @@
-# pkt_parser SPEC (테스트용 발췌)
+# pkt_parser SPEC (excerpt for tests)
 
-- FR-01: 입력 바이트가 SYNC_BYTE(0xA5)이면 헤더를 기다린다.
-- FR-02: 헤더 바이트는 페이로드 길이 N(1 이상)이다.
-- FR-03: 페이로드 N바이트를 모두 받은 다음 사이클에 pkt_valid를 한 사이클 1로 만든다.
-- FR-04: s_ready는 항상 1이다.
-- FR-05: pkt_valid는 한 사이클 펄스다.
+- FR-01: When the input byte is SYNC_BYTE(0xA5), wait for the header.
+- FR-02: The header byte is the payload length N (1 or more).
+- FR-03: The cycle after all N payload bytes are received, drive `pkt_valid` to 1 for one cycle.
+- FR-04: `s_ready` is always 1.
+- FR-05: `pkt_valid` is a one-cycle pulse.

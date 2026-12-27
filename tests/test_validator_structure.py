@@ -141,10 +141,10 @@ def test_feedthrough_rule_and_paths():
     from pipeline.ir.model import load
     from pipeline.validator.structure import feedthrough_paths, feedthrough_rule
 
-    sec = "## 9. 구현 제약\n\n### 금지 사항\n- {}\n\n## 10. 열린 질문\n- 출력 레지스터는 나중에\n"
-    assert feedthrough_rule(sec.format("래치")) is None   # sentences of section 10 are not looked at
-    assert feedthrough_rule(sec.format("s_axis_* 포트에서 m_axis_* 포트로의 순수 조합 통과 경로")) == [("s_axis_", "m_axis_")]
-    assert feedthrough_rule(sec.format("입출력 조합 통과 경로(feedthrough)")) == [("", "")]
+    sec = "## 9. Implementation constraints\n\n### Prohibited\n- {}\n\n## 10. Open questions\n- registered outputs later\n"
+    assert feedthrough_rule(sec.format("latches")) is None   # sentences of section 10 are not looked at
+    assert feedthrough_rule(sec.format("a pure combinational pass-through path from s_axis_* ports to m_axis_* ports")) == [("s_axis_", "m_axis_")]
+    assert feedthrough_rule(sec.format("input to output combinational pass-through (feedthrough)")) == [("", "")]
     m = load(Path(__file__).parent / "fixtures" / "py" / "py_ops.ir.json")
     paths = feedthrough_paths(m, {}, [("", "")])
     assert ("a", "sum9") in paths and not any(o in ("acc", "par") for _, o in paths)   # registered outputs have no path

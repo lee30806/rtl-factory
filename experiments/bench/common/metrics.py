@@ -178,7 +178,7 @@ def write_summary(results: list[BenchResult], out_dir: Path) -> dict[str, Any]:
         cells = ppa.get("cells", "-")
         loops = ppa.get("comb_loops", "-")
         lines.append(
-            f"| `{r.id}`{' (시뮬레이션 모델)' if r.sim_model else ''} | `{r.top}` | {'PASS' if r.spec_gate_ok else 'FAIL'} | `{r.pipeline_status}` "
+            f"| `{r.id}`{' (simulation model)' if r.sim_model else ''} | `{r.top}` | {'PASS' if r.spec_gate_ok else 'FAIL'} | `{r.pipeline_status}` "
             f"| {'PASS' if r.bench_pass_chosen else 'FAIL'} | {'PASS' if c0_ok else 'FAIL'} "
             f"| {'PASS' if c1_ok else ('-' if 'c1' not in r.candidates else 'FAIL')} | {_ext_cell(r)} | {cells} | {loops} | {r.agent_runs} |"
         )

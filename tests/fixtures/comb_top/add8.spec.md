@@ -1,24 +1,24 @@
 # add8 SPEC
 
-Oct 23, 2026 · 클럭이 없는 조합 Block Top 시험 블록
+Oct 23, 2026 · Test block: combinational Block Top without clock
 
-## 1. 목적과 범위
+## 1. Purpose and scope
 
-`add8`은 8비트 두 수와 올림 입력을 더하는 조합 덧셈기입니다. 클럭과 리셋이 없습니다.
+`add8` is a combinational adder of two 8-bit numbers and a carry input. It has no clock or reset.
 
-범위 밖 항목은 파이프라인 레지스터와 부호 있는 넘침 검출입니다.
+Out of scope: pipeline registers and signed overflow detection.
 
-## 2. 클럭, 리셋, 전력
+## 2. Clock, reset and power
 
-| 도메인 | 클럭 포트 | 주파수 | 리셋 포트 | 리셋 극성 | 리셋 동기 | 도메인 간 관계 | 전력 도메인 | isolation | retention |
+| Domain | Clock port | Frequency | Reset port | Reset polarity | Reset sync | Domain relation | Power domain | isolation | retention |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 없음 | 없음 | – | 없음 | – | – | 조합 블록 | 없음 | 없음 | 없음 |
+| none | none | – | none | – | – | combinational block | none | none | none |
 
-클럭이 없는 조합 블록입니다. 출력은 입력이 바뀌면 같은 시점에 바뀝니다.
+A combinational block without clock. Outputs change at the same time as the inputs.
 
-## 3. 인터페이스
+## 3. Interfaces
 
-| 포트 또는 번들 | 방향 | 타입 | 프로토콜 태그 | 도메인 |
+| Port or bundle | Direction | Type | Protocol tag | Domain |
 | --- | --- | --- | --- | --- |
 | a | input | logic [7:0] | – | – |
 | b | input | logic [7:0] | – | – |
@@ -26,46 +26,46 @@ Oct 23, 2026 · 클럭이 없는 조합 Block Top 시험 블록
 | sum | output | logic [7:0] | – | – |
 | cout | output | logic | – | – |
 
-## 4. 파라미터
+## 4. Parameters
 
-| 이름 | 타입 | 기본값 | 허용 범위 |
+| Name | Type | Default | Allowed range |
 | --- | --- | --- | --- |
 
-## 5. 기능 요구사항
+## 5. Functional requirements
 
-- ADD-01 (필수) {cout, sum}은 a + b + cin이다 (9비트 결과의 최상위 비트가 cout).
+- ADD-01 (required) {`cout`, `sum`} is `a` + `b` + `cin` (the top bit of the 9-bit result is `cout`).
 
-## 6. 타이밍과 성능
+## 6. Timing and performance
 
-- ADD-T01 (필수) 출력은 레지스터를 거치지 않는 입력의 조합 함수다.
+- ADD-T01 (required) Outputs are combinational functions of the inputs without registers.
 
-## 7. 예외와 코너 케이스
+## 7. Exceptions and corner cases
 
-- ADD-E01 (필수) a=0xFF, b=0xFF, cin=1이면 sum=0xFF, cout=1이다.
+- ADD-E01 (required) With `a`=0xFF, `b`=0xFF, `cin`=1, `sum`=0xFF and `cout`=1.
 
-## 8. 예시 시나리오
+## 8. Example scenarios
 
-### SC-01 정상: 작은 수의 덧셈
+### SC-01 normal: adding small numbers
 
-| 입력 (a, b, cin) | 기대 출력 (sum, cout) |
+| input (a, b, cin) | expected output (sum, cout) |
 | --- | --- |
 | (0x01, 0x02, 0) | (0x03, 0) |
 
-### SC-02 코너: 올림이 나가는 덧셈
+### SC-02 corner: addition with carry out
 
-| 입력 (a, b, cin) | 기대 출력 (sum, cout) |
+| input (a, b, cin) | expected output (sum, cout) |
 | --- | --- |
 | (0x80, 0x80, 1) | (0x01, 1) |
 | (0xFF, 0xFF, 1) | (0xFF, 1) |
 
-## 9. 구현 제약
+## 9. Implementation constraints
 
-### 필수 구조
-- 조합 논리로만 구현한다.
+### Required structure
+- Implement with combinational logic only.
 
-### 금지 사항
-- 래치와 레지스터
+### Prohibited
+- latches and registers
 
-## 10. 열린 질문
+## 10. Open questions
 
-- 없음
+- none

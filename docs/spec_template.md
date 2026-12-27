@@ -1,87 +1,89 @@
 <!--
-권장 SPEC 작성 템플릿
+Recommended SPEC authoring template
 
-이 파일은 그대로 SPEC 검사 게이트를 통과하는 작은 예시(valid/ready 레지스터 슬라이스)입니다.
-복사한 뒤 예시 내용을 자기 블록으로 바꿔 씁니다. 주석은 파서가 무시하지만 지워도 됩니다.
+This file is itself a small example (a valid/ready register slice) that passes the SPEC check gate as is.
+Copy it and replace the example content with your own block. The parser ignores comments, but you may delete them.
 
-형식 규칙 (pipeline/spec/parse.py, check.py, l1.py가 정규식으로 읽음)
-  * 제목 줄은 "# <모듈 이름> SPEC". 첫 단어가 Block Top 모듈 이름이 된다.
-  * 섹션은 "## <번호>. <제목>" 10개를 이 순서와 제목 그대로 쓴다.
-  * 요구사항 줄은 "- <ID> (필수|권장|허용) <문장>", 정의하지 않는 동작은 "- <ID> 미정의: <내용>".
-  * 시나리오는 "### SC-<번호> 정상|코너: <제목>" 아래에 "입력"과 "기대"가 들어간 열을 가진 표.
-  * 열린 질문은 "- Q-<번호> <문장>".
-  * 주석 안에서는 "- ID" 형태의 목록 줄이나 "|"로 시작하는 줄을 쓰지 않는다 (요구사항이나 표로 읽힘).
-  * "## 부록 ..." 제목 아래는 부록이다. 검사기는 그 아래를 섹션·요구사항·표로 읽지 않는다 (벤치마크는 원문 명세를 여기에 붙인다).
+Format rules (read by regular expressions in pipeline/spec/parse.py, check.py and l1.py)
+  * The title line is "# <module name> SPEC". The first word becomes the Block Top module name.
+  * Write the 10 sections "## <number>. <title>" in this order with these titles.
+  * A requirement line is "- <ID> (required|recommended|allowed) <sentence>"; behavior that is not defined is "- <ID> Undefined: <text>".
+  * A scenario is "### SC-<number> normal|corner: <title>" followed by a table whose column names contain "input" and "expected".
+  * An open question is "- Q-<number> <sentence>".
+  * Inside comments do not write list lines of the form "- ID" or lines starting with "|" (they would be read as requirements or tables).
+  * Below a "## Appendix ..." title is the appendix. The checker does not read it as sections, requirements or tables (benchmarks attach the original specification there).
+  * In requirement sentences write port names in backticks. A port name that is also an English word (`in`, `full`, `done`) is recognised
+    only in backticks or directly before "=" or "[".
 
-확인
+Check
   python3 -m pipeline.spec.check "<spec.md>" [--regmap registers.csv] -o <dir>
-  python3 -m pipeline.spec.llm_check "<spec.md>" --agents <agents.json> --agent <이름> -o <dir>
+  python3 -m pipeline.spec.llm_check "<spec.md>" --agents <agents.json> --agent <name> -o <dir>
 -->
 # vr_slice SPEC
 
-Oct 14, 2026 · @작성자 · 상태: 초안 (SPEC 검사 전)
+Oct 14, 2026 · @author · Status: draft (before SPEC check)
 
-<!-- 외부 표준을 근거로 쓰면 인용 표기를 여기서 정한다. 예: 근거는 `[I3C §절 번호]`로 표시합니다. -->
+<!-- If you cite an external standard, define the citation notation here. E.g. references are written as `[I3C §section number]`. -->
 
-## 1. 목적과 범위
-
-<!--
-한 문단으로 블록이 무엇을 하는지 쓰고, 범위에 들어가는 것과 범위 밖의 것을 목록으로 적는다.
-Architect가 모듈 분해의 근거로 쓴다. 범위 밖 항목을 적지 않으면 Architect나 Author가 기능을 추측해 넣는다.
--->
-
-`vr_slice`는 valid/ready 스트림 사이에 한 단 레지스터를 넣어 조합 경로를 끊는 Block Top입니다. 데이터의 순서와 값은 바꾸지 않습니다.
-
-범위에 포함되는 것은 다음과 같습니다.
-- 데이터 경로와 valid의 레지스터 분리
-- 처리량 손실 없는 backpressure 전달
-
-범위 밖 항목은 다음과 같습니다.
-- 데이터 변환, 프레임 경계 처리
-- 클럭 도메인 교차
-
-## 2. 클럭, 리셋, 전력
+## 1. Purpose and scope
 
 <!--
-필수 열: 도메인, 클럭 포트, 리셋 포트, 리셋 극성. 선택 열: 클럭 에지, 주파수, 리셋 동기, 도메인 간 관계, 전력 도메인, isolation, retention.
-  * 리셋 극성은 low 또는 high. 리셋이 없는 도메인은 리셋 포트 칸에 "없음" (리셋 극성, 리셋 동기 칸은 "–").
-  * 리셋 포트와 리셋 극성에 쉼표로 여럿을 쓰면 첫째가 주 리셋, 나머지는 추가 동기 리셋(소프트 리셋 등)이다. 예: "rst_n, soft_rst" / "low, high".
-  * 리셋 동기에 "비동기"가 들어가면 비동기 리셋으로 본다. "비동기 assert, 동기 deassert"는 블록 바깥에서 이미 동기화한 리셋,
-    "비동기 (블록 안에서 동기화)"는 블록이 표준 리셋 동기화 셀로 동기화하는 리셋이다.
-  * 모든 도메인의 리셋은 한 방식이다: 리셋 동기 칸이 모두 비동기이거나 모두 동기. 추가 동기 리셋은 동기 리셋 블록에만 쓴다
-    (비동기 리셋 블록의 소프트 리셋은 인터페이스의 입력 포트로 두고 요구사항에 동작을 적는다).
-  * 리셋 도메인이 둘 이상이고 클럭이 다르면 5번 섹션 리셋 절에 사용 조건을 쓴다: "모든 리셋을 함께, 가장 느린 클럭 N사이클
-    이상 건다"와 "한 도메인만 리셋하는 것은 미정의". 한쪽만 리셋했을 때의 출력은 두 클럭의 위상에 따라 달라져 사이클로 정할
-    수 없다 (P11 axis_async_fifo, SPEC 검사 MULTI_RESET_USAGE).
-  * 비동기 관계는 "fast와 비동기"처럼 다른 도메인 이름과 "비동기"를 함께 쓴다.
-  * 같은 원천의 분주 클럭은 "sys에서 2분주"처럼 쓴다 (이 클럭 = sys / 2, 상승 에지 정렬). 분주 클럭을 다시 나누지 않는다.
-    클럭 포트가 앞 도메인과 같으면 같은 클럭(리셋만 다른 도메인)으로 본다.
-  * 클럭 에지는 "상승"(기본) 또는 "하강". 하강 에지 도메인은 그 클럭의 하강 에지에서 동작한다. 같은 클럭의 상승 에지 도메인과
-    함께 쓰려면 클럭 포트를 같게 둔다 (반주기 경로). 하강 에지 도메인은 분주 관계에 쓰지 않고, 동기화 셀과 리셋 동기화는 상승 에지 도메인에만 둔다.
-  * 전력 정보가 없으면 "없음".
-  * 클럭이 없는 조합 블록은 도메인과 클럭 포트 칸이 모두 "없음"인 행 하나만 둔다 (리셋 포트 "없음", 도메인 간 관계 "조합 블록").
-    이 행은 도메인이 아니라 L1의 domains가 빈다. 3번 섹션 포트의 도메인 칸은 "–". 검증 하니스는 가상 클럭으로 표본을 읽는다.
-표 아래에는 어느 클럭에도 동기되지 않은 입력을 문장으로 적는다.
+Say in one paragraph what the block does, then list what is in scope and what is out of scope.
+The Architect uses this as the basis for decomposing modules. Without out-of-scope items the Architect or Author guesses features and adds them.
 -->
 
-| 도메인 | 클럭 포트 | 주파수 | 리셋 포트 | 리셋 극성 | 리셋 동기 | 도메인 간 관계 | 전력 도메인 | isolation | retention |
+`vr_slice` is a Block Top that puts one register stage between valid/ready streams to cut combinational paths. It does not change the order or value of the data.
+
+In scope:
+- registering the data path and valid
+- passing backpressure without losing throughput
+
+Out of scope:
+- data transformation, frame boundary handling
+- clock domain crossing
+
+## 2. Clock, reset and power
+
+<!--
+Required columns: Domain, Clock port, Reset port, Reset polarity. Optional columns: Clock edge, Frequency, Reset sync, Domain relation, Power domain, isolation, retention.
+  * Reset polarity is low or high. A domain without reset has "none" in the reset port cell (reset polarity and reset sync cells are "–").
+  * Several comma separated reset ports and polarities: the first is the main reset, the others are additional synchronous resets (soft reset etc.). E.g. "rst_n, soft_rst" / "low, high".
+  * A reset sync containing "asynchronous" is an asynchronous reset. "asynchronous assert, synchronous deassert" is a reset already synchronized outside the block,
+    "asynchronous (synchronized inside the block)" is a reset the block synchronizes with the standard reset synchronizer cell.
+  * All resets of all domains have one style: the reset sync cells are all asynchronous or all synchronous. Additional synchronous resets only on synchronous reset blocks
+    (make the soft reset of an asynchronous reset block an input port of the interface and describe its behavior in requirements).
+  * With two or more reset domains on different clocks, write the usage condition in the reset part of section 5: "all resets are asserted together for at least
+    N cycles of the slowest clock" and "resetting only one domain is undefined". Outputs after a one-sided reset depend on the phase of the two clocks and cannot be
+    fixed in cycles (SPEC check MULTI_RESET_USAGE).
+  * An asynchronous relation is written with another domain name, as in "asynchronous to fast".
+  * A divided clock from the same source is written "sys divided by 2" (this clock = sys / 2, rising edges aligned). A divided clock is not divided again.
+    A clock port equal to that of an earlier domain is the same clock (a domain that differs only in reset).
+  * Clock edge is "rising" (default) or "falling". A falling edge domain works at the falling edge of its clock. To use it together with a rising edge domain of the same
+    clock, give both the same clock port (half cycle paths). Falling edge domains are not used in division relations, and synchronizer cells and reset synchronization go only in rising edge domains.
+  * Without power information write "none".
+  * A combinational block without clock has only one row whose domain and clock port cells are "none" (reset port "none", domain relation "combinational block").
+    That row is not a domain, so domains of L1 is empty. The domain cells of the section 3 ports are "–". The verification harness samples with a virtual clock.
+Below the table, state in sentences any input not synchronous to any clock.
+-->
+
+| Domain | Clock port | Frequency | Reset port | Reset polarity | Reset sync | Domain relation | Power domain | isolation | retention |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| sys | clk | 200 MHz | rst_n | low | 비동기 assert, 동기 deassert | 단일 도메인 | 없음 | 없음 | 없음 |
+| sys | clk | 200 MHz | rst_n | low | asynchronous assert, synchronous deassert | single domain | none | none | none |
 
-## 3. 인터페이스
+## 3. Interfaces
 
 <!--
-필수 열: 포트 또는 번들, 방향, 타입, 도메인. 선택 열: 프로토콜 태그.
-  * 번들 시작 행은 "**이름** (role)"이고 방향 칸을 비운다. role 예: sink, source, completer.
-  * 번들에 속한 신호 행은 도메인 칸을 비운다. 도메인 칸에 값이 있으면 번들이 끝난다.
-  * 프로토콜 태그는 지금 valid_ready만 표준이다. 다른 태그는 경고이고 하니스와 프로토콜 체커가 생기지 않는다.
-  * 비동기 입력은 도메인 칸에 "비동기".
-  * 양방향 패드는 방향 칸에 "inout" (Block Top 경계의 단독 포트만). 패드 입력은 그 도메인의 신호로 본다.
-  * 클럭과 리셋 포트는 2번 섹션에서 유도되지만, 표에 있어도 된다.
-필드 인코딩(명령 종류, 상태 코드 등)은 표 아래 "###" 하위 절에 값별 표로 정리한다.
+Required columns: Port or bundle, Direction, Type, Domain. Optional column: Protocol tag.
+  * A bundle start row is "**name** (role)" with an empty direction cell. Role examples: sink, source, completer.
+  * Rows of signals in a bundle have an empty domain cell. A value in the domain cell ends the bundle.
+  * The only standard protocol tag now is valid_ready. Other tags warn and produce no harness or protocol checker.
+  * An asynchronous input has "asynchronous" in the domain cell.
+  * A bidirectional pad has "inout" in the direction cell (standalone ports on the Block Top boundary only). The pad input is a signal of that domain.
+  * Clock and reset ports are derived from section 2 but may also appear in this table.
+Field encodings (command kinds, status codes etc.) go in "###" subsections below the table, one table of values each.
 -->
 
-| 포트 또는 번들 | 방향 | 타입 | 프로토콜 태그 | 도메인 |
+| Port or bundle | Direction | Type | Protocol tag | Domain |
 | --- | --- | --- | --- | --- |
 | clk | input | logic | – | sys |
 | rst_n | input | logic | – | sys |
@@ -94,139 +96,136 @@ Architect가 모듈 분해의 근거로 쓴다. 범위 밖 항목을 적지 않�
 | m_ready | input | logic | | |
 | m_data | output | logic [WIDTH-1:0] | | |
 
-## 4. 파라미터
+## 4. Parameters
 
 <!--
-필수 열: 이름, 타입, 기본값. 선택 열: 허용 범위.
-레지스터 맵은 여기에 표로 쓰지 않고 CSV로 따로 주고(--regmap), 여기서는 파일만 가리킨다.
+Required columns: Name, Type, Default. Optional column: Allowed range.
+Do not write a register map as a table here; give it as a separate CSV (--regmap) and only point to the file.
 -->
 
-| 이름 | 타입 | 기본값 | 허용 범위 |
+| Name | Type | Default | Allowed range |
 | --- | --- | --- | --- |
 | WIDTH | int | 32 | 1\~1024 |
 
-## 5. 기능 요구사항
+## 5. Functional requirements
 
 <!--
-문장 규칙
-  * 한 문장에 동작 하나. 문장이 둘 이상이면 REQ_MULTI 경고.
-  * 조건이 여럿인 디코드(주소 맵, 레지스터 비트, 명령·상태 비트, FSM 전이)는 요구사항 줄 하나("아래 표를 따른다") 바로 아래에
-    "| 조건 | 출력 |" 표로 쓸 수 있다. 표의 행은 그 요구사항의 일부이고 표 칸의 포트 이름도 포트 참조로 인정된다.
-  * 조건, 동작, 타이밍 순서로 쓰고 수치와 단위(사이클, 바이트, 항목 수)를 명시한다.
-  * 상태와 개수 출력(깊이, 카운터)은 단위(항목 수, 바이트, 비트)와 값 범위를 쓴다. 리셋 직후 잠깐 범위를 벗어날 수 있으면
-    그 구간도 쓴다 (P8a AFIFO-08 "비트 수"의 단위가 모호함, P11 axis_async_fifo 리셋 직후 depth=2046).
-  * 동기 리셋 블록의 리셋 중 출력은 "rst=1을 본 다음 클럭부터 rst=1인 동안"으로 쓴다. 리셋이 걸린 그 사이클의 레지스터 출력은
-    아직 리셋 전 값이다 (P8 CRC-E01, P8a COBS-E01·AFIFO-E02가 모두 이 문장으로 Repair가 실패함. SPEC 검사 RESET_SAME_CYCLE).
-    비동기 리셋 블록(아래 예시)은 "rst_n=0인 동안"이 맞다.
-  * 리셋이 없는 도메인의 출력에는 초기값(시뮬레이션 시작 값)을 쓰지 않는다. initial 문을 쓸 수 없어 보장할 수 없다.
-    첫 값이 정해지기 전의 출력은 "미정의"로 쓴다 (SPEC 검사 INIT_NO_RESET).
-  * 두 클럭 도메인 사이 지연처럼 클럭 위상에 따라 달라지는 사이클 수는 범위로 쓰고 "구현에 따름(검증하지 않음)"을 붙인다.
-    Verifier는 이 값을 정확한 값으로 검사하지 않는다. 범위의 경계는 "약" 없이 정수로 쓴다 (P11 TR-01 "약 5에서 9").
-  * 외부에서 관측되는 포트와 트랜잭션으로만 쓴다. 내부 구조는 9번 섹션에.
-  * 모든 출력 포트 이름이 5~7번 섹션 문장에 한 번 이상 그대로 나와야 한다 (없으면 오류). 입력도 권장.
-  * 다른 요구사항은 ID로 인용한다. 없는 ID를 인용하면 오류.
-  * 기능별로 "###" 하위 절을 나누고 ID 접두어를 맞춘다 (FR-<기능>-<번호>).
-  * 외부 표준이 근거면 문장 끝에 절 번호를 남긴다. Arbiter가 근거를 찾을 때 쓴다.
+Sentence rules
+  * One behavior per sentence. Two or more sentences give a REQ_MULTI warning.
+  * A decode with many conditions (address map, register bits, command/status bits, FSM transitions) may be written as one requirement line ("follows the table below")
+    with a "| condition | output |" table right under it. The rows are part of that requirement, and port names in table cells count as port references.
+  * Write condition, behavior, timing in that order and state numbers and units (cycles, bytes, entries).
+  * For status and count outputs (depth, counters) write the unit (entries, bytes, bits) and value range. If they can leave the range briefly right after reset, write that too.
+  * Write outputs during reset of a synchronous reset block as "from the clock after rst=1 is seen, while rst=1". The registered output of the very cycle reset is applied
+    still has its old value (SPEC check RESET_SAME_CYCLE). For an asynchronous reset block (as below) "while rst_n=0" is right.
+  * Do not write initial values (values at simulation start) for outputs of a domain without reset. initial statements cannot be used, so they cannot be guaranteed.
+    Write outputs before their first value as "Undefined:" (SPEC check INIT_NO_RESET).
+  * A cycle count depending on clock phase, such as latency between two clock domains, is written as a range followed by "implementation dependent (not verified)".
+    The Verifier does not check it as an exact value. Write range bounds as integers, without "about".
+  * Write only in terms of externally observable ports and transactions. Internal structure goes in section 9.
+  * Every output port name must appear at least once in the sentences of sections 5-7 (error otherwise). Inputs too are recommended.
+  * Cite other requirements by ID. Citing a missing ID is an error.
+  * Divide by function with "###" subsections and matching ID prefixes (FR-<function>-<number>).
+  * If an external standard is the basis, leave the clause number at the end of the sentence. The Arbiter uses it to find the basis.
 -->
 
-의무 수준은 (필수), (권장), (허용)으로 표시합니다.
+Obligation levels are written (required), (recommended) and (allowed).
 
-### 리셋
+### Reset
 
-- FR-RST-01 (필수) rst_n=0인 동안 m_valid는 0이다.
-- FR-RST-02 (필수) rst_n=0인 동안 s_ready는 0이다.
+- FR-RST-01 (required) While rst_n=0, `m_valid` is 0.
+- FR-RST-02 (required) While rst_n=0, `s_ready` is 0.
 
-### 데이터 전달
+### Data transfer
 
-- FR-DATA-01 (필수) s_valid=1이고 s_ready=1인 사이클에 받은 s_data를 받은 순서대로 m_data로 낸다.
-- FR-DATA-02 (필수) m_valid는 슬라이스에 내보내지 않은 항목이 하나 이상 있을 때 1이다.
-- FR-DATA-03 (필수) m_valid=1이고 m_ready=1인 사이클에 맨 앞 항목 하나를 내보낸 것으로 본다.
-- FR-DATA-04 (필수) s_ready는 슬라이스에 빈자리가 있을 때 1이다.
-- FR-DATA-05 (필수) 슬라이스는 내보내지 않은 항목을 최대 2개까지 보관한다.
+- FR-DATA-01 (required) The `s_data` received in a cycle with `s_valid`=1 and `s_ready`=1 is output on `m_data` in the order received.
+- FR-DATA-02 (required) `m_valid` is 1 when the slice holds at least one entry not yet output.
+- FR-DATA-03 (required) A cycle with `m_valid`=1 and `m_ready`=1 counts as outputting the oldest entry.
+- FR-DATA-04 (required) `s_ready` is 1 when the slice has free space.
+- FR-DATA-05 (required) The slice holds at most 2 entries not yet output.
 
-## 6. 타이밍과 성능
+## 6. Timing and performance
 
 <!--
-지연 사이클 수, backpressure 중 유지 동작, 처리량을 ID 문장으로 쓴다.
-참조 모델은 트랜잭션 수준이라 타이밍을 모르므로, 사이클 단위 기대는 여기에 써야 Verifier의 속성 체커가 생긴다.
-번들이 아닌 단독 출력은 지연을 명시한다. 결과를 알리는 단독 valid 플래그가 있으면 "o_en=1인 사이클의 result는 그 전에 i_en=1로
-받은 입력들의 결과를 받은 순서대로 낸다"처럼 쓰고 지연은 정하지 않아도 된다. 원 요구에 없는 지연을 사이클 수로 지어내지 않는다:
-지어낸 값은 그 값과 다른 지연을 가진 맞는 설계를 실패시킨다. Verifier는 이 경우 지연과 무관하게 순서로 비교한다.
-단, 원 요구가 고정 지연(fixed latency)이라고 말하면 지연은 "구현에 따름"으로 두지 않는다. 지연 수가 직접 적혀 있으면 그 값을,
-적혀 있지 않지만 단 번호가 붙은 레지스터 나열(`<이름>_1` ~ `<이름>_N`)이나 "N단 파이프라인"처럼 깊이를 정하는 구조가 있으면
-가장 큰 단 번호를 지연 사이클 수(입력을 받은 에지부터 결과가 나오는 에지까지)로 쓴다. 이렇게 구조에서 읽어낸 값은
-추정이므로 10절에 `- Q-xx [LESSON] ...`으로 근거와 함께 남긴다. 고정 지연이라는 말도 깊이를 정하는 구조도 없으면 위처럼 순서로만 쓴다.
-구조가 정하는 플래그 지연은 예외 절의 수치와 맞춘다. 원 요구가 플래그나 개수를 만드는 레지스터 구성을 명시하면
-그 구조에서 실제로 나오는 시점과 개수를 계산해 쓴다. "N개가 차면 즉시 플래그가 서고 그때 입력은 무시"처럼 이상적
-수치를 구조와 따로 쓰면 두 문장이 서로 맞지 않아 Verifier와 Repair가 끝없이 어긋난다. 구조와 수치가 맞지 않으면 구조를 따르고 수치를 고친 뒤 10절에 `[SPEC 재검토 알람]`으로 남긴다.
-규범 태그를 붙인 타이밍 다이어그램은 여기의 요구사항 ID와 연결한다.
+Write latency cycle counts, holding behavior under backpressure and throughput as ID sentences.
+The reference model is transaction level and does not know timing, so cycle level expectations must be written here for the Verifier to build property checkers.
+For standalone outputs that are not bundles state the latency. If a standalone valid flag announces results, write it like "the result in cycles with o_en=1 delivers, in order,
+the results of inputs received earlier with i_en=1", and no latency needs to be fixed. Do not invent a latency in cycles that the original requirement does not have:
+an invented value fails correct designs with a different latency. The Verifier then compares by order, regardless of latency.
+However, if the original requirement says the latency is fixed, do not leave it "implementation dependent". Use the stated number; if none is stated but the structure fixes the depth,
+as with stage numbered registers (`<name>_1` ~ `<name>_N`) or an "N stage pipeline", use the largest stage number as the latency cycle count (from the edge that takes the input to the edge
+where the result appears). A value read from the structure is an estimate, so record it with its basis in section 10 as `- Q-xx [LESSON] ...`. With neither, write order only, as above.
+Match flag latencies fixed by the structure to the numbers of the exceptions section. If the original names the registers that produce flags or counts, compute when and how many actually
+come out of that structure. Ideal numbers written apart from the structure make the two sentences disagree and the Verifier and Repair never converge. If structure and numbers conflict,
+follow the structure, fix the numbers and record it in section 10 as `[SPEC review alarm]`.
+Connect timing diagrams with a normative tag to requirement IDs here.
 -->
 
-- TR-01 (필수) s에서 받은 항목은 받은 사이클의 다음 사이클에 m_valid=1로 나타난다.
-- TR-02 (필수) m_valid=1이고 m_ready=0인 동안 m_valid와 m_data는 값을 그대로 유지한다.
-- TR-03 (필수) m_ready가 계속 1이면 사이클마다 항목 하나를 받고 하나를 낸다.
-- TR-04 (필수) s_ready는 같은 사이클의 m_ready에 조합적으로 의존하지 않는다.
+- TR-01 (required) An entry received on s appears with `m_valid`=1 in the cycle after the one it was received in.
+- TR-02 (required) While `m_valid`=1 and `m_ready`=0, `m_valid` and `m_data` keep their values.
+- TR-03 (required) While `m_ready` stays 1, one entry is received and one is output every cycle.
+- TR-04 (required) `s_ready` does not depend combinationally on `m_ready` of the same cycle.
 
-## 7. 예외와 코너 케이스
+## 7. Exceptions and corner cases
 
 <!--
-경계 조건, 오류, 동시 발생을 ID 문장으로 쓴다.
-정하지 않을 동작은 반드시 "미정의"로 적는다. 비워 두면 LLM 검사가 missing_corner 질문을 내고 Verifier가 기댓값을 임의로 만든다.
+Write boundary conditions, errors and simultaneous events as ID sentences.
+Behavior you will not define must be written as "Undefined:". Left empty, the LLM check asks a missing_corner question and the Verifier makes up expected values.
 -->
 
-- EX-01 (필수) 항목 2개를 보관한 사이클에는 같은 사이클의 m_ready가 1이어도 s_ready는 0이다.
-- EX-02 (필수) 리셋이 풀린 뒤 첫 사이클부터 s_ready=1이다.
-- EX-03 미정의: s_valid=1이고 s_ready=0인 동안 s_data가 바뀌었을 때의 m_data 값
+- EX-01 (required) In a cycle holding 2 entries, `s_ready` is 0 even if `m_ready` of that cycle is 1.
+- EX-02 (required) From the first cycle after reset is released, `s_ready`=1.
+- EX-03 Undefined: the value of `m_data` when `s_data` changed while `s_valid`=1 and `s_ready`=0
 
-## 8. 예시 시나리오
+## 8. Example scenarios
 
 <!--
-정상 시나리오 하나와 코너 시나리오 하나 이상이 필수다. Verifier가 directed 테스트로 그대로 쓴다.
-  * 표 머리에 "입력"이 들어간 열과 "기대"가 들어간 열이 있어야 한다.
-  * "적당한 데이터" 대신 실제 값을 넣고, 기대 출력은 필드 단위까지 쓴다.
-  * 코너 시나리오는 7번 섹션에서 해석이 가장 갈리기 쉬운 것을 고른다.
-  * 예시 태그를 붙인 타이밍 다이어그램은 여기 시나리오로 편입한다.
-표기 약속(사이클 번호, 약어)이 있으면 하위 절 앞에 한 줄로 적는다.
+At least one normal and one corner scenario are required. The Verifier uses them as directed tests.
+  * The table header needs a column containing "input" and one containing "expected".
+  * Use real values instead of "suitable data", and write expected outputs down to the field level.
+  * Choose as corner scenario the item of section 7 most open to different readings.
+  * Include timing diagrams with an example tag as scenarios here.
+If there is a notation convention (cycle numbers, abbreviations), write it in one line before the subsections.
 -->
 
-표기: 사이클 번호는 리셋 해제 뒤 첫 상승 에지(하강 에지 도메인은 첫 하강 에지)를 0으로 셉니다.
+Notation: cycle numbers count the first rising edge after reset release (the first falling edge for falling edge domains) as 0.
 
-### SC-01 정상: 연속 전달
+### SC-01 normal: back to back transfer
 
-| 입력 | 기대 출력 |
+| input | expected output |
 | --- | --- |
-| m_ready=1 유지. 사이클 0, 1, 2에 s_valid=1, s_data=0x11, 0x22, 0x33 | 사이클 1, 2, 3에 m_valid=1, m_data=0x11, 0x22, 0x33. s_ready는 계속 1 |
+| Keep m_ready=1. s_valid=1 in cycles 0, 1, 2 with s_data=0x11, 0x22, 0x33 | m_valid=1 in cycles 1, 2, 3 with m_data=0x11, 0x22, 0x33. s_ready stays 1 |
 
-### SC-02 코너: 출력 정체
+### SC-02 corner: output stall
 
-| 입력 | 기대 출력 |
+| input | expected output |
 | --- | --- |
-| 사이클 0에 s_valid=1, s_data=0xAA. 사이클 1\~3에 m_ready=0, 사이클 4에 m_ready=1 | 사이클 1\~4에 m_valid=1, m_data=0xAA 유지. 사이클 4에 내보냄 |
+| s_valid=1, s_data=0xAA in cycle 0. m_ready=0 in cycles 1\~3, m_ready=1 in cycle 4 | m_valid=1 with m_data=0xAA held in cycles 1\~4. Output in cycle 4 |
 
-## 9. 구현 제약
-
-<!--
-내부 구조에 대한 지시는 여기에만 쓴다. Architect와 Author가 읽는다.
-"필수 구조"와 "금지 사항"으로 나눈다. 프로젝트 표준 셀(cdc_sync, memory 등)을 쓰라는 지시도 여기에.
-합성할 수 없는 시간 기반 동작(입력 없이 지연만으로 바뀌는 출력, `#` 지연, initial에 의존하는 동작)을 요구하는 설계는 첫머리에
-`- 구현 종류: 시뮬레이션 모델`을 쓴다. IR과 합성 없이 동작 모델로 만들고 자체 판정 테스트벤치로 검증한다.
-입력 포트가 없는 블록은 이 줄이나 `- 구현 종류: 합성` 중 하나가 반드시 있어야 한다 (SPEC 검사 NO_INPUT_KIND).
--->
-
-### 필수 구조
-- 단일 클럭 도메인(sys)으로 구현한다.
-- m_valid, m_data, s_ready는 플립플롭 출력으로 낸다.
-
-### 금지 사항
-- 의도적 래치
-- 클럭 게이팅, 생성 클럭
-- task, PLI·DPI와 시스템 task(`$display` 등). 합성 RTL 사내 규칙이라 Validator가 늘 막으므로 적지 않아도 된다
-
-## 10. 열린 질문
+## 9. Implementation constraints
 
 <!--
-작성자가 아직 답하지 못한 것을 숨기지 말고 적는다. 답하지 않은 질문은 최종 승인의 검토 항목이 된다.
-지금 가정한 값이 있으면 같이 적는다.
+Instructions about internal structure are written only here. The Architect and Author read them.
+Split into "Required structure" and "Prohibited". Instructions to use project standard cells (cdc_sync, memory etc.) also go here.
+A design requiring non-synthesizable time based behavior (outputs changing by delay alone without inputs, `#` delays, behavior depending on initial) starts with
+`- Implementation kind: simulation model`. It is built as a behavioral model without IR and synthesis and verified with a self-judging testbench.
+A block without input ports must have that line or `- Implementation kind: synthesis` (SPEC check NO_INPUT_KIND).
 -->
 
-- Q-01 WIDTH가 512를 넘는 설정이 실제로 필요한지. 지금은 1024까지 허용으로 둔다.
+### Required structure
+- Implement with a single clock domain (sys).
+- `m_valid`, `m_data` and `s_ready` are flip-flop outputs.
+
+### Prohibited
+- intentional latches
+- clock gating, generated clocks
+- task, PLI/DPI and system tasks (`$display` etc.). This is an in-house rule for synthesis RTL that the Validator always enforces, so it need not be written
+
+## 10. Open questions
+
+<!--
+Write down, without hiding, what the author could not yet answer. Unanswered questions become review items of final approval.
+If you currently assume a value, write it too.
+-->
+
+- Q-01 Whether configurations with WIDTH above 512 are actually needed. For now up to 1024 is allowed.

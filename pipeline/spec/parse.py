@@ -2,8 +2,8 @@
 
     sections: `## <number>. <title>`, subsections: `### ...`
     tables: consecutive lines starting with `|`. The first line is the header, the second the separator
-    requirements: `- <ID> (필수|권장|허용) <sentence>` or `- <ID> 미정의: <sentence>`
-    scenarios: table under `### SC-xx 정상|코너: <title>`
+    requirements: `- <ID> (required|recommended|allowed) <sentence>` or `- <ID> Undefined: <sentence>`
+    scenarios: table under `### SC-xx normal|corner: <title>`
     open questions: `- Q-xx <sentence>` in section 10
 
 Every item has its source line number (so check results and review items point to the source).
@@ -14,16 +14,17 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-TEMPLATE = {1: "목적과 범위", 2: "클럭, 리셋, 전력", 3: "인터페이스", 4: "파라미터", 5: "기능 요구사항",
-            6: "타이밍과 성능", 7: "예외와 코너 케이스", 8: "예시 시나리오", 9: "구현 제약", 10: "열린 질문"}
+TEMPLATE = {1: "Purpose and scope", 2: "Clock, reset and power", 3: "Interfaces", 4: "Parameters", 5: "Functional requirements",
+            6: "Timing and performance", 7: "Exceptions and corner cases", 8: "Example scenarios", 9: "Implementation constraints", 10: "Open questions"}
+REVIEW_ALARM = "[SPEC review alarm]"
 REQ_ID = r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-[A-Z]?\d+"
 _SEC = re.compile(r"^##\s+(\d+)\.\s+(.+?)\s*$")
-_APPENDIX = re.compile(r"^##\s+부록\b")   # below this are appendices such as the original specification. Not read as sections, requirements or tables
+_APPENDIX = re.compile(r"^##\s+Appendix\b")   # below this are appendices such as the original specification. Not read as sections, requirements or tables
 _SUB = re.compile(r"^###\s+(.+?)\s*$")
-_REQ = re.compile(rf"^-\s+({REQ_ID})\s+(?:\((필수|권장|허용)\)\s+|(미정의):\s*)?(.*)$")
+_REQ = re.compile(rf"^-\s+({REQ_ID})\s+(?:\((?i:(required|recommended|allowed))\)\s+|(?i:(undefined)):\s*)?(.*)$")
 _Q = re.compile(r"^-\s+(Q-\d+)\s+(.*)$")
-_SC = re.compile(r"^(SC-\d+)\s+(정상|코너):\s*(.*)$")
-_REF = re.compile(rf"(?<![A-Za-z0-9_-])({REQ_ID})(?![A-Za-z0-9_])")  # found even when a Korean particle follows directly
+_SC = re.compile(r"^(SC-\d+)\s+(?i:(normal|corner)):\s*(.*)$")
+_REF = re.compile(rf"(?<![A-Za-z0-9_-])({REQ_ID})(?![A-Za-z0-9_])")  # found even when other text follows directly
 
 
 @dataclass
@@ -40,7 +41,7 @@ class Table:
 @dataclass
 class Requirement:
     id: str
-    level: str | None              # 필수 | 권장 | 허용 | 미정의 | None (unmarked)
+    level: str | None              # required | recommended | allowed | undefined | None (unmarked)
     text: str
     section: int
     line: int
@@ -71,6 +72,34 @@ class Spec:
 
     def requirement(self, rid: str) -> Requirement | None:
         return next((r for r in self.requirements if r.id == rid), None)
+
+
+def mentions(name: str) -> re.Pattern:
+    """Where SPEC text refers to a signal. A name that is also an English word (`in`, `full`, `done`) only counts inside
+    backticks or directly before `=` or `[`; names with `_` or digits also count bare."""
+    n = re.escape(name)
+    if re.fullmatch(r"[A-Za-z]+", name):
+        # backticks are paired from the start of the line, so the text between two code spans is not taken for one
+        span = rf"^(?:[^`\n]*`[^`\n]*`)*[^`\n]*`[^`\n]*(?<![A-Za-z0-9_]){n}(?![A-Za-z0-9_])[^`\n]*`"
+        return re.compile(rf"{span}|(?<![A-Za-z0-9_]){n}(?=\s*[=\[])", re.M)
+    return re.compile(rf"(?<![A-Za-z0-9_]){n}(?![A-Za-z0-9_])")
+
+
+_NUMBER_WORDS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+
+
+def number_words(text: str) -> str:
+    """`two clock cycles` → `2 clock cycles`, for readers of cycle counts."""
+    return re.sub(rf"\b({'|'.join(_NUMBER_WORDS)})\b", lambda m: str(_NUMBER_WORDS.index(m.group(1).lower()) + 1), text, flags=re.I)
+
+
+_CYCLES = r"(\d+)[\s-]*(?:clock[\s-]*)?(?:cycles?|clocks?)\b"
+_DURATION = re.compile(rf"\bfor\s+(?:exactly\s+|only\s+|at least\s+)?{_CYCLES}|{_CYCLES}[\s-]+(?:wide|long|pulse|strobe)\b", re.I)
+
+
+def cycle_counts(text: str) -> list[int]:
+    """Cycle counts that can state a latency: pulse widths and durations ("for one cycle", "2-cycle pulse") are left out."""
+    return [int(v) for v in re.findall(_CYCLES, _DURATION.sub("", number_words(text)), re.I)]
 
 
 def clean(cell: str) -> str:
@@ -128,7 +157,7 @@ def parse(text: str, path: Path | None = None) -> Spec:
             sub = m.group(1)
             sc = _SC.match(sub)
             if sc and cur.num == 8:
-                scenarios.append({"id": sc.group(1), "kind": sc.group(2), "title": sc.group(3), "line": no, "table": None})
+                scenarios.append({"id": sc.group(1), "kind": sc.group(2).lower(), "title": sc.group(3), "line": no, "table": None})
         if ln.lstrip().startswith("|"):
             start = i
             block = []
@@ -146,7 +175,7 @@ def parse(text: str, path: Path | None = None) -> Spec:
         m = _REQ.match(ln)
         if m and cur.num in (5, 6, 7, 9):
             rid, level, undef, body = m.groups()
-            reqs.append(Requirement(rid, level or undef, body.strip(), cur.num, no,
+            reqs.append(Requirement(rid, (level or undef or "").lower() or None, body.strip(), cur.num, no,
                                     [r for r in _REF.findall(body) if r != rid]))
         m = _Q.match(ln)
         if m and cur.num == 10:

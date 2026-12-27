@@ -131,8 +131,8 @@ def comb_paths(m: Module, library: dict[str, Module]) -> set[tuple[str, str]]:
     return res
 
 
-_FEED_GENERIC = re.compile(r"feedthrough|조합 통과 경로|Registered Output|출력 레지스터|레지스터 출력", re.I)
-_FEED_PAIR = re.compile(r"(\w+?)_?\*\s*포트에서\s*(\w+?)_?\*\s*포트로")
+_FEED_GENERIC = re.compile(r"feed-?through|combinational pass-?through|registered outputs?|output registers?|outputs? (?:are |is |must be |shall be )?registered", re.I)
+_FEED_PAIR = re.compile(r"from\s+(?:the\s+)?`?(\w+?)_?\*`?\s*(?:ports?\s+)?to\s+(?:the\s+)?`?(\w+?)_?\*`?", re.I)
 
 
 def feedthrough_rule(spec_text: str) -> list[tuple[str, str]] | None:

@@ -1,22 +1,22 @@
 # axis_adapter SPEC
 
-Oct 11, 2026 · 이식 시험 블록의 Block Top SPEC (원본: verilog-axis `axis_adapter`, MIT). 32비트 입력 → 8비트 출력 설정
+Oct 11, 2026 · Block Top SPEC of a porting test block (original: verilog-axis `axis_adapter`, MIT). 32-bit input → 8-bit output setting
 
-## 1. 목적과 범위
+## 1. Purpose and scope
 
-`axis_adapter`는 32비트 AXI-Stream을 8비트 AXI-Stream으로 바꾸는 폭 변환기입니다. 입력 비트(beat)의 유효 바이트를 낮은 바이트부터 하나씩 내보냅니다.
+`axis_adapter` is a width converter turning a 32-bit AXI-Stream into an 8-bit AXI-Stream. It sends the valid bytes of an input beat one by one, lowest byte first.
 
-범위 밖 항목은 8비트에서 32비트로 넓히는 변환, 같은 폭의 통과, 입력 tkeep 비활성 설정입니다.
+Out of scope: widening from 8 to 32 bits, same-width pass-through and settings with input tkeep disabled.
 
-## 2. 클럭, 리셋, 전력
+## 2. Clock, reset and power
 
-| 도메인 | 클럭 포트 | 주파수 | 리셋 포트 | 리셋 극성 | 리셋 동기 | 도메인 간 관계 | 전력 도메인 | isolation | retention |
+| Domain | Clock port | Frequency | Reset port | Reset polarity | Reset sync | Domain relation | Power domain | isolation | retention |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| sys | clk | 100 MHz | rst | high | 동기 | 단일 도메인 | 없음 | 없음 | 없음 |
+| sys | clk | 100 MHz | rst | high | synchronous | single domain | none | none | none |
 
-## 3. 인터페이스
+## 3. Interfaces
 
-| 포트 또는 번들 | 방향 | 타입 | 프로토콜 태그 | 도메인 |
+| Port or bundle | Direction | Type | Protocol tag | Domain |
 | --- | --- | --- | --- | --- |
 | clk | input | logic | – | sys |
 | rst | input | logic | – | sys |
@@ -39,11 +39,11 @@ Oct 11, 2026 · 이식 시험 블록의 Block Top SPEC (원본: verilog-axis `ax
 | m_axis_tdest | output | logic [DEST_WIDTH-1:0] | | |
 | m_axis_tuser | output | logic [USER_WIDTH-1:0] | | |
 
-## 4. 파라미터
+## 4. Parameters
 
-| 이름 | 타입 | 기본값 | 허용 범위 |
+| Name | Type | Default | Allowed range |
 | --- | --- | --- | --- |
-| S_DATA_WIDTH | int | 32 | 32 (이 설정) |
+| S_DATA_WIDTH | int | 32 | 32 (this setting) |
 | S_KEEP_ENABLE | int | 1 | 1 |
 | S_KEEP_WIDTH | int | 4 | 4 |
 | M_DATA_WIDTH | int | 8 | 8 |
@@ -56,46 +56,46 @@ Oct 11, 2026 · 이식 시험 블록의 Block Top SPEC (원본: verilog-axis `ax
 | USER_ENABLE | int | 1 | 1 |
 | USER_WIDTH | int | 1 | 1\~32 |
 
-## 5. 기능 요구사항
+## 5. Functional requirements
 
-- ADP-01 (필수) s_axis_tvalid=1이고 s_axis_tready=1인 사이클에 받은 입력 비트(s_axis_tdata)의 바이트 레인 중 s_axis_tkeep이 1인 레인을, 레인 0부터 높은 레인 순서로 하나씩 m_axis_tdata로 낸다. tkeep은 레인 0부터 연속으로 1이라고 가정한다.
-- ADP-02 (필수) 입력 비트의 s_axis_tlast=1은 그 비트에서 나온 마지막 출력 바이트에만 m_axis_tlast=1로 싣고, 나머지 출력 바이트는 m_axis_tlast=0이다.
-- ADP-03 (필수) 입력 비트의 s_axis_tid, s_axis_tdest, s_axis_tuser 값을 그 비트에서 나온 모든 출력 바이트의 m_axis_tid, m_axis_tdest, m_axis_tuser로 낸다.
-- ADP-04 (필수) m_axis_tkeep은 항상 1이다.
-- ADP-05 (필수) 출력은 AXI-Stream valid/ready 규칙을 지킨다. m_axis_tvalid=1이면 m_axis_tready=1을 볼 때까지 m_axis_tvalid와 데이터를 유지한다.
-- ADP-06 (필수) 아직 다 내보내지 못한 입력 비트가 있으면 s_axis_tready=0으로 다음 입력을 받지 않는다. 입력 데이터를 잃지 않는다.
+- ADP-01 (required) Of the byte lanes of an input beat (`s_axis_tdata`) received in a cycle with `s_axis_tvalid`=1 and `s_axis_tready`=1, output the lanes whose `s_axis_tkeep` is 1 on `m_axis_tdata` one by one, from lane 0 upward. `tkeep` is assumed to be 1 contiguously from lane 0.
+- ADP-02 (required) `s_axis_tlast`=1 of an input beat is carried as `m_axis_tlast`=1 only on the last output byte from that beat, and the other output bytes have `m_axis_tlast`=0.
+- ADP-03 (required) The `s_axis_tid`, `s_axis_tdest`, `s_axis_tuser` values of an input beat are output as `m_axis_tid`, `m_axis_tdest`, `m_axis_tuser` of every output byte from that beat.
+- ADP-04 (required) `m_axis_tkeep` is always 1.
+- ADP-05 (required) The output follows the AXI-Stream valid/ready rules. When `m_axis_tvalid`=1, hold `m_axis_tvalid` and the data until `m_axis_tready`=1 is seen.
+- ADP-06 (required) While an input beat is not completely output, keep `s_axis_tready`=0 and do not accept the next input. No input data is lost.
 
-## 6. 타이밍과 성능
+## 6. Timing and performance
 
-- ADP-T01 (필수) 출력이 막히지 않으면 출력 바이트를 매 클럭 하나씩 낸다.
+- ADP-T01 (required) When the output is not blocked, output one byte every clock.
 
-## 7. 예외와 코너 케이스
+## 7. Exceptions and corner cases
 
-- ADP-E01 (필수) rst=1을 본 다음 클럭부터 rst=1인 동안 m_axis_tvalid=0이고 받아 둔 입력은 버린다.
-- ADP-E02 미정의: tkeep이 0이거나 레인 0부터 연속이 아닌 입력 비트의 출력
+- ADP-E01 (required) From the clock after `rst`=1 is seen, while `rst`=1, `m_axis_tvalid`=0 and the stored input is discarded.
+- ADP-E02 Undefined: the output of an input beat whose tkeep is 0 or not contiguous from lane 0
 
-## 8. 예시 시나리오
+## 8. Example scenarios
 
-### SC-01 정상: 6바이트 프레임
+### SC-01 normal: 6-byte frame
 
-| 입력 비트 (tdata, tkeep, tlast) | 기대 출력 바이트 (tdata, tlast) |
+| input beat (tdata, tkeep, tlast) | expected output bytes (tdata, tlast) |
 | --- | --- |
 | (0x44332211, 1111, 0), (0x00006655, 0011, 1) | (11,0) (22,0) (33,0) (44,0) (55,0) (66,1) |
 
-### SC-02 코너: 1바이트 마지막 비트에 tuser
+### SC-02 corner: tuser on a 1-byte last beat
 
-| 입력 | 기대 출력 |
+| input | expected output |
 | --- | --- |
 | (0x000000AA, 0001, tlast=1, tuser=1) | (AA, tlast=1, tuser=1) |
 
-## 9. 구현 제약
+## 9. Implementation constraints
 
-### 필수 구조
-- 단일 클럭 도메인으로 구현한다.
+### Required structure
+- Implement with a single clock domain.
 
-### 금지 사항
-- 입력 비트를 둘 이상 저장하는 버퍼
+### Prohibited
+- a buffer storing two or more input beats
 
-## 10. 열린 질문
+## 10. Open questions
 
-- Q-01 tkeep이 연속이 아닌 입력을 지원할지
+- Q-01 Whether to support inputs with non-contiguous tkeep

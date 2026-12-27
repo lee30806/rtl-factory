@@ -123,7 +123,7 @@ def test_tools_cli_in_workdir(tmp_path):
     rc, out = _pl(w, "patch", "in/ir.json", "in/p.json")
     assert rc == 1 and out["rejected"]
     out = _pl(w, "spec", "in/spec.md", "TR-07", "FR-99")[1]
-    assert out["unknown"] == ["FR-99"] and out["requirements"][0]["text"].startswith("Bus Available")
+    assert out["unknown"] == ["FR-99"] and out["requirements"][0]["text"].startswith("The Bus Available")
     assert "blocks/k_cnt" in _pl(w, "fanin", "in/ir.json", "pkt_valid")[1]["nodes"]
     assert "module pkt_parser" in _pl(w, "emit", "in/ir.json")[1]["sv"]
     assert (w / _pl(w, "harness", "in/l1.json", "-o", "out/tb")[1]["harness"]).exists()

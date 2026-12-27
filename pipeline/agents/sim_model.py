@@ -1,4 +1,4 @@
-"""Simulation model path: designs whose SPEC section 9 states `구현 종류: 시뮬레이션 모델` are built and verified as behavioral models without IR.
+"""Simulation model path: designs whose SPEC section 9 states `Implementation kind: simulation model` are built and verified as behavioral models without IR.
 
 Time-based behavior that cannot be synthesized (outputs changing by delay without input, `#` delays, behavior depending on initial) cannot be expressed in IR
 and the Verifier harness cannot run it. In this path the Author writes the behavioral model and the Verifier the self-checking testbench without seeing each other,

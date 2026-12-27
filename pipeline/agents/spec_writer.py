@@ -59,13 +59,13 @@ names without the bundle name (`tdata`). Behavior you inferred by reading the or
 backpressure**, must be written only after checking the original's output with this tool. Write output field values (including the data value of erroneous outputs) and latency cycle counts exactly as the original produced them.
 
 ## What to do
-Write the SPEC to `{out}`. Write the SPEC text in Korean, as in `template.md` (section names, requirement levels and markers are parsed literally).
+Write the SPEC to `{out}`. Write the SPEC text in English, even when the inputs are in another language (section names, requirement levels and markers are parsed literally).
 - The title is `# {top} SPEC`. Sections 2–4 are `tables.md` as-is.
 - Section 1: purpose, scope, out of scope. Record the fixed configuration (parameter values, defines) and removed parameters in the scope.
 - Section 5 functional requirements: behavior visible at the ports. Data transformation, ordering, framing, meaning of flags and status outputs, protocol (valid/ready) rules.
 - Section 6 timing and performance: the original's latency (how many clocks from input to output), throughput, behavior under backpressure. If the original has a fixed latency, write that value.
 - Section 7 exceptions and corner cases: outputs during and right after reset, full/empty, invalid inputs. For each invalid input, check the original's output with `refsim`
-  and write that output (field values, end markers like tlast, error flags) as-is. If the original's output is determined by the input, do not write it as "미정의" (undefined).
+  and write that output (field values, end markers like tlast, error flags) as-is. If the original's output is determined by the input, do not write it as `Undefined:`.
 - Section 8 scenarios: at least one normal and at least one corner (including erroneous inputs). Tables of inputs and expected outputs. Expected outputs are values obtained from the original with `refsim`.
 - Section 9 implementation constraints: constants from headers (names and values), and structures that must be kept (e.g. CDC cell kinds), if any.
 - Section 10 open questions: things whose intent cannot be determined from the original.
@@ -129,18 +129,18 @@ def gate(spec_path: Path, top_l1: dict, allow_domain_refine: bool = False) -> li
     try:
         spec = load(spec_path)
     except (OSError, UnicodeDecodeError) as e:
-        return [f"SPEC을 읽을 수 없음: {e}"]
+        return [f"cannot read the SPEC: {e}"]
     errs = []
     if spec.module != top_l1["module"]:
-        errs.append(f"제목의 모듈 이름 {spec.module!r}이 {top_l1['module']!r}가 아님")
+        errs.append(f"module name in the title is {spec.module!r}, not {top_l1['module']!r}")
     res = spec_check(spec)
-    errs += [f"[SPEC 검사] {i['code']} {i['where']}: {i['message']}" for i in res["issues"] if i["severity"] == "error"]
+    errs += [f"[SPEC check] {i['code']} {i['where']}: {i['message']}" for i in res["issues"] if i["severity"] == "error"]
     try:
         l1, _ = block_top_l1(spec)
     except SpecTableError as e:
-        return errs + [f"[2~4절] {e}"]
+        return errs + [f"[sections 2-4] {e}"]
     diff_fn = interface_diff if allow_domain_refine else roundtrip_diff
-    errs += [f"[2~4절] {d}" for d in diff_fn(top_l1, l1)]
+    errs += [f"[sections 2-4] {d}" for d in diff_fn(top_l1, l1)]
     return errs
 
 
@@ -149,6 +149,6 @@ def check(top_l1: dict, prev_text: str | None = None, allow_domain_refine: bool 
         p = work / OUT
         errs = gate(p, top_l1, allow_domain_refine=allow_domain_refine)
         if prev_text is not None and p.exists() and p.read_text(encoding="utf-8") == prev_text:
-            errs.append("SPEC이 바뀌지 않음 (R6 차이를 정하는 요구사항을 더해야 함)")
+            errs.append("the SPEC did not change (add a requirement that settles the R6 difference)")
         return errs
     return _check

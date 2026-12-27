@@ -245,11 +245,11 @@ def to_item(rec: dict, src_root: Path) -> BenchItem:
     ]
     prompt = n["prompt"].strip()
     for rel in docs:
-        prompt += f"\n\n---\n## 제공 문서 `{rel}`\n\n{ctx_files[rel].strip()}\n"
+        prompt += f"\n\n---\n## Provided document `{rel}`\n\n{ctx_files[rel].strip()}\n"
     if rtl_ctx:
-        prompt += "\n\n---\n## 제공 RTL (재사용 셀, 수정하지 않는다)\n" + "\n".join(f"- `{rel}`" for rel in rtl_ctx) + "\n"
+        prompt += "\n\n---\n## Provided RTL (reusable cells, do not modify)\n" + "\n".join(f"- `{rel}`" for rel in rtl_ctx) + "\n"
     for rel in target_rtl_ctx:
-        prompt += f"\n\n---\n## 기존 RTL (수정 또는 통합 대상) `{rel}`\n\n```systemverilog\n{ctx_files[rel].strip()}\n```\n"
+        prompt += f"\n\n---\n## Existing RTL (to modify or integrate) `{rel}`\n\n```systemverilog\n{ctx_files[rel].strip()}\n```\n"
     if attachments or "![" in prompt:
         from experiments.bench.common.figure_to_nl import inject_figure_descriptions
         prompt, _ = inject_figure_descriptions(prompt, fig_paths=attachments, module_name=top)

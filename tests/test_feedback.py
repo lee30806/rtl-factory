@@ -52,7 +52,7 @@ def test_spec_diff(tmp_path):
     text = SPEC.read_text()
     line = next(ln for ln in text.splitlines() if ln.lstrip().startswith("- ADP-01"))
     new = tmp_path / "new.md"
-    new.write_text(text.replace(line, line + " 문장 추가.", 1))
+    new.write_text(text.replace(line, line + " An added sentence.", 1))
     d = spec_diff.diff(SPEC, new)
     assert d["changed"] == ["ADP-01"] and not d["added"] and not d["removed"] and not d["l1_changed"]
     assert spec_diff.affected_reqs(d) == ["ADP-01"]
@@ -68,10 +68,10 @@ def test_spec_diff_timing_exception_and_constraints(tmp_path):
     new = tmp_path / "new.md"
     t01 = next(ln for ln in text.splitlines() if ln.startswith("- ADP-T01"))
     e01 = next(ln for ln in text.splitlines() if ln.startswith("- ADP-E01"))
-    new.write_text(text.replace(t01, t01 + " 문장 추가.").replace(e01, e01 + " 문장 추가."))
+    new.write_text(text.replace(t01, t01 + " An added sentence.").replace(e01, e01 + " An added sentence."))
     d = spec_diff.diff(SPEC, new)
     assert d["changed"] == ["ADP-E01", "ADP-T01"] and not d["constraints_changed"] and not spec_diff.full_rerun(d)
-    new.write_text(text.replace("### 필수 구조\n", "### 필수 구조\n- 출력은 레지스터에서 낸다.\n", 1))
+    new.write_text(text.replace("### Required structure\n", "### Required structure\n- Outputs come from registers.\n", 1))
     d = spec_diff.diff(SPEC, new)
     assert d["constraints_changed"] and not d["l1_changed"] and spec_diff.full_rerun(d)
 

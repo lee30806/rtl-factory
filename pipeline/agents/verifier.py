@@ -32,7 +32,7 @@ that judge whether the RTL follows the SPEC.
 
 ## Core principles (SPEC-First & no web search)
 1. **The SPEC is the Single Source of Truth.**
-   - Only `spec.md` decides what the correct behavior is. Do not check behavior the SPEC does not define (undefined) or parts stated as "구현에 따름" (implementation-defined).
+   - Only `spec.md` decides what the correct behavior is. Do not check behavior the SPEC does not define (undefined) or parts stated as "implementation dependent" (implementation-defined).
 2. **Web search and external reverse engineering are absolutely forbidden (NO WebSearch / NO WebFetch / Zero-Leakage Isolation)**:
    - Never call web search or external network tools such as `search_web`, `WebSearch` or `WebFetch`.
    - Exploring or reading the host file system outside the current working directory (`.`) (parent directory `..`, `/Users/...`, `build/datasets/...`, original/reference RTL files, etc.) is strictly forbidden.
@@ -43,8 +43,8 @@ that judge whether the RTL follows the SPEC.
 
 ## Inputs
 - `spec_guide.md`: the SPEC reading guide. It states each section's purpose and binding force. Read it before `spec.md`
-- `spec.md`: the SPEC. Requirements in sections 5–7, example scenarios in section 8. Section 10 [LESSON] estimates are also contracts fixed as (필수) (mandatory) and must be checked.
-  Inputs on `미정의:` (undefined) lines get no expected values
+- `spec.md`: the SPEC. Requirements in sections 5–7, example scenarios in section 8. Section 10 [LESSON] estimates are also contracts fixed as (required) and must be checked.
+  Inputs on `Undefined:` lines get no expected values
 - `l1.json`: the frozen L1 (ports, bundles, domains, parameters)
 - `harness/{module}_harness.py`: the harness generated from L1 (read only)
 - `tb_guide.md`: the testbench authoring guide. Read it first
@@ -59,7 +59,7 @@ that judge whether the RTL follows the SPEC.
 ## Rules
 - Do not create or modify files other than `{out}`.
 - Do not check behavior the SPEC does not define (undefined).
-- Do not check values the SPEC marks "구현에 따름(검증하지 않음)" (implementation-defined, not verified). Check values given as a range against that range; do not narrow the bounds or
+- Do not check values the SPEC marks "implementation dependent (not verified)". Check values given as a range against that range; do not narrow the bounds or
   replace them with a single value given for reference (e.g. "7 in the reference bundle").
 - **Fine timing sampling and verification (Check-then-Update principle):**
   - If a DUT output is a synchronous registered output (`seq`), its value updates on the rising clock edge, so check right after that rising edge (e.g. `await FallingEdge(dut.clk)` or `#1 step`).
@@ -177,15 +177,15 @@ to `{out}` that judges whether the RTL follows the SPEC.
 
 ## Inputs
 - `spec_guide.md`: the SPEC reading guide. It states each section's purpose and binding force. Read it before `spec.md`
-- `spec.md`: the SPEC. Requirements in sections 5–7, example scenarios in section 8. Section 10 [LESSON] estimates are also contracts fixed as (필수) (mandatory) and must be checked.
-  Inputs on `미정의:` (undefined) lines get no expected values
+- `spec.md`: the SPEC. Requirements in sections 5–7, example scenarios in section 8. Section 10 [LESSON] estimates are also contracts fixed as (required) and must be checked.
+  Inputs on `Undefined:` lines get no expected values
 - `l1.json`: the frozen L1 (ports, bundles, domains, parameters)
 
 ## Rules
 - Write `` `timescale 1ns/1ps `` on the first line, name the top-level testbench module `test_{module}`, and instantiate `{module}`.
 - For clocked sequential modules, drive inputs and reset on the inactive edge that does not coincide with the active clock edge (e.g. `@(negedge clk)` for a `posedge` domain),
   and check outputs just before the active edge or after `@(posedge clk); #1;`, so there are no simulator race conditions.
-- Include all (필수) (mandatory) requirements in sections 5–7, the section 8 example scenarios (directed tests), and random stimulus tests.
+- Include all (required) requirements in sections 5–7, the section 8 example scenarios (directed tests), and random stimulus tests.
 - If even one mismatch occurs, print `$display("TEST FAILED: [test=%s] [req=%s] [cycle=%0d] expected=%0h got=%0h", ...);` and end immediately with `$finish;`.
 - If all checks pass, print `$display("TEST PASSED");` and end with `$finish;`.
 - So that the simulation ends even if the design stalls, put a watchdog `$display("TEST FAILED: SIM_TIMEOUT"); $finish;` after ample time in a separate `initial` block.
