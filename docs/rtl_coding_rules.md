@@ -37,6 +37,7 @@ SVA (`assertions`) is not subject to this section. The Emitter wraps it in `` `i
 | Match widths. Implicit extension and truncation are errors. State them with casts (`4'(x)`), sized constants (`8'd1`) and slices | V3, lint |
 | A function reads and writes only arguments, local variables and constants. Pass module signals as arguments. Call only previously defined functions | V4 |
 | Do not read clocks in fragments. Do not use sensitivity lists | Emitter, V8 |
+| An output may pass a declared clock or reset port on unchanged (`forward`). Gating and division stay outside scope | V5, Emitter | a design that hands its clock to another part |
 
 ## 3. Reset
 

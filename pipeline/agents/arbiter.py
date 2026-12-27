@@ -130,6 +130,7 @@ The testbench is final and is not shown; `failure.json` says which part failed. 
   (timing such as latency and register stage counts included).
 
 Check Repair's claim against the prompt rather than accepting it.
+A failure report may be partial or mislabelled: the input or cycle it names need not be the one that produced the expected value (designs have latency, and testbench messages are hand written). Before concluding that the expected value contradicts the SPEC, derive it from the SPEC for the neighbouring inputs and cycles as well. `external_tb.trace` in `failure.json`, if present, lists the values at the design's own ports around the failure.
 
 Write `{out}`:
 {{"verdict": "spec_wrong | code_wrong | undetermined", "reqs": ["requirement ID or section N"], "reason": "why, citing the failing value or cycle",

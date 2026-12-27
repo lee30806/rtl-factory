@@ -428,6 +428,10 @@
         "reset": {
           "description": "Reset value of kind=reg outputs",
           "$ref": "#/$defs/sv"
+        },
+        "forward": {
+          "description": "Outputs only: this output is the named clock or reset port, unchanged",
+          "$ref": "#/$defs/ident"
         }
       },
       "allOf": [
@@ -445,7 +449,8 @@
           "then": {
             "properties": {
               "kind": false,
-              "reset": false
+              "reset": false,
+              "forward": false
             }
           }
         },

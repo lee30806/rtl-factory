@@ -91,3 +91,29 @@ CVDP context test files (46 records with `verif/` files) are not byte-identical 
 3. In step 7-1 add a verdict of its own that is not forced to `rtl_wrong`, one returned Repair that does not count against the limit of 3, and order it after step 7.
 4. Add to step 11: after two failed rounds, list estimates never changed (latency, stage count) and require one of them to be re-derived from the prompt.
 5. RTLLM (C4): build the header from the description with the HeaderWriter, or state in reports that the interface comes from the reference.
+
+## 5. Plan from the failures of the 2026-12-27 run (approved 2026-12-27, implemented, not measured on benchmarks)
+
+### Rules for every fix
+
+- A fix is a general capability or rule. State the class of designs it covers, not the problem that exposed it.
+- No benchmark problem names, signals or values in code, prompts or guides.
+- Test it with a new synthetic example, different from the problem that exposed it. The benchmark rerun is a measurement, not the acceptance test.
+- If no general form exists, do not fix it; report it.
+
+### Items
+
+| Item | General capability or rule | Class covered | Acceptance test |
+|---|---|---|---|
+| G1 | An output port may forward a declared clock or reset port unchanged. Gating, division and reading clocks in logic stay forbidden | Designs that pass a clock or reset on to another part | Synthetic design: validate, lint, simulate; gating is still rejected |
+| G2 | Judge and Repair treat a failure report as possibly partial or mislabelled: before calling the test wrong, derive the reported expected value from the SPEC for neighbouring cycles and inputs | Any design with latency, any testbench message | Synthetic delayed design with a message naming the wrong input |
+| G3 | Give Repair and its judge the candidate's own port trace around the failure. No testbench files, no reference. It reveals test stimulus, so reports must say so | Failures reported only as mismatch counts | Synthetic mismatch: trace holds only DUT ports |
+| G4 | When the prompt names a standard and its tables or rules are partial, the SPEC writer lists the missing cases, fills them from the standard and records each as an assumption | Codes, protocols, checksums, encodings | SPEC writer check on a synthetic partial table |
+
+Not fixed: a problem statement that contradicts the graded behaviour. Reports count it as a "problem statement defect"; no rule guesses the reference.
+
+Decision (user, 2026-12-27) for G3: allowed. Showing the stimulus values through the design's own port trace does not break the principle that grading files and the reference are never given.
+
+Implementation: G1 is the port field `forward` (`schema/ir.schema.json`, validator V5, emitter). G2 and G4 are prompt rules (`repair.py`, `arbiter.py`, `to_spec.py`). G3 is `experiments/bench/common/dut_trace.py`: a second simulation of the failed design with a recorder in a copy of its top module.
+
+Limits: G3 gives no trace for ChipVerilog problems graded only by equivalence. G2 and G4 change agent instructions, so only a benchmark run can show their effect. Reports state that the trace exposes testbench stimulus.

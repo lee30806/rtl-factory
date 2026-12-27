@@ -226,6 +226,9 @@ Write the 10-section SPEC to `{out}`. Write the SPEC text in English, even when 
     - Even for structures that downstream tools find hard to handle, such as dynamic resets (reset vector branches by `except_prefix`), compound initialization or special bus timing, do not arbitrarily reduce the original specification to constants or omit it; specify it fully in sections 5–7 and 9.
   - **Handling unreferenced phantom ports:**
     - For phantom ports that are declared in `header.sv` but never mentioned or driven in the `prompt.txt` text or the external testbench (e.g. a Verilog internal function argument mistakenly copied into the module header), keep the declaration in the section 3 interface table, but state that no unnecessary gating conditions are put on the core internal behavior.
+  - **Named standards with partial tables:** if `prompt.txt` names a published standard (a code, protocol, checksum or encoding) and gives only part of its
+    tables or rules, list the cases the text does not give, complete them from the standard, and record each completion in section 10 as
+    `- Q-xx [LESSON] ...` naming the standard. What `prompt.txt` states takes precedence; do not add cases from a standard it does not name.
 - Section 5 (`## 5. Functional requirements`): in the form `- REQ-01 (required) ...`, describe behavior with concrete numbers, conditions and timing so that every output port and input port
   appears at least once. Write every port name in backticks (`in`, `full`): the checker ignores a bare name that is also an English word.
   - **Important (`spec_gate` rule):** every port name in the section 3 interface table (for bundles, the bundle name or sub-signal name; excluding clocks and resets) must

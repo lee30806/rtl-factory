@@ -32,6 +32,7 @@ class Port:
     reset: str | None = None
     bundle: str | None = None
     derived: bool = False    # clock/reset port derived from domains
+    forward: str | None = None  # outputs only: clock or reset port passed on unchanged
 
 
 @dataclass(frozen=True)
@@ -92,9 +93,11 @@ class Module:
             if "bundle" in p:
                 self.bundles[p["bundle"]] = p
                 for s in p["signals"]:
-                    out.append(Port(s["name"], s["dir"], s["type"], p["domain"], s.get("kind"), s.get("reset"), p["bundle"]))
+                    out.append(Port(s["name"], s["dir"], s["type"], p["domain"], s.get("kind"), s.get("reset"), p["bundle"],
+                                    forward=s.get("forward")))
             else:
-                out.append(Port(p["name"], p["dir"], p["type"], p.get("domain"), p.get("kind"), p.get("reset")))
+                out.append(Port(p["name"], p["dir"], p["type"], p.get("domain"), p.get("kind"), p.get("reset"),
+                                forward=p.get("forward")))
         return out
 
     def port(self, name: str) -> Port | None:
@@ -184,7 +187,7 @@ class Module:
         return {f["name"]: [a["dir"] for a in f["args"]] for f in self.functions if f["kind"] == "task"}
 
 
-IMPL_PORT_FIELDS = ("kind", "reset")
+IMPL_PORT_FIELDS = ("kind", "reset", "forward")
 
 
 def frozen_l1(raw: dict) -> dict:

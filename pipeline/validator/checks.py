@@ -669,6 +669,18 @@ def v5_drivers(m: Module, library: dict[str, Module]) -> list[Issue]:
             if sink_self:
                 add(sink, f'connections/{c["id"]}')
     storage = m.storage()
+    sources = {p.name for p in m.ports if p.derived}
+    forwarded = {p.name: p for p in m.ports if p.forward}
+    for p in forwarded.values():
+        node = f"ports/{p.bundle or p.name}"
+        if p.forward not in sources:
+            out.append(Issue("V5", node, f"forward of {p.name} must name a clock or reset port of this module ({sorted(sources)}): {p.forward}"))
+        if p.kind == "reg":
+            out.append(Issue("V5", node, f"a forwarding output is a wire: {p.name}"))
+        add(p.name, node)
+        for b in m.blocks:
+            if p.name in b.get("reads", []):
+                out.append(Issue("V5", f'blocks/{b["id"]}', f"a forwarded clock or reset is not read in logic: {p.name}"))
     for p in m.ports:
         if p.dir == "input" and p.name in writers:
             out.append(Issue("V5", f"ports/{p.bundle or p.name}", f"write to an input port: {p.name}"))

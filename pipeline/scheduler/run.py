@@ -745,7 +745,7 @@ class Run:
 
     def external_evidence(self, ext_r: dict) -> dict:
         """Evidence attached to an external TB (grading) failure: undefined behaviors and which part failed. No testbench files."""
-        out: dict = {"spec_gaps": self.spec_gaps(), "external_tb": {k: ext_r[k] for k in ("stage", "diagnosis") if ext_r.get(k)}}
+        out: dict = {"spec_gaps": self.spec_gaps(), "external_tb": {k: ext_r[k] for k in ("stage", "diagnosis", "trace") if ext_r.get(k)}}
         out["external_tb"]["note"] = ("The external testbench is the grading criterion and is not shown; diagnosis says which part failed. The SPEC decides the correct "
                                       "behavior. If the failing input falls under spec_gaps, or the SPEC and the expected value differ, do not patch: request a SPEC change")
         return out

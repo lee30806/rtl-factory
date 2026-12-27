@@ -14,13 +14,14 @@ One module is one JSON file. The structure is JSON, and behavior is fragments in
 A Block Top without `instances` is a single-module design (the default): the Author writes L2 and L3 in the Block Top itself. A Block Top with `instances` has only instances, connections and synchronizer cells.
 
 Only three things may be changed in a frozen L1:
-- Adding `kind` (`reg` or `wire`) to an output port
+- Adding `kind` (`reg` or `wire`) or `forward` to an output port
 - Adding `reset` (reset value) to a `reg` output
 - Adding a `"local": true` parameter (a localparam inside the module)
 
 ## Names
 
 - Clock and reset ports (the main reset, and additional synchronous resets in `reset.extra`) come from `domains`. Do not list them in `ports`.
+- An output that only passes a clock or reset on is declared with `"forward": "<clock or reset port>"` on the output port (a wire, no block writes it). Gating or dividing a clock is not possible.
 - Fragments never read the clock. Reset ports may be read only by `comb` blocks (e.g. driving ready to 0 during reset). The Emitter wraps the reset branch of `seq` and `fsm`.
 - Signals of a bundle port are read and written by their own names (e.g. `s_axis_tvalid`).
 - The state register of an `fsm` block is `<state_name>_q`. Other blocks may read it.

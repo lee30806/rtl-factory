@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from experiments.bench.common import dut_trace
 from experiments.bench.common import env_fix
 from experiments.bench.common import ext_fix
 from experiments.bench.common.lec import yosys_lec
@@ -741,6 +742,8 @@ def run_and_score(item: BenchItem, run_dir: Path, eval_root: Path, spec_path: Pa
             # agents are told which part failed, never given testbench files or raw logs
             summary = ext_fix.sanitize_log_text(ext_fix.failure_summary(r), item)
             r = {**r, "log_tail": summary, "diagnosis": summary}
+            if r.get("stage") == "sim" and (trace := dut_trace.collect(item, sv_files, _top, eval_dir, r, evaluate_rtl)):
+                r["trace"] = trace
         return r
 
     use_ext_tb = ext_tb_fn if (co_verify or skip_verifier) else None

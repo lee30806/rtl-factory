@@ -356,6 +356,11 @@ def emit(m: Module, library: dict[str, Module] | None = None) -> Emitted:
                 w.line(f'  {RST_CELL} u_rst_sync_{d["name"]} (.clk({d["clock"]}), .rst_n({src}), .rst_n_sync({m.synced_reset(d["name"])}));')
             w.line()
 
+    for p in m.ports:
+        if p.forward:
+            w.line(f"  assign {p.name} = {p.forward};", frag=f"ports/{p.bundle or p.name}")
+            w.line()
+
     storage = m.storage()
     for b in m.blocks:
         if b["kind"] == "memory":

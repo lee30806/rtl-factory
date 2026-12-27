@@ -125,6 +125,8 @@ def _roundtrip_lines(results: list[BenchResult], s: dict[str, Any]) -> list[str]
         f"- **Total Items**: {n}",
         f"- **SPEC generation (R5 gate)**: {pct('spec_gate_pass')}",
         f"- **P11 completed (`pass`)**: {pct('pipeline_pass')}",
+        "- Repair and its judge receive a trace of the design's own ports around an external testbench failure, so testbench stimulus reaches them. "
+        "Do not compare these numbers with published benchmark results or with runs without the trace.",
         f"- **one round-trip equivalence (`pass@round1`, chosen candidate)**: {pct('bench_pass_chosen')} — of which {bounded} checked only by bounded BMC",
         f"- **one round-trip equivalence (any candidate)**: {pct('bench_pass_any')}",
         f"- **after R6 SPEC correction (`pass@r6`, chosen candidate)**: {pct('bench_pass_chosen_final')}",
