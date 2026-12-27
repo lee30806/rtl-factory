@@ -302,6 +302,23 @@ def _runner_file(src: Path) -> Path | None:
     return hits[0] if hits else None
 
 
+def bundle_used(text: str, files: list[Path], compiled: set[str]) -> str:
+    """text가 (거쳐서) 인스턴스하지만 어디에도 정의가 없는 모듈을 제공 파일에서 가져와 붙인다."""
+    provided: dict[str, str] = {}
+    for f in files:
+        if f.is_file():
+            for m in re.finditer(r"^[ \t]*module\s+(\w+)\b.*?^[ \t]*endmodule\b[^\n]*", f.read_text(encoding="utf-8", errors="replace"),
+                                 re.M | re.S):
+                provided.setdefault(m.group(1), m.group(0))
+    while True:
+        have = set(module_names(text)) | compiled
+        code = re.sub(r"//[^\n]*|/\*.*?\*/", "", text, flags=re.S)
+        used = [n for n in provided if n not in have and re.search(rf"^\s*{n}\s*(?:#\s*\(|\w+\s*(?:\[[^\]]*\]\s*)?\()", code, re.M)]
+        if not used:
+            return text
+        text += "".join(f"\n\n{provided[n]}" for n in used)
+
+
 def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int = 1800) -> dict[str, Any]:
     """채점 디렉터리에 하니스(src/)와 제공 RTL을 두고, 후보를 만들 파일 자리에 합쳐 넣은 뒤 cocotb 러너를 pytest로 돌린다."""
     if not shutil.which("iverilog"):
@@ -321,19 +338,9 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
         dst = eval_dir / p.relative_to(hdir)
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(p, dst)
-    text, dropped = merge_candidate([Path(p) for p in sv_files], modules_in_files(ctx_rtl))
-    cand_mods = set(module_names(text))
-    for p_str in x.get("target_context_rtl", []):
-        tp = Path(p_str)
-        if tp.is_file():
-            kept, _ = drop_modules(tp.read_text(encoding="utf-8", errors="replace"), cand_mods | modules_in_files(ctx_rtl))
-            if module_names(kept):
-                text = text + "\n\n" + kept
-                cand_mods |= set(module_names(kept))
     targets = x.get("targets") or [f"rtl/{item.top}.sv"]
     cand = eval_dir / targets[0]
     cand.parent.mkdir(parents=True, exist_ok=True)
-    cand.write_text(text, encoding="utf-8")
     # .env의 컨테이너 경로를 채점 디렉터리로 바꾼다. 만들 파일들은 합친 후보 하나로 대신한다
     env = dict(x.get("env", {}))
     srcs: list[str] = []
@@ -346,6 +353,19 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
             srcs.append(str(eval_dir / rel))
     if str(cand) not in srcs:
         srcs.insert(0, str(cand))
+    # 제공 모듈은 후보에서 모두 빼고, 소스 목록이 컴파일하지 않는 것만 후보가 쓰는 만큼 다시 담는다
+    compiled = modules_in_files([Path(p) for p in srcs if p != str(cand)])
+    text, dropped = merge_candidate([Path(p) for p in sv_files], modules_in_files(ctx_rtl))
+    cand_mods = set(module_names(text))
+    for p_str in x.get("target_context_rtl", []):
+        tp = Path(p_str)
+        if tp.is_file():
+            kept, _ = drop_modules(tp.read_text(encoding="utf-8", errors="replace"), cand_mods | modules_in_files(ctx_rtl))
+            if module_names(kept):
+                text = text + "\n\n" + kept
+                cand_mods |= set(module_names(kept))
+    text = bundle_used(text, ctx_rtl, compiled)
+    cand.write_text(text, encoding="utf-8")
     env["VERILOG_SOURCES"] = " ".join(srcs)
     env["PYTHONPATH"] = str(eval_dir / "src")
     env = {k: v.replace("/code/", f"{eval_dir}/").replace("/src", str(eval_dir / "src")) if k not in ("VERILOG_SOURCES", "PYTHONPATH") else v

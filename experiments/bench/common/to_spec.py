@@ -970,6 +970,43 @@ def ensure_header(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
     return res
 
 
+def add_table_ports(header: str, raw_header: str, prompt_text: str, top: str, lessons: list[str]) -> str:
+    """원문 입출력 표에는 있는데 헤더에 빠진 포트를 ANSI 헤더에 더한다 (RealBench sd_controller_wb: 채점 TB가 연결함).
+
+    Block Top의 표일 때만: 표의 포트 80% 이상이 헤더에 있고, 헤더 포트의 절반 이상이 표에 있어야 한다 (하위 모듈 표는 거른다).
+    방향이 input/output이고 폭이 숫자인 행만 더한다. 원래 헤더에 이름이 있으면 (ifdef로 빠진 것) 더하지 않는다."""
+    m = re.search(rf"\bmodule\s+{re.escape(top)}\b.*?\n\s*\)\s*;", header, re.S)
+    if not m:
+        return header
+    have = set(re.findall(r"^\s*(?:input|output|inout)\b[^\n]*?\b([A-Za-z_]\w*)\s*,?\s*(?://.*)?$", m.group(0), re.M))
+    if not have:
+        return header
+    new: dict[str, str] = {}
+    for block in re.findall(r"(?:^[ \t]*\|.*\n?)+", prompt_text, re.M):
+        rows = [[c.strip().strip("`*") for c in line.strip().strip("|").split("|")] for line in block.strip().splitlines()]
+        head = [c.lower() for c in rows[0]]
+        cols = {k: next((i for i, h in enumerate(head) if re.search(pat, h)), None)
+                for k, pat in (("dir", r"direction|port type|i/o|방향"), ("width", r"width|size|bit|폭"), ("name", r"name|signal|이름|신호"))}
+        if None in cols.values():
+            continue
+        ports = [(r[cols["dir"]].lower(), r[cols["name"]], r[cols["width"]]) for r in rows[2:] if len(r) == len(head)]
+        ports = [p for p in ports if p[0] in ("input", "output") and re.fullmatch(r"[A-Za-z_]\w*", p[1])]
+        matched = sum(name in have for _, name, _ in ports)
+        if not ports or matched < 0.8 * len(ports) or matched < 0.5 * len(have):
+            continue
+        for d, name, width in ports:
+            if name not in have and width.isdigit() and int(width) > 0 and not re.search(rf"\b{re.escape(name)}\b", raw_header):
+                rng = f" [{int(width) - 1}:0]" if int(width) > 1 else ""
+                new.setdefault(name, f"    {d}{rng} {name}")
+    if not new:
+        return header
+    lessons.append(f"[헤더 보충] 원문 입출력 표에 있으나 header.sv에 없던 포트를 더함: {', '.join(new)} (표의 방향·폭 기준, 사용자 확인 필요).")
+    body = header[m.start():m.end()]
+    cut = body.rfind(")")
+    body = body[:cut].rstrip() + ",\n" + ",\n".join(new.values()) + "\n" + body[cut:]
+    return header[:m.start()] + body + header[m.end():]
+
+
 def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]:
     """모듈 헤더 SV와 프롬프트에서 Block Top L1과 2~4절 마크다운 표(`tables.md`), `notes.json`을 결정론적으로 추출한다."""
     work_dir = Path(work_dir)
@@ -998,6 +1035,7 @@ def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]
                     incs.append(ln)
         if incs:
             clean_hdr = "\n".join(incs) + "\n" + clean_hdr
+    clean_hdr = add_table_ports(clean_hdr, raw_text, item.prompt_text, item.top, lessons)
     (work_dir / "header.sv").write_text(clean_hdr, encoding="utf-8")
 
     # 클럭 에지·리셋 극성/동기는 프롬프트와 헤더로만 정한다. 정답 RTL(reference_rtl)에서 힌트를 뽑지 않는다 (엔진 간 공정 비교)

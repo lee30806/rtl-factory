@@ -254,3 +254,21 @@ def test_enable_from_another_source_and_comb_source_are_rejected():
     out = _bseq("out", ["q2"], ["y"], "y <= {4{q2}};")
     wire = {"name": "w", "kind": "wire", "type": "logic"}
     assert _v8_errors(_cdc_module([comb, sync, out], [wire, _breg("q1"), _breg("q2")]))
+
+
+def test_memory_may_be_read_by_comb_but_not_across_domains():
+    """메모리를 comb로 읽는 것(비동기 읽기)은 허용하고, 읽은 값은 읽기 포트 도메인의 신호가 된다."""
+    from pipeline.validator.structure import v8_domain
+
+    def build(dst_domain):
+        mem = {"id": "u_mem", "kind": "memory", "name": "ram", "word_type": "logic [3:0]", "depth": 4, "impl": "inferred",
+               "ports": [{"name": "w", "kind": "write", "domain": "a"}, {"name": "r", "kind": "read", "domain": "b"}]}
+        rd = {"id": "rd", "kind": "comb", "reads": ["ram", "ra"], "writes": ["q"], "body": "q = ram[ra];"}
+        regs = [_breg("ra", "logic [1:0]"), {"name": "q", "kind": "wire", "type": "logic [3:0]"}]
+        use = {"id": "use", "kind": "seq", "domain": dst_domain, "reads": ["q"], "writes": ["z"], "body": "z <= q;"}
+        z = {"name": "z", "kind": "reg", "type": "logic [3:0]", "domain": dst_domain, "reset": "'0"}
+        hold = _bseq("hold", [], ["ra", "y"], "ra <= '0;\ny <= '0;")
+        return _cdc_module([mem, rd, use, hold], regs + [z])
+
+    assert [i.message for i in v8_domain(build("b"), {}) if i.severity == "error"] == []
+    assert any("q" in i.message for i in v8_domain(build("a"), {}) if i.severity == "error")

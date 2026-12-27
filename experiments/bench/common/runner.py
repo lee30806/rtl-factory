@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from experiments.bench.common import env_fix
 from experiments.bench.common import ext_fix
 from experiments.bench.common.lec import yosys_lec
 from experiments.bench.common.modules import module_names
@@ -181,9 +182,9 @@ def run_pipeline_unattended(
 
 
 def header_directives(item: BenchItem) -> str:
-    """문제 헤더의 `define 줄. rtl-factory가 방출하는 Block Top 파일에 그대로 넣는다 (Run.directives).
+    """문제 헤더의 전처리 줄(`define, `include, `timescale). rtl-factory가 방출하는 Block Top 파일에 그대로 넣는다 (Run.directives).
     채점기는 후보를 고치지 않는다: 매크로 정의는 생성 쪽이 넣어야 한다 (단독 생성도 같은 조건)."""
-    return "\n".join(ln.strip() for ln in _read_header_text(item.header_sv).splitlines() if re.match(r"\s*`define\b", ln))
+    return env_fix.header_lines(item, _read_header_text(item.header_sv))
 
 
 def extract_candidate_rtl(run_dir: Path, candidate_idx: int, out_rtl_dir: Path, cells: list[Path] | None = None,
@@ -274,6 +275,19 @@ def has_external_tb(item: BenchItem) -> bool:
 
 
 def evaluate_rtl(item: BenchItem, sv_files: list[Path], eval_dir: Path) -> dict[str, Any]:
+    """외부 채점 결과에 실패 원인(env_fix.failure_cause)을 cause로 붙인다."""
+    r = _evaluate_rtl(item, sv_files, eval_dir)
+    if not r.get("ok"):
+        r["cause"] = env_fix.failure_cause(item, r, compile_log(eval_dir), _read_header_text(item.header_sv))
+    return r
+
+
+def compile_log(eval_dir: Path) -> str:
+    return "\n".join(f.read_text(encoding="utf-8", errors="replace")[-20000:]
+                     for name in ("compile.log", "sim.log") for f in sorted(Path(eval_dir).rglob(name)))
+
+
+def _evaluate_rtl(item: BenchItem, sv_files: list[Path], eval_dir: Path) -> dict[str, Any]:
     """방출된 후보 SV 파일들을 외부 테스트벤치(iverilog) 또는 Yosys LEC로 채점한다."""
     eval_dir = Path(eval_dir).resolve()
     eval_dir.mkdir(parents=True, exist_ok=True)
@@ -737,7 +751,7 @@ def run_and_score(item: BenchItem, run_dir: Path, eval_root: Path, spec_path: Pa
     tb_files = external_tb_files(item)
 
     def ext_tb_fn(sv_files, _top, eval_dir):
-        r = evaluate_rtl(item, sv_files, eval_dir)
+        r = env_fix.graded(item, sv_files, eval_dir, run_dir, evaluate_rtl, roles, isolate)
         if not r.get("ok"):
             r = {
                 **r,
@@ -787,7 +801,7 @@ def run_and_score(item: BenchItem, run_dir: Path, eval_root: Path, spec_path: Pa
         bench_eval: dict[str, Any] = {"ok": False, "skipped": "IR 미생성"}
         ppa_info: dict[str, Any] | None = None
         if sv_files:
-            bench_eval = evaluate_rtl(item, sv_files, eval_root / ckey / "tb")
+            bench_eval = env_fix.graded(item, sv_files, eval_root / ckey / "tb", run_dir, evaluate_rtl, roles, isolate)
             if (bench_eval.get("ok") or pipe_ok) and not rep.get("sim_model"):
                 ppa_info = evaluate_ppa(sv_files, item.top, eval_root / ckey / "ppa")
 
@@ -814,7 +828,7 @@ def run_and_score(item: BenchItem, run_dir: Path, eval_root: Path, spec_path: Pa
         else:
             rtl_files = sorted((run_dir / "rtl").glob("*.sv"))
             if rtl_files:
-                ev = evaluate_rtl(item, rtl_files, eval_root / "chosen" / "tb")
+                ev = env_fix.graded(item, rtl_files, eval_root / "chosen" / "tb", run_dir, evaluate_rtl, roles, isolate)
                 bench_pass_chosen = bool(ev.get("ok"))
                 ppa_chosen = evaluate_ppa(rtl_files, item.top, eval_root / "chosen" / "ppa")
 
@@ -880,6 +894,8 @@ def ext_fix_trigger(item: BenchItem, scored: dict[str, Any]) -> str | None:
     evals = [c["bench_eval"] for c in scored["candidates"].values()]
     if evals and all(e.get("status") in ("equivalence_timeout", "reference_fail") for e in evals):
         return None   # 채점 도구가 판정하지 못함: SPEC을 고쳐도 판정이 생기지 않는다
+    if evals and all(e.get("cause") in ("submission", "grading") for e in evals):
+        return None   # 설계가 아니라 환경 문제: SPEC 수정 대상이 아니다
     if scored["bench_pass_any"]:
         return "internal_mismatch"
     if any(c["bench_eval"].get("stage") for c in scored["candidates"].values()):

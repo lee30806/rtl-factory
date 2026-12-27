@@ -838,3 +838,19 @@ def test_ext_fix_stops_when_grader_cannot_decide():
         assert runner.sim_timed_out(scored(stage="sim_timeout")) and not runner.sim_timed_out(scored(stage="sim"))
     finally:
         runner.has_external_tb = runner_has_tb
+
+
+def test_table_ports_missing_from_header_are_added_only_for_the_top_table():
+    """원문 Block Top 표에만 있는 포트는 헤더에 더하고, 하위 모듈 표나 헤더의 ifdef로 빠진 이름은 더하지 않는다."""
+    from experiments.bench.common.to_spec import add_table_ports
+
+    header = "module t (\n    input clk,\n    input [7:0] a,\n    output y\n);\nendmodule\n"
+    table = lambda rows: "| Port Type | Width | Name | Description |\n| --- | --- | --- | --- |\n" + "".join(
+        f"| {d} | {w} | {n} | x |\n" for d, w, n in rows)
+    top = [("Input", "1", "clk"), ("Input", "8", "a"), ("Output", "1", "y"), ("Output", "16", "en_reg")]
+    lessons: list[str] = []
+    out = add_table_ports(header, header, table(top + [("Output", "1", "extra")] * 0 + [("Input", "1", "clk")]), "t", lessons)
+    assert "output [15:0] en_reg\n);" in out and "output y,\n" in out and "en_reg" in lessons[0]
+    sub = [("Input", "1", "clk"), ("Output", "1", "s1"), ("Output", "1", "s2")]
+    assert add_table_ports(header, header, table(sub), "t", []) == header
+    assert add_table_ports(header, header + "// en_reg", table(top + [("Input", "1", "clk")]), "t", []) == header

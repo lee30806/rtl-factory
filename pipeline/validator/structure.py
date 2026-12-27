@@ -268,6 +268,8 @@ def signal_domains(m: Module, library: dict[str, Module]) -> tuple[dict[str, set
     for name, s in m.storage().items():
         if s.kind == "reg":
             dom[name] = {s.domain}
+    for name in m.memories():   # comb로 읽은 값은 읽기 포트 도메인의 신호다
+        dom[name] = set(m.memory_domains(name, "read"))
     for b in m.blocks:
         if b["kind"] == "cdc_sync":
             dom[b["dst"]] = {b["dst_domain"]}
@@ -350,8 +352,8 @@ def v8_domain(m: Module, library: dict[str, Module]) -> list[Issue]:
                 out.append(Issue("V8", node, f"리셋 포트는 comb 블록에서만 읽음 (seq와 fsm은 Emitter가 리셋 분기를 씌움): {r}"))
         reads = [r for r in reads if r not in resets]
         for r in [r for r in reads if r in mems]:
-            if b["kind"] != "seq" or b["domain"] not in m.memory_domains(r, "read"):
-                out.append(Issue("V8", node, f'메모리는 읽기 포트 도메인({sorted(m.memory_domains(r, "read"))})의 seq 블록에서만 읽음: {r}'))
+            if b["kind"] != "comb" and (b["kind"] != "seq" or b["domain"] not in m.memory_domains(r, "read")):
+                out.append(Issue("V8", node, f'메모리는 읽기 포트 도메인({sorted(m.memory_domains(r, "read"))})의 seq 블록이나 comb 블록에서 읽음: {r}'))
         reads = [r for r in reads if r not in mems]
         if b["kind"] in ("seq", "fsm"):
             for r in reads:

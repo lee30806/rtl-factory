@@ -127,8 +127,9 @@ def to_item(rec: dict, raw_root: Path, src_root: Path) -> BenchItem:
     stimulus = [rel for rel in tb if rel.endswith("_stimulus_gen.sv")]
     refs = [rel for rel in tb if rel.endswith("_ref.sv")] + (["ref/gold.v"] if "ref/gold.v" in h["files"] else [])
     # 후보가 쓸 수 있는 셀: 시스템 레벨의 하위 모듈과 TB 쪽 라이브러리(sirv_gnrl_* 등). defines·config는 include 파일이라 뺀다
-    raw_cells = [rel for rel in h["files"] if rel.startswith("rtl/submodules/")]
-    raw_cells += [rel for rel in tb if _is_tb_side(rel) and not re.search(r"defines|config", Path(rel).name)]
+    # 같은 모듈이 두 곳에 있으면 채점이 컴파일하는 TB 쪽 판본을 설계에 보여준다 (앞의 것이 남는다)
+    raw_cells = [rel for rel in tb if _is_tb_side(rel) and not re.search(r"defines|config", Path(rel).name)]
+    raw_cells += [rel for rel in h["files"] if rel.startswith("rtl/submodules/")]
     seen_mods: set[str] = set()
     cells = []
     for rel in raw_cells:
@@ -188,7 +189,9 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
     cand = eval_dir / f"{item.top}.sv"
     cand.write_text(text, encoding="utf-8")
     tb_top = x.get("tb_top", "tb")
-    files = [str(cand), *[str(Path(p)) for p in item.eval.tb_files], *[str(p) for p in refs], *[str(p) for p in tb_side]]
+    # 공식 Makefile은 `*v`를 이름순으로 컴파일한다. 정의를 include하는 정답(_ref)이 TB보다 앞에 와야 TB가 매크로를 본다
+    files = sorted([str(cand), *[str(Path(p)) for p in item.eval.tb_files], *[str(p) for p in refs], *[str(p) for p in tb_side]],
+                   key=lambda f: Path(f).name)
     incs = [f"-I{i}" for i in [str(eval_dir), *item.incdirs, str(hdir / "tb"), str(hdir / "rtl" / "include")]]
     cmd = ["verilator", *VERILATOR_FLAGS, *incs, "--Mdir", str(eval_dir / "obj_dir"), "--top", tb_top, *files]
     try:

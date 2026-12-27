@@ -708,7 +708,7 @@ class Run:
                     rule = "SIM_TIMEOUT" if stage == "sim_timeout" else "AssertionError"
                     msg = ext_r.get("log_tail") or ext_r.get("error") or "외부 테스트벤치 실패"
                     findings = [{"test": "external_tb", "rule": rule, "message": str(msg)[:800], **self.external_evidence(ext_r)}]
-                e2.append({"verifier": "ext", "ok": ext_ok, "findings": findings, "out": str(ext_dir),
+                e2.append({"verifier": "ext", "ok": ext_ok, "cause": ext_r.get("cause"), "findings": findings, "out": str(ext_dir),
                            "is_external": True,
                            "grader_defect": "" if ext_ok else str(ext_r.get("grader_defect") or "")})
         ext_entry = next((x for x in e2 if x.get("verifier") == "ext"), None)
@@ -1082,6 +1082,10 @@ class Run:
                 tried.append(mod)
                 if st["repairs"] >= limit:
                     stop = dict(status="failed", reason=f"{mod}: Repair 상한 {limit}회")
+                    break
+                if cause := env_cause(vres):   # 설계가 아니라 환경 문제: Repair 횟수를 쓰지 않는다
+                    self.review("ENV_FAILURE", f"{gname} 후보 {c}: 외부 채점 실패 원인이 {cause} 환경 (설계는 고치지 않음)", vres.get("dir", ""))
+                    stop = dict(status="failed", reason=f"{mod}: {cause} 환경 문제")
                     break
                 block = None if len(mods) == 1 else {
                     "top": top_ir["module"], "instances": top_ir.get("instances", []), "connections": top_ir.get("connections", []),
@@ -1525,6 +1529,15 @@ def external_files(m: Module) -> list[Path]:
     """external 모듈의 등록 RTL 파일 (절대 경로, 또는 IR 파일 기준 상대 경로). 실제로 존재하는 파일만 돌려준다."""
     base = m.path.parent if m.path else Path.cwd()
     return [p for f in m.raw.get("rtl_files", []) if (p := (Path(f) if Path(f).is_absolute() else base / f).resolve()).is_file()]
+
+
+def env_cause(vres: dict) -> str | None:
+    """실패가 외부 TB 하나뿐이고 그 원인이 환경이면 그 원인 (submission, grading)."""
+    failed = [x for x in vres.get("e2", []) if not x.get("ok")]
+    causes = {x.get("cause") for x in failed}
+    if failed and all(x.get("verifier") == "ext" for x in failed) and causes <= {"submission", "grading"} and not vres.get("e1"):
+        return sorted(causes)[0]
+    return None
 
 
 def with_directives(text: str, is_top: bool, directives: str) -> str:

@@ -62,6 +62,8 @@ You do not write behavior (L2, L3). The Author writes that for each module.
    instances to create, or when you must instantiate a provided cell. A design being large or having several functions is not a request.
    The rest of these steps about submodules applies only to that case. A Block Top that has instances cannot have behavior blocks (only the synchronizer cells
    `cdc_sync` and `cdc_fifo`), so then all behavior goes into submodules (role `module`), split neither too large nor too fine.
+   There is only one level: every submodule is instantiated by the Block Top itself. If the SPEC asks for a module inside a submodule, do not declare
+   the inner one; its behavior is written inside the enclosing submodule.
 2. For each submodule, write an IR containing only L1 (module, role, params, domains, ports) to `out/ir/<module>.ir.json`.
 3. Write the Block Top IR to `out/ir/{top}.ir.json`. Keep the L1 of `block_top.json` as-is and add `instances` (parameter bindings, domain_map) and
    `connections`. If bundles have the same protocol, connect them at once by bundle name (e.g. `self.s_axis` → `u_core.s_axis`).
@@ -385,7 +387,8 @@ def check(block_top_l1: dict, max_modules: int | None = None, latency: int | Non
         # 단일 모듈(인스턴스 없음)은 Author가 동작을 쓰기 전이므로 하위 모듈 L1처럼 V3까지만 본다
         errs += [f"{top}: {i}" for i in errors(validate(Module(top_ir), lib, upto=10 if top_ir.get("instances") else 3))]
         used = {i["module"] for i in top_ir.get("instances", [])}
-        errs += [f"쓰이지 않는 하위 모듈: {n}" for n in children if n not in used]
+        errs += [f"쓰이지 않는 하위 모듈: {n} (하위 모듈은 Block Top이 직접 인스턴스하는 한 단계만 둔다. 다른 하위 모듈 안에 두는 모듈은 "
+                 "선언하지 말고 그 동작을 감싸는 하위 모듈에 쓴다)" for n in children if n not in used]
         errs += packed_ports(top_ir, children)
         errs += dangling_instances(top_ir, children)
         errs += stage_budget_errors(top_ir, work, latency)
