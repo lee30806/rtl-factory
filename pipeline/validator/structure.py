@@ -155,6 +155,7 @@ def feedthrough_paths(m: Module, library: dict[str, Module], rule: list[tuple[st
 
 # ---------------------------------------------------------------- V6
 def _top_level_items(body: str):
+    """(parse tree, top-level statements). The statements point into the tree but do not keep it alive, so hold the tree while reading them."""
     t = pyslang.SyntaxTree.fromText(f"module __v6; always_comb begin\n{body}\nend endmodule")
     found = []
 
@@ -165,14 +166,15 @@ def _top_level_items(body: str):
         return pyslang.VisitAction.Advance
 
     t.root.visit(visit)
-    return found
+    return t, found
 
 
 def _first_full_writes(body: str, tasks: dict[str, list[str]]) -> dict[str, bool]:
     """Signal → whether the first top-level statement writing it is an unconditional full assignment. An output argument (a single name) of a task call is a full assignment too
     (whether the task body first assigns the output argument unconditionally is checked on the task side)."""
     first: dict[str, bool] = {}
-    for item in _top_level_items(body):
+    tree, items = _top_level_items(body)   # tree stays referenced until the loop ends
+    for item in items:
         writes, _, _, _ = _block_usage(item, tasks)
         plain: set[str] = set()
         if str(item.kind).endswith("ExpressionStatement"):

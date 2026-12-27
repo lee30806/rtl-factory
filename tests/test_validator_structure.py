@@ -272,3 +272,23 @@ def test_memory_may_be_read_by_comb_but_not_across_domains():
 
     assert [i.message for i in v8_domain(build("b"), {}) if i.severity == "error"] == []
     assert any("q" in i.message for i in v8_domain(build("a"), {}) if i.severity == "error")
+
+
+def test_latch_check_keeps_its_parse_tree_while_reading_it(monkeypatch):
+    """The statements read by the latch check point into a parse tree. If the tree is freed, later parses reuse the memory and other names are read."""
+    import gc
+
+    import pyslang
+
+    from pipeline.validator import structure
+
+    body = "\n".join(f"s{i} = a{i} & b{i};\nif (c) s{i} = d{i};" for i in range(20))
+    original, held = structure._block_usage, []
+
+    def churn_then_read(node, tasks=None):
+        gc.collect()
+        held.extend(pyslang.SyntaxTree.fromText(f"module o{j}; always_comb begin\n{body.replace('s', 'zz')}\nend endmodule") for j in range(3))
+        return original(node, tasks)
+
+    monkeypatch.setattr(structure, "_block_usage", churn_then_read)
+    assert structure._first_full_writes(body, {}) == {f"s{i}": True for i in range(20)}
