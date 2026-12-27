@@ -87,7 +87,7 @@ def isolate(cmd: list[str], deny: list[Path], allow: list[Path], readonly: list[
     Isolation is enforced by the file system, not by instructions. If there is no means, do not run."""
     if sys.platform == "darwin" and shutil.which("sandbox-exec"):
         return ["sandbox-exec", "-p", sandbox_profile(deny, allow, readonly), *cmd]
-    raise IsolationUnavailable("이 OS에서 쓸 격리 수단이 없음 (macOS sandbox-exec. Linux는 bubblewrap 등으로 추가 예정)")
+    raise IsolationUnavailable("no isolation mechanism is available on this OS (macOS sandbox-exec. Linux to be added with bubblewrap etc.)")
 
 
 def run_agent(cfg: AgentConfig, workdir: Path, task: str, extra: dict[str, str] | None = None,
@@ -170,7 +170,7 @@ def snapshot(root: Path, exclude: tuple[str, ...]) -> dict[str, str]:
 
 def scope_violations(before: dict[str, str], after: dict[str, str]) -> list[str]:
     """Files created, changed or deleted outside the write scope."""
-    changed = [f"수정: {k}" for k in before if k in after and before[k] != after[k]]
-    removed = [f"삭제: {k}" for k in before if k not in after]
-    added = [f"추가: {k}" for k in after if k not in before]
+    changed = [f"modified: {k}" for k in before if k in after and before[k] != after[k]]
+    removed = [f"removed: {k}" for k in before if k not in after]
+    added = [f"added: {k}" for k in after if k not in before]
     return changed + removed + added

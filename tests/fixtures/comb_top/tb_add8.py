@@ -18,7 +18,7 @@ class Model:
 def add_ok(s, c):
     want = s["a"] + s["b"] + s["cin"]
     if (s["sum"], s["cout"]) != (want & 0xFF, want >> 8):
-        return f'a={s["a"]} b={s["b"]} cin={s["cin"]}: sum={s["sum"]} cout={s["cout"]}, 기대 {want & 0xFF}, {want >> 8}'
+        return f'a={s["a"]} b={s["b"]} cin={s["cin"]}: sum={s["sum"]} cout={s["cout"]}, expected {want & 0xFF}, {want >> 8}'
     return None
 
 

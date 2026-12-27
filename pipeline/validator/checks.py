@@ -49,7 +49,7 @@ class Issue:
     severity: str = "error"  # error | warning
 
     def __str__(self) -> str:
-        tag = self.stage if self.severity == "error" else f"{self.stage} 경고"
+        tag = self.stage if self.severity == "error" else f"{self.stage} warning"
         return f"[{tag}] {self.node}: {self.message}"
 
 
@@ -81,9 +81,9 @@ def v1_schema(m: Module) -> list[Issue]:
 
     def claim(name: str, node: str) -> None:
         if name in SV_KEYWORDS:
-            out.append(Issue("V1", node, f"SV 예약어는 이름으로 쓸 수 없음: {name}"))
+            out.append(Issue("V1", node, f"an SV reserved word cannot be used as a name: {name}"))
         if name in names:
-            out.append(Issue("V1", node, f"이름 중복: {name} (먼저 쓰인 곳: {names[name]})"))
+            out.append(Issue("V1", node, f"duplicate name: {name} (first used at: {names[name]})"))
         else:
             names[name] = node
 
@@ -121,25 +121,25 @@ def v1_schema(m: Module) -> list[Issue]:
         for v in [*f["args"], *f.get("vars", [])]:
             node = f'functions/{f["name"]}/{v["name"]}'
             if v["name"] in SV_KEYWORDS:
-                out.append(Issue("V1", node, f'SV 예약어는 이름으로 쓸 수 없음: {v["name"]}'))
+                out.append(Issue("V1", node, f'an SV reserved word cannot be used as a name: {v["name"]}'))
             elif v["name"] in local:
-                out.append(Issue("V1", node, f'인자·지역 변수 이름 중복: {v["name"]}'))
+                out.append(Issue("V1", node, f'duplicate argument/local variable name: {v["name"]}'))
             elif v["name"] in names:
-                out.append(Issue("V1", node, f'인자·지역 변수 이름이 모듈의 이름과 겹침: {v["name"]} ({names[v["name"]]})'))
+                out.append(Issue("V1", node, f'argument/local variable name clashes with another name in the module: {v["name"]} ({names[v["name"]]})'))
             local.add(v["name"])
     ids: set[str] = set()
     for b in m.blocks:
         for nid in [b["id"]] + [t["id"] for t in b.get("transitions", [])]:
             if nid in ids:
-                out.append(Issue("V1", f"blocks/{b['id']}", f"id 중복: {nid}"))
+                out.append(Issue("V1", f"blocks/{b['id']}", f"duplicate id: {nid}"))
             ids.add(nid)
     for c in m.connections:
         if c["id"] in ids:
-            out.append(Issue("V1", f'connections/{c["id"]}', f'id 중복: {c["id"]}'))
+            out.append(Issue("V1", f'connections/{c["id"]}', f'duplicate id: {c["id"]}'))
         ids.add(c["id"])
     for a in m.assertions:
         if a["id"] in ids:
-            out.append(Issue("V1", f'assertions/{a["id"]}', f'id 중복: {a["id"]}'))
+            out.append(Issue("V1", f'assertions/{a["id"]}', f'duplicate id: {a["id"]}'))
         ids.add(a["id"])
     return out
 
@@ -179,14 +179,14 @@ def v2_refs(m: Module, library: dict[str, Module]) -> list[Issue]:
 
     def dom(d, node):
         if d is not None and d not in doms:
-            out.append(Issue("V2", node, f"정의되지 않은 도메인: {d}"))
+            out.append(Issue("V2", node, f"undefined domain: {d}"))
 
     out += _domain_relations(m)
     for b in m.blocks:   # standard cells (stubs/) operate only on the rising edge
         if b["kind"] in ("cdc_sync", "cdc_fifo"):
             negs = [b[k] for k in ("src_domain", "dst_domain") if m.domains.get(b.get(k) or "", {}).get("edge") == "neg"]
             if negs:
-                out.append(Issue("V2", f'blocks/{b["id"]}', f"동기화 셀은 상승 에지 도메인 사이에만 둠 (하강 에지 도메인: {negs})"))
+                out.append(Issue("V2", f'blocks/{b["id"]}', f"synchronizer cells go only between rising edge domains (falling edge domain: {negs})"))
     tri = {}
     for b in m.blocks:
         if b["kind"] == "tristate":
@@ -194,14 +194,14 @@ def v2_refs(m: Module, library: dict[str, Module]) -> list[Issue]:
     for port in m.ports:
         if port.dir == "inout":
             if m.role not in ("top", "block_top"):
-                out.append(Issue("V2", f"ports/{port.bundle or port.name}", f"inout 포트는 top과 block_top에만 둠 (하위 모듈은 o, oe, i로 나눔): {port.name}"))
+                out.append(Issue("V2", f"ports/{port.bundle or port.name}", f"inout ports are only allowed in top and block_top (split into o, oe, i in submodules): {port.name}"))
             elif port.bundle:
-                out.append(Issue("V2", f"ports/{port.bundle}", f"inout 포트는 번들에 넣지 않음: {port.name}"))
+                out.append(Issue("V2", f"ports/{port.bundle}", f"inout ports are not put in bundles: {port.name}"))
             elif len(tri.get(port.name, [])) != 1:
                 out.append(Issue("V2", f"ports/{port.name}", f"an inout port must be handled by one tristate block: {port.name} ({tri.get(port.name, [])})"))
     for b in m.blocks:
         if b["kind"] == "tristate" and m.role not in ("top", "block_top"):
-            out.append(Issue("V2", f'blocks/{b["id"]}', "tristate 블록은 top과 block_top에만 둠"))
+            out.append(Issue("V2", f'blocks/{b["id"]}', "tristate blocks are only allowed in top and block_top"))
     for port in m.ports:
         if not port.derived:
             dom(port.domain, f"ports/{port.bundle or port.name}")
@@ -220,27 +220,27 @@ def v2_refs(m: Module, library: dict[str, Module]) -> list[Issue]:
             dom(b["src_domain"], node)
             for k, pool in (("src", readable), ("dst", storage)):
                 if b[k] not in pool:
-                    out.append(Issue("V2", node, f"{k}가 가리키는 신호가 없음: {b[k]}"))
+                    out.append(Issue("V2", node, f"the signal {k} points to does not exist: {b[k]}"))
             types = {k: (storage[b[k]].type if b[k] in storage else next((p.type for p in m.ports if p.name == b[k]), None))
                      for k in ("src", "dst")}
             norm = {k: "".join(v.split()) if v else None for k, v in types.items()}
             if b["style"] in ("2ff", "pulse") and any(v not in (None, "logic", "bit") for v in norm.values()):
-                out.append(Issue("V2", node, f'{b["style"]}는 1비트만 동기화함. 여러 비트는 gray 코드로 만든 뒤 style "gray"를 '
-                                             f"쓰거나 cdc_fifo를 씀: {types}"))
+                out.append(Issue("V2", node, f'{b["style"]} synchronizes 1 bit only. For several bits, convert to Gray code and use style "gray" '
+                                             f"or use cdc_fifo: {types}"))
             if b["style"] == "pulse" and b["src_domain"] is None:
-                out.append(Issue("V2", node, "pulse는 보내는 쪽 클럭으로 토글을 만들므로 src_domain이 있어야 함"))
+                out.append(Issue("V2", node, "pulse makes a toggle with the sending clock, so src_domain is required"))
             if b["style"] == "gray" and None not in norm.values() and norm["src"] != norm["dst"]:
-                out.append(Issue("V2", node, f"gray 동기화의 src와 dst 타입이 다름: {types}"))
+                out.append(Issue("V2", node, f"src and dst types of a gray synchronizer differ: {types}"))
         if b["kind"] == "tristate":
             dom(b["domain"], node)
             pad = m.port(b["pad"])
             if pad is None or pad.dir != "inout":
-                out.append(Issue("V2", node, f'pad는 inout 포트여야 함: {b["pad"]}'))
+                out.append(Issue("V2", node, f'pad must be an inout port: {b["pad"]}'))
             for k in ("o", "oe"):
                 if k in b and b[k] not in readable:
-                    out.append(Issue("V2", node, f"{k}가 가리키는 신호가 없음: {b[k]}"))
+                    out.append(Issue("V2", node, f"the signal {k} points to does not exist: {b[k]}"))
             if b["i"] not in storage:
-                out.append(Issue("V2", node, f'i가 가리키는 신호가 없음 (내부 wire 신호 또는 출력 포트): {b["i"]}'))
+                out.append(Issue("V2", node, f'the signal i points to does not exist (an internal wire signal or an output port): {b["i"]}'))
 
             def ttyp(n):
                 t = storage[n].type if n in storage else next((p.type for p in m.ports if p.name == n), None)
@@ -248,71 +248,71 @@ def v2_refs(m: Module, library: dict[str, Module]) -> list[Issue]:
             want = ttyp(b["pad"])
             for k in ("o", "i"):
                 if k in b and None not in (want, ttyp(b[k])) and ttyp(b[k]) != want:
-                    out.append(Issue("V2", node, f"{k}의 타입이 pad와 다름: {ttyp(b[k])} vs {want}"))
+                    out.append(Issue("V2", node, f"type of {k} differs from pad: {ttyp(b[k])} vs {want}"))
             if None not in (want, ttyp(b["oe"])) and ttyp(b["oe"]) not in ("logic", "bit", want):
-                out.append(Issue("V2", node, f'oe는 1비트이거나 pad와 같은 폭이어야 함: {ttyp(b["oe"])}'))
+                out.append(Issue("V2", node, f'oe must be 1 bit or as wide as pad: {ttyp(b["oe"])}'))
         if b["kind"] == "cdc_fifo":
             dom(b["src_domain"], node)
             dom(b["dst_domain"], node)
             for side, k, pool in (("src", "valid", readable), ("src", "data", readable), ("dst", "ready", readable),
                                   ("src", "ready", storage), ("dst", "valid", storage), ("dst", "data", storage)):
                 if b[side][k] not in pool:
-                    out.append(Issue("V2", node, f'{side}.{k}가 가리키는 신호가 없음: {b[side][k]}'))
+                    out.append(Issue("V2", node, f'the signal {side}.{k} points to does not exist: {b[side][k]}'))
 
             def typ(n):
                 t = storage[n].type if n in storage else next((p.type for p in m.ports if p.name == n), None)
                 return "".join(t.split()) if t else None
             if None not in (typ(b["src"]["data"]), typ(b["dst"]["data"])) and typ(b["src"]["data"]) != typ(b["dst"]["data"]):
-                out.append(Issue("V2", node, f'src.data와 dst.data의 타입이 다름: {typ(b["src"]["data"])} vs {typ(b["dst"]["data"])}'))
+                out.append(Issue("V2", node, f'src.data and dst.data types differ: {typ(b["src"]["data"])} vs {typ(b["dst"]["data"])}'))
             for side, k in (("src", "valid"), ("src", "ready"), ("dst", "valid"), ("dst", "ready")):
                 if typ(b[side][k]) not in (None, "logic", "bit"):
-                    out.append(Issue("V2", node, f"{side}.{k}는 1비트여야 함: {b[side][k]}"))
+                    out.append(Issue("V2", node, f"{side}.{k} must be 1 bit: {b[side][k]}"))
         for r in b.get("reads", []):
             if r not in readable:
-                out.append(Issue("V2", node, f"reads의 신호가 없음: {r}"))
+                out.append(Issue("V2", node, f"signal in reads does not exist: {r}"))
         for w in b.get("writes", []):
             if w not in storage:
-                out.append(Issue("V2", node, f"writes의 신호가 없음 (출력 포트 또는 내부 신호여야 함): {w}"))
+                out.append(Issue("V2", node, f"signal in writes does not exist (must be an output port or internal signal): {w}"))
         if b["kind"] == "fsm":
             if b["state_type"] not in m.type_names():
-                out.append(Issue("V2", node, f'정의되지 않은 타입: {b["state_type"]}'))
+                out.append(Issue("V2", node, f'undefined type: {b["state_type"]}'))
             members = next((set(t["members"]) for t in m.types if t["name"] == b["state_type"] and t["kind"] == "enum"), set())
             for st in [b["reset_state"]] + [x for t in b["transitions"] for x in (t["from"], t["to"])]:
                 if members and st not in members:
-                    out.append(Issue("V2", node, f"상태 타입에 없는 상태: {st}"))
+                    out.append(Issue("V2", node, f"state not in the state type: {st}"))
     for a in m.assertions:
         node = f'assertions/{a["id"]}'
         dom(a["domain"], node)
         for r in a["reads"]:
             if r not in readable:
-                out.append(Issue("V2", node, f"reads의 신호가 없음: {r}"))
+                out.append(Issue("V2", node, f"signal in reads does not exist: {r}"))
     for inst in m.instances:
         node = f'instances/{inst["name"]}'
         child = library.get(inst["module"])
         if not child:
-            out.append(Issue("V2", node, f'라이브러리에 없는 모듈: {inst["module"]}'))
+            out.append(Issue("V2", node, f'module not in the library: {inst["module"]}'))
             continue
         for k in inst.get("params", {}):
             if k not in {p["name"] for p in child.params}:
-                out.append(Issue("V2", node, f'{inst["module"]}에 없는 파라미터: {k}'))
+                out.append(Issue("V2", node, f'parameter not in {inst["module"]}: {k}'))
             elif any(p["name"] == k and p.get("local") for p in child.params):
-                out.append(Issue("V2", node, f'{inst["module"]}의 {k}는 localparam이라 바꿀 수 없음'))
+                out.append(Issue("V2", node, f'{k} of {inst["module"]} is a localparam and cannot be overridden'))
         for cd, pd in inst["domain_map"].items():
             if cd not in child.domains:
-                out.append(Issue("V2", node, f'{inst["module"]}에 없는 도메인: {cd}'))
+                out.append(Issue("V2", node, f'domain not in {inst["module"]}: {cd}'))
             dom(pd, node)
         for cd in child.domains:
             if cd not in inst["domain_map"]:
-                out.append(Issue("V2", node, f"domain_map에 자식 도메인이 빠짐: {cd}"))
+                out.append(Issue("V2", node, f"child domain missing from domain_map: {cd}"))
         out += _domain_map_relations(m, child, inst, node)
     for c in m.connections:
         node = f'connections/{c["id"]}'
         ends = [_endpoint_ports(m, c[k], library) for k in ("from", "to")]
         for k, e in zip(("from", "to"), ends):
             if e is None:
-                out.append(Issue("V2", node, f"끝점을 해석할 수 없음: {c[k]}"))
+                out.append(Issue("V2", node, f"cannot resolve the endpoint: {c[k]}"))
         if all(ends) and len(ends[0]) != len(ends[1]):
-            out.append(Issue("V2", node, f"양쪽 신호 개수가 다름: {len(ends[0])} vs {len(ends[1])}"))
+            out.append(Issue("V2", node, f"the two sides have different signal counts: {len(ends[0])} vs {len(ends[1])}"))
     return out
 
 
@@ -325,35 +325,35 @@ def _domain_relations(m: Module) -> list[Issue]:
         if s:
             ref = m.domains.get(s["domain"])
             if ref is None:
-                out.append(Issue("V2", node, f'sync_to가 가리키는 도메인이 없음: {s["domain"]}'))
+                out.append(Issue("V2", node, f'the domain sync_to points to does not exist: {s["domain"]}'))
             elif s["domain"] == d["name"]:
-                out.append(Issue("V2", node, "sync_to가 자기 자신을 가리킴"))
+                out.append(Issue("V2", node, "sync_to points to itself"))
             elif ref.get("sync_to"):
-                out.append(Issue("V2", node, f'분주의 사슬은 쓰지 않음: {s["domain"]}도 sync_to가 있음. 기준 도메인에서 바로 나눈 분주비를 씀'))
+                out.append(Issue("V2", node, f'chains of division are not used: {s["domain"]} also has sync_to. Use the division ratio directly from the reference domain'))
             elif d.get("freq_mhz") and ref.get("freq_mhz") and abs(d["freq_mhz"] * s["div"] - ref["freq_mhz"]) > 1e-6 * ref["freq_mhz"]:
-                out.append(Issue("V2", node, f'freq_mhz({d["freq_mhz"]})가 {s["domain"]}({ref["freq_mhz"]}) / {s["div"]}와 다름'))
+                out.append(Issue("V2", node, f'freq_mhz({d["freq_mhz"]}) differs from {s["domain"]}({ref["freq_mhz"]}) / {s["div"]}'))
             if ref is not None and s["div"] > 1 and "neg" in (d["edge"], ref["edge"]):
-                out.append(Issue("V2", node, "분주 관계는 상승 에지 도메인끼리만 씀 (분주 클럭은 상승 에지 정렬). "
-                                             "하강 에지 도메인은 같은 클럭(div 1)으로만 묶음"))
+                out.append(Issue("V2", node, "a division relation is only used between rising edge domains (divided clocks are rising edge aligned). "
+                                             "A falling edge domain is grouped only with the same clock (div 1)"))
         for o in d.get("async_to", []):
             if o in m.domains and m.same_clock(d["name"], o):
-                out.append(Issue("V2", node, f"같은 클럭 그룹의 도메인을 async_to에 넣음: {o}"))
+                out.append(Issue("V2", node, f"a domain of the same clock group is in async_to: {o}"))
         r = d.get("reset")
         if r is None:
             continue   # domain without reset
         if r.get("synchronize"):
             if d["edge"] == "neg":
-                out.append(Issue("V2", f"{node}/reset", "reset.synchronize는 상승 에지 도메인에만 씀 (표준 셀 rst_sync는 상승 에지)"))
+                out.append(Issue("V2", f"{node}/reset", "reset.synchronize is used only in rising edge domains (the standard cell rst_sync is rising edge)"))
             if m.role not in ("top", "block_top"):
-                out.append(Issue("V2", f"{node}/reset", "reset.synchronize는 top과 block_top에만 둠 (하위 모듈은 동기화한 리셋을 받음)"))
+                out.append(Issue("V2", f"{node}/reset", "reset.synchronize is only allowed in top and block_top (submodules receive the synchronized reset)"))
             if not r["async"]:
-                out.append(Issue("V2", f"{node}/reset", "reset.synchronize는 비동기 리셋(async: true)에만 씀"))
+                out.append(Issue("V2", f"{node}/reset", "reset.synchronize is used only with an asynchronous reset (async: true)"))
         if r["port"] in {x["port"] for x in r.get("extra", [])}:
-            out.append(Issue("V2", f"{node}/reset", f'추가 리셋에 주 리셋 포트를 다시 씀: {r["port"]}'))
+            out.append(Issue("V2", f"{node}/reset", f'the main reset port is used again as an extra reset: {r["port"]}'))
         if r["async"] != m.reset_async():
-            out.append(Issue("V2", f"{node}/reset", "한 설계의 리셋은 모두 비동기이거나 모두 동기여야 함: "
-                                                    f"{'비동기' if r['async'] else '동기'} 리셋 도메인과 "
-                                                    f"{'비동기' if m.reset_async() else '동기'} 리셋 도메인이 섞임"))
+            out.append(Issue("V2", f"{node}/reset", "all resets of one design must be asynchronous or all synchronous: "
+                                                    f"{'asynchronous' if r['async'] else 'synchronous'} reset domain and "
+                                                    f"{'asynchronous' if m.reset_async() else 'synchronous'} reset domain are mixed"))
     # domains with the same clock port must be the same clock (same group, same division ratio)
     by_clock: dict[str, list[str]] = {}
     for d in m.domains.values():
@@ -361,8 +361,8 @@ def _domain_relations(m: Module) -> list[Issue]:
     for clk, names in by_clock.items():
         roots = {m.clock_root(n) for n in names}
         if len(roots) > 1:
-            out.append(Issue("V2", f"domains/{names[1]}", f"클럭 포트 {clk}를 함께 쓰는 도메인 {names}은 같은 클럭이어야 함. "
-                                                          "기준 도메인에 sync_to (div 1)로 묶음"))
+            out.append(Issue("V2", f"domains/{names[1]}", f"domains {names} sharing clock port {clk} must be the same clock. "
+                                                          "Group with the reference domain by sync_to (div 1)"))
     return out
 
 
@@ -376,43 +376,43 @@ def _domain_map_relations(m: Module, child: Module, inst: dict, node: str) -> li
         if pd not in m.domains:
             continue
         if d["edge"] != m.domains[pd]["edge"]:   # a child receives the clock port with its own edge, so the edge must match the parent domain
-            out.append(Issue("V2", node, f'자식 도메인 {cd}({d["edge"]} 에지)를 에지가 다른 도메인 {pd}({m.domains[pd]["edge"]} 에지)에 연결함'))
+            out.append(Issue("V2", node, f'child domain {cd} ({d["edge"]} edge) is connected to domain {pd} with a different edge ({m.domains[pd]["edge"]} edge)'))
         pr, cr = m.domains[pd].get("reset"), d.get("reset")
         if cr and not pr:
-            out.append(Issue("V2", node, f"리셋이 있는 자식 도메인 {cd}를 리셋 없는 도메인 {pd}에 연결함"))
+            out.append(Issue("V2", node, f"child domain {cd} with reset is connected to domain {pd} without reset"))
             continue
         pr, cr = pr or {}, cr or {}
         if cr and cr["async"] != pr["async"]:
-            out.append(Issue("V2", node, f"자식 도메인 {cd}({'비동기' if cr['async'] else '동기'} 리셋)를 "
-                                         f"{'비동기' if pr['async'] else '동기'} 리셋 도메인 {pd}에 연결함 "
-                                         "(한 설계의 리셋은 한 방식)"))
+            out.append(Issue("V2", node, f"child domain {cd} ({'asynchronous' if cr['async'] else 'synchronous'} reset) is connected to "
+                                         f"{'asynchronous' if pr['async'] else 'synchronous'} reset domain {pd} "
+                                         "(one design uses one reset style)"))
         pairs = [(d["clock"], m.domains[pd]["clock"])]
         if cr:
             pairs += [(cr["port"], m.synced_reset(pd) if pr.get("synchronize") else pr["port"]),
                       *zip((x["port"] for x in cr.get("extra", [])), (x["port"] for x in pr.get("extra", [])))]
         for cport, pnet in pairs:
             if nets.setdefault(cport, pnet) != pnet:
-                out.append(Issue("V2", node, f"자식 포트 {cport}를 함께 쓰는 도메인들에 서로 다른 넷({nets[cport]}, {pnet})을 연결함. "
-                                             "자식 도메인마다 포트를 따로 두거나 같은 클럭·리셋의 도메인에 연결함"))
+                out.append(Issue("V2", node, f"different nets ({nets[cport]}, {pnet}) are connected to the domains sharing child port {cport}. "
+                                             "Give each child domain its own port or connect to domains with the same clock and reset"))
         s = d.get("sync_to")
         if s and dm.get(s["domain"]) in m.domains:
             (ra, da), (rb, db) = m.clock_root(pd), m.clock_root(dm[s["domain"]])
             if ra != rb or da != db * s["div"]:
-                out.append(Issue("V2", node, f'자식 도메인 {cd}는 {s["domain"]}에서 {s["div"]}분주인데 연결한 {pd}와 '
-                                             f'{dm[s["domain"]]}의 관계가 다름'))
+                out.append(Issue("V2", node, f'child domain {cd} is divided by {s["div"]} from {s["domain"]}, but the relation of the connected {pd} and '
+                                             f'{dm[s["domain"]]} differs'))
         ce = [x["active"] for x in cr.get("extra", [])]
         pe = [x["active"] for x in pr.get("extra", [])]
         if ce != pe[:len(ce)]:   # a child can take only a leading part of the parent's extra resets (connected in order)
-            out.append(Issue("V2", node, f"자식 도메인 {cd}의 추가 리셋({ce})이 연결한 {pd}의 추가 리셋({pe})과 맞지 않음 "
-                                         "(부모 추가 리셋의 앞에서부터 같은 극성이어야 함)"))
+            out.append(Issue("V2", node, f"extra resets ({ce}) of child domain {cd} do not match extra resets ({pe}) of the connected {pd} "
+                                         "(they must have the same polarity from the start of the parent's extra resets)"))
     return out
 
 
 # ---------------------------------------------------------------- V3, V4
-_FORBIDDEN = {"DelayControl": "지연(#)", "ProceduralForceStatement": "force", "ProceduralReleaseStatement": "release",
+_FORBIDDEN = {"DelayControl": "delay(#)", "ProceduralForceStatement": "force", "ProceduralReleaseStatement": "release",
               "ProceduralAssignStatement": "procedural assign", "ProceduralDeassignStatement": "deassign"}
 # constructs checked separately only in function/task bodies (the block's always_ff is itself a timing control statement, so not in the common list)
-_FN_FORBIDDEN = {"TimingControlStatement": "타이밍 제어(@, #)", "WaitStatement": "wait", "WaitForkStatement": "wait fork"}
+_FN_FORBIDDEN = {"TimingControlStatement": "timing control(@, #)", "WaitStatement": "wait", "WaitForkStatement": "wait fork"}
 
 
 # system functions allowed in synthesizable RTL fragments (constant calculation and type conversion). Other `$...` (PLI, $display, $random, $time, etc.) are not synthesizable.
@@ -529,8 +529,8 @@ def v3_v4(m: Module, library: dict[str, Module]) -> list[Issue]:
     order = {f["name"]: i for i, f in enumerate(m.functions)}
     tasks = m.tasks()
     for name in tasks:
-        out.append(Issue("V4", f"functions/{name}", f"합성 RTL에 task를 쓰지 않음 (사내 규칙): {name}. "
-                                                    "comb 블록에 풀어 쓰거나 값을 돌려주는 function으로 바꾼다"))
+        out.append(Issue("V4", f"functions/{name}", f"tasks are not used in synthesizable RTL (house rule): {name}. "
+                                                    "Write it out in a comb block or change it to a function returning a value"))
     sm = tree.sourceManager
     signal_names = m.readable()
     module_names = signal_names | set(m.storage())
@@ -551,23 +551,23 @@ def v3_v4(m: Module, library: dict[str, Module]) -> list[Issue]:
             return pyslang.VisitAction.Skip
         writes, reads, kinds, forbidden = _block_usage(n.statement, tasks)
         for f in forbidden:
-            out.append(Issue("V4", node, f"금지 구문: {f}"))
+            out.append(Issue("V4", node, f"prohibited construct: {f}"))
         if bad := _unsynth_calls(n.statement):
-            out.append(Issue("V4", node, f"합성되지 않는 시스템 함수/PLI: {bad} (상수 함수 {sorted(SYNTH_SYSFUNCS)}만)"))
+            out.append(Issue("V4", node, f"unsynthesizable system function/PLI: {bad} (only constant functions {sorted(SYNTH_SYSFUNCS)})"))
         called = {name for name, _ in invocations(n.statement)}
         if b["kind"] != "comb" and called & set(tasks):
-            out.append(Issue("V4", node, f"task는 comb 블록에서만 부름 (seq는 function을 씀): {sorted(called & set(tasks))}"))
+            out.append(Issue("V4", node, f"tasks are called only from comb blocks (seq uses functions): {sorted(called & set(tasks))}"))
         elif b["kind"] == "seq" and "blocking" in kinds:
-            out.append(Issue("V4", node, "seq 블록에 blocking 대입(=)이 있음. non-blocking(<=)만 허용"))
+            out.append(Issue("V4", node, "a seq block has a blocking assignment (=). Only non-blocking (<=) is allowed"))
         if b["kind"] == "comb" and "nonblocking" in kinds:
-            out.append(Issue("V4", node, "comb 블록에 non-blocking 대입(<=)이 있음. blocking(=)만 허용"))
+            out.append(Issue("V4", node, "a comb block has a non-blocking assignment (<=). Only blocking (=) is allowed"))
         declared_w, declared_r = set(b["writes"]), set(b["reads"])
         if writes != declared_w:
             extra, missing = sorted(writes - declared_w), sorted(declared_w - writes)
-            out.append(Issue("V4", node, f"실제 쓰기와 writes가 다름 (선언 밖 쓰기: {extra}, 쓰지 않은 선언: {missing})"))
+            out.append(Issue("V4", node, f"actual writes differ from writes (undeclared writes: {extra}, declared but not written: {missing})"))
         undeclared = sorted((reads & signal_names) - declared_r)
         if undeclared:
-            out.append(Issue("V4", node, f"reads에 없는 신호를 읽음: {undeclared}"))
+            out.append(Issue("V4", node, f"reads signals not in reads: {undeclared}"))
         return pyslang.VisitAction.Skip
 
     tree.root.visit(visit)
@@ -579,22 +579,22 @@ def v3_v4(m: Module, library: dict[str, Module]) -> list[Issue]:
             t = pyslang.SyntaxTree.fromText(f"module __c; wire w = ({tr['cond']}); endmodule")
             _, reads, _, _ = _block_usage(t.root)
             if bad := _unsynth_calls(t.root):
-                out.append(Issue("V4", f'blocks/{b["id"]}/transitions/{tr["id"]}', f"합성되지 않는 시스템 함수/PLI: {bad}"))
+                out.append(Issue("V4", f'blocks/{b["id"]}/transitions/{tr["id"]}', f"unsynthesizable system function/PLI: {bad}"))
             undeclared = sorted((reads & signal_names) - set(b["reads"]))
             if undeclared:
-                out.append(Issue("V4", f'blocks/{b["id"]}/transitions/{tr["id"]}', f"reads에 없는 신호를 읽음: {undeclared}"))
+                out.append(Issue("V4", f'blocks/{b["id"]}/transitions/{tr["id"]}', f"reads signals not in reads: {undeclared}"))
     # SVA expressions: no assignment, read only within reads
     for a in m.assertions:
         node = f'assertions/{a["id"]}'
         t = pyslang.SyntaxTree.fromText(f"module __a; logic __c; assert property (@(posedge __c) ({a['expr']})); endmodule")
         writes, reads, kinds, forbidden = _block_usage(t.root, tasks)
         if writes or kinds or forbidden:
-            out.append(Issue("V4", node, f"SVA 식에 대입이나 금지 구문이 있음 ({sorted(writes)} {forbidden})"))
+            out.append(Issue("V4", node, f"the SVA expression has an assignment or prohibited construct ({sorted(writes)} {forbidden})"))
         if {name for name, _ in invocations(t.root)} & set(tasks):
-            out.append(Issue("V4", node, "SVA 식에서 task를 부를 수 없음 (function만)"))
+            out.append(Issue("V4", node, "an SVA expression cannot call a task (functions only)"))
         undeclared = sorted((reads & signal_names) - set(a["reads"]))
         if undeclared:
-            out.append(Issue("V4", node, f"reads에 없는 신호를 읽음: {undeclared}"))
+            out.append(Issue("V4", node, f"reads signals not in reads: {undeclared}"))
     return out
 
 
@@ -603,24 +603,24 @@ def _function_checks(m: Module, node: str, idx: int, f: dict, n, order: dict[str
     out = []
     writes, reads, kinds, forbidden = _block_usage(n, tasks)
     for x in forbidden + _kinds_in(n, _FN_FORBIDDEN):
-        out.append(Issue("V4", node, f"금지 구문: {x}"))
+        out.append(Issue("V4", node, f"prohibited construct: {x}"))
     if bad := _unsynth_calls(n):
-        out.append(Issue("V4", node, f"합성되지 않는 시스템 함수/PLI: {bad} (상수 함수 {sorted(SYNTH_SYSFUNCS)}만)"))
+        out.append(Issue("V4", node, f"unsynthesizable system function/PLI: {bad} (only constant functions {sorted(SYNTH_SYSFUNCS)})"))
     if "nonblocking" in kinds:
-        out.append(Issue("V4", node, f'{f["kind"]} 본문은 blocking(=)만 씀'))
+        out.append(Issue("V4", node, f'the body of a {f["kind"]} uses only blocking (=)'))
     local = {v["name"] for v in [*f["args"], *f.get("vars", [])]}
     touched = sorted(((writes | reads) & module_names) - local)
     if touched:
-        out.append(Issue("V4", node, f'{f["kind"]} 본문이 모듈 신호를 직접 읽거나 씀 (인자로 넘김): {touched}'))
+        out.append(Issue("V4", node, f'the body of a {f["kind"]} reads or writes module signals directly (pass them as arguments): {touched}'))
     ins = {a["name"] for a in f["args"] if a["dir"] == "input"}
     if writes & ins:
-        out.append(Issue("V4", node, f"입력 인자에 씀: {sorted(writes & ins)}"))
+        out.append(Issue("V4", node, f"writes to an input argument: {sorted(writes & ins)}"))
     for name, _ in invocations(n):
         if name == f["name"] or (name in order and order[name] > idx):
-            out.append(Issue("V4", node, f"앞에 정의한 function만 부름 (재귀 없음): {name}"))
+            out.append(Issue("V4", node, f"only previously defined functions are called (no recursion): {name}"))
         elif name in tasks:
             if f["kind"] == "function":
-                out.append(Issue("V4", node, f"function에서 task를 부를 수 없음: {name}"))
+                out.append(Issue("V4", node, f"a function cannot call a task: {name}"))
     return out
 
 
@@ -658,7 +658,7 @@ def v5_drivers(m: Module, library: dict[str, Module]) -> list[Issue]:
             src_a = (da == "input") if a_self else (da == "output")
             src_b = (db == "input") if b_self else (db == "output")
             if src_a == src_b and "signal" not in (da, db):
-                out.append(Issue("V5", f'connections/{c["id"]}', f"{na}와 {nb}의 방향이 맞지 않음"))
+                out.append(Issue("V5", f'connections/{c["id"]}', f"directions of {na} and {nb} do not match"))
                 continue
             # an internal signal endpoint is decided by the other side: going to an instance input, the signal produces the value (synchronizer cell output → instance input)
             if da == "signal" and db != "signal":
@@ -671,7 +671,7 @@ def v5_drivers(m: Module, library: dict[str, Module]) -> list[Issue]:
     storage = m.storage()
     for p in m.ports:
         if p.dir == "input" and p.name in writers:
-            out.append(Issue("V5", f"ports/{p.bundle or p.name}", f"입력 포트에 쓰기: {p.name}"))
+            out.append(Issue("V5", f"ports/{p.bundle or p.name}", f"write to an input port: {p.name}"))
     for name, s in storage.items():
         ws = writers.get(name, [])
         if s.origin == "memory":
@@ -679,24 +679,24 @@ def v5_drivers(m: Module, library: dict[str, Module]) -> list[Issue]:
             wdoms = m.memory_domains(name, "write")
             for wnode, blk in ws:
                 if blk is None or blk["kind"] != "seq" or blk.get("domain") not in wdoms:
-                    out.append(Issue("V5", mnode, f"메모리는 쓰기 포트 도메인({sorted(wdoms)})의 seq 블록만 쓸 수 있음: {wnode}"))
+                    out.append(Issue("V5", mnode, f"a memory can be written only by seq blocks of the write port domain ({sorted(wdoms)}): {wnode}"))
             if len(ws) > sum(1 for p in m.memories()[name]["ports"] if p["kind"] in ("write", "rw")):
-                out.append(Issue("V5", mnode, f"메모리를 쓰는 블록이 쓰기 포트보다 많음: {[w for w, _ in ws]}"))
+                out.append(Issue("V5", mnode, f"more blocks write the memory than it has write ports: {[w for w, _ in ws]}"))
             continue
         node = f"ports/{name}" if s.origin == "port" else (f"signals/{name}" if s.origin == "signal" else f"blocks/{name}")
         if len(ws) == 0:
-            out.append(Issue("V5", node, f"구동하는 곳이 없음: {name}"))
+            out.append(Issue("V5", node, f"nothing drives: {name}"))
         elif len(ws) > 1:
-            out.append(Issue("V5", node, f"구동하는 곳이 여러 개: {name} ← {[w for w, _ in ws]}"))
+            out.append(Issue("V5", node, f"several drivers: {name} ← {[w for w, _ in ws]}"))
         else:
             wnode, blk = ws[0]
             if s.kind == "reg":
                 if blk is None or blk["kind"] not in ("seq", "fsm"):
-                    out.append(Issue("V5", node, f"reg는 seq 블록 하나만 쓸 수 있음: {name} ← {wnode}"))
+                    out.append(Issue("V5", node, f"a reg can be written by only one seq block: {name} ← {wnode}"))
                 elif s.domain != blk.get("domain"):
-                    out.append(Issue("V5", node, f'reg의 도메인({s.domain})과 쓰는 블록의 도메인({blk.get("domain")})이 다름'))
+                    out.append(Issue("V5", node, f'domain of the reg ({s.domain}) differs from the domain of the writing block ({blk.get("domain")})'))
             elif blk is not None and blk["kind"] == "seq":
-                out.append(Issue("V5", node, f"wire를 seq 블록이 씀: {name} ← {wnode}"))
+                out.append(Issue("V5", node, f"a seq block writes a wire: {name} ← {wnode}"))
     return out
 
 

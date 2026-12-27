@@ -162,7 +162,7 @@ def test_tristate_ir_validator_and_emitter():
     # inout cannot be in a child module, and there is only one tristate
     bad = json.loads((FX / "inout" / "ported" / "pp_core.ir.json").read_text())
     bad["ports"].append({"name": "x", "dir": "inout", "type": "logic", "domain": "sys"})
-    assert any("inout 포트는 top과 block_top에만" in str(i) for i in validate(Module(bad), {}))
+    assert any("inout ports are only allowed in top and block_top" in str(i) for i in validate(Module(bad), {}))
 
 
 def test_r2_request_answers_and_propagation():
@@ -198,7 +198,7 @@ def test_r2_relations_and_stop():
     assert out["axis_async_fifo"]["domains"][1]["freq_mhz"] == 50
     r2.set_answers(req, {"review.1": "stop"})
     _, errs = r2.apply(req, r1, irs)
-    assert errs and errs[0].startswith("사용자가 멈춤")
+    assert errs and errs[0].startswith("stopped by the user")
 
 
 @pytest.mark.parametrize("path", ["tests/golden/axis_async_fifo/ir/axis_async_fifo.ir.json", "tests/golden/uart/ir/uart.ir.json",
@@ -234,7 +234,7 @@ def test_porter_gate_keeps_draft_structure(tmp_path):
     moved["connections"] = moved["connections"][1:]
     out.write_text(json.dumps(moved))
     errs = check(tmp_path)
-    assert any("instances" in e for e in errs) and any("연결이 빠지거나" in e for e in errs)
+    assert any("instances" in e for e in errs) and any("connections of the draft were lost" in e for e in errs)
 
 
 def test_r1_comb_module_and_no_reset_domain():
@@ -252,7 +252,7 @@ def test_r1_comb_module_and_no_reset_domain():
 
 
 def test_comb_block_top_spec_and_harness_view(tmp_path):
-    """Combinational Block Top: the "없음" row of SPEC section 2 is not a domain, the table round trip matches, and harness and simulation top use the virtual clock wrapper."""
+    """Combinational Block Top: the "none" row of SPEC section 2 is not a domain, the table round trip matches, and harness and simulation top use the virtual clock wrapper."""
     from pipeline.spec.parse import load
     from pipeline.tb.gen import COMB_CLK, harness_config, pad_top, trace_names
 
@@ -274,7 +274,7 @@ def test_no_reset_domain_rules():
     bad["blocks"][0]["writes"] = ["s"]
     bad["blocks"][0]["body"] = "s <= d;"
     bad["blocks"].append({"id": "k_q", "kind": "seq", "domain": "sys", "reads": ["s"], "writes": ["q"], "body": "q <= s;"})
-    assert any("리셋 없는 도메인 sys의 레지스터에 리셋값" in str(i) for i in validate(Module(bad), {}))
+    assert any("a register of domain sys without reset has a reset value" in str(i) for i in validate(Module(bad), {}))
     # a child domain with reset cannot be connected to a parent domain without reset
     top = json.loads((FX / "comb" / "ported" / "cr_top.ir.json").read_text())
     top["domains"] = [{"name": "sys", "clock": "clk", "edge": "pos"}]
@@ -285,8 +285,8 @@ def test_no_reset_domain_rules():
     top["instances"][1] = {"name": "u_pipe", "module": "rs_core", "domain_map": {"sys": "sys"}}
     top["connections"] = [c for c in top["connections"] if "u_pipe" not in c["from"] + c["to"]]
     lib = {"rs_core": Module(core), "dec": Module(json.loads((FX / "comb" / "ported" / "dec.ir.json").read_text()))}
-    assert any("리셋 없는 도메인 sys에 연결함" in str(i) for i in validate(Module(top), lib))
-    # SPEC section 2: reset port "없음" round trip
+    assert any("is connected to domain sys without reset" in str(i) for i in validate(Module(top), lib))
+    # SPEC section 2: reset port "none" round trip
     l1, _ = block_top_l1(parse("# pipe SPEC\n\n" + spec_tables.tables_md(pipe)))
     assert "reset" not in l1["domains"][0] and spec_tables.roundtrip_diff(pipe, l1) == []
 
@@ -378,7 +378,7 @@ def test_r6_joint_reset_episodes_remove_whole_group():
         assert p2["domains"][d]["reset"][c0:c0 + n] == [0] * n
     assert len([e for e in episodes(p2) if e["kind"] == "reset"]) == len(eps) - 1
     h = _two_clock_cfg()["harness"]
-    assert any("함께 리셋" in x for x in describe(plan, h))
+    assert any("reset together" in x for x in describe(plan, h))
     d, c0, n = eps[0]["parts"][0]
     p3 = truncate(plan, c0 + 1)   # cutting in the middle of a group removes the whole group (no one-sided reset remains)
     for gd, gc, gn in eps[0]["parts"]:
@@ -464,3 +464,16 @@ def test_r1_records_removed_params_with_fixed_values():
     m = ext["modules"]["axis_async_fifo"]
     assert m.removed_params.get("PAUSE_ENABLE") == "1"
     assert "PAUSE_ENABLE" not in {p["name"] for p in m.ir["params"]}
+
+
+def test_port_domain_answer_names_the_exact_port():
+    """The port name is read out of the importer's review message and the answered domain is applied to that port."""
+    from pipeline.importer import r2
+
+    ir = {"module": "m", "domains": [{"name": "sys", "clock": "clk"}], "ports": [{"name": "din", "dir": "input", "domain": None}]}
+    for msg in ("port din has no determinable domain (unused or only on combinational paths; left as an asynchronous port)",
+                "port din is used by several domains: a, b (kept in a. Fix in R2 if it is asynchronous)"):
+        r1 = {"top": "m", "order": ["m"], "reviews": [{"module": "m", "kind": "port_domain", "message": msg}]}
+        req = r2.make_request(r1, {"m": ir})
+        item = next(i for i in req["items"] if i["kind"] == "review")
+        assert item["port"] == "din" and item["options"] == ["sys", "async", "stop"]

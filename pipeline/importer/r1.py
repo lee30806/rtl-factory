@@ -65,7 +65,7 @@ def run(inp: Inputs, out: Path) -> dict:
 
 
 def parse_args(argv=None) -> tuple[Inputs, Path]:
-    ap = argparse.ArgumentParser(description="P11 R1: 원본 RTL에서 L1·L0 초안 추출")
+    ap = argparse.ArgumentParser(description="P11 R1: extract L1/L0 drafts from original RTL")
     ap.add_argument("files", nargs="*", type=Path)
     ap.add_argument("--top", required=True)
     ap.add_argument("-f", dest="filelists", action="append", type=Path, default=[])

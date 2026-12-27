@@ -47,7 +47,7 @@ def raw_doc(raw_root: Path, domain: str, module: str) -> Path:
     """Original specification .md. System-level ones are also under the domain directory (sdc/sdc_controller/sdc_controller.md)."""
     p = Path(raw_root) / domain / module / f"{module}.md"
     if not p.exists():
-        raise FileNotFoundError(f"RealBench 원본 명세가 없음 (make decrypt 했는지 확인): {p}")
+        raise FileNotFoundError(f"no RealBench original spec (check that make decrypt was run): {p}")
     return p
 
 
@@ -139,7 +139,7 @@ def to_item(rec: dict, raw_root: Path, src_root: Path) -> BenchItem:
         seen_mods.update(mods)
         cells.append(rel)
     if not testbench:
-        raise FileNotFoundError(f"RealBench TB가 없음: {rec['id']}")
+        raise FileNotFoundError(f"no RealBench TB: {rec['id']}")
     tb_top = re.search(r"^\s*module\s+(\w+)", h["files"][testbench[0]], re.M)
     # the converted header was made from the port declaration of the reference. If the module name differs (conversion defect), give the reference file path so strip_to_header extracts only the ports
     header = meta.get("header_sv", "")
@@ -177,7 +177,7 @@ def diagnose(sim_log: str) -> tuple[list[dict[str, Any]], tuple[int, int] | None
 def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int = 1800) -> dict[str, Any]:
     """Merge candidate SV into one file (excluding modules the TB side compiles separately) and run it with the official TB in Verilator."""
     if not shutil.which("verilator"):
-        return {"ok": False, "kind": "realbench", "stage": "tool_error", "log_tail": "verilator가 설치되어 있지 않음"}
+        return {"ok": False, "kind": "realbench", "stage": "tool_error", "log_tail": "verilator is not installed"}
     eval_dir = Path(eval_dir).resolve()
     eval_dir.mkdir(parents=True, exist_ok=True)
     x = item.eval.extra
@@ -197,7 +197,7 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
     try:
         comp = subprocess.run(cmd, cwd=eval_dir, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return {"ok": False, "kind": "realbench", "stage": "compile", "log_tail": "Verilator 빌드 시간 초과"}
+        return {"ok": False, "kind": "realbench", "stage": "compile", "log_tail": "Verilator build timeout"}
     (eval_dir / "compile.log").write_text(" ".join(cmd) + "\n" + comp.stdout + comp.stderr, encoding="utf-8")
     if comp.returncode != 0 or not (eval_dir / "obj_dir" / f"V{tb_top}").exists():
         errs = [ln for ln in (comp.stdout + comp.stderr).splitlines() if ln.startswith("%Error")]
@@ -206,16 +206,16 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
     try:
         sim = subprocess.run([str(eval_dir / "obj_dir" / f"V{tb_top}")], cwd=eval_dir, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return {"ok": False, "kind": "realbench", "stage": "sim_timeout", "deduped_modules": dropped, "log_tail": "시뮬레이션 시간 초과"}
+        return {"ok": False, "kind": "realbench", "stage": "sim_timeout", "deduped_modules": dropped, "log_tail": "simulation timeout"}
     out = sim.stdout + sim.stderr
     (eval_dir / "sim.log").write_text(out, encoding="utf-8")
     bad, total = diagnose(out)
     ok = sim.returncode == 0 and not bad and total is not None and total[0] == 0 and total[1] > 0
     diag = ""
     if bad:
-        diag = "틀린 출력: " + ", ".join(f"{b['output']} ({b['mismatches']}개, 첫 불일치 {b['first_time']}ps)" for b in bad[:8]) + "."
+        diag = "wrong outputs: " + ", ".join(f"{b['output']} ({b['mismatches']}, first mismatch {b['first_time']}ps)" for b in bad[:8]) + "."
     elif total is None:
-        diag = "TB가 결과 요약을 내지 않음 (시뮬레이션이 끝나지 않았거나 중단됨)."
+        diag = "the TB printed no result summary (the simulation did not finish or was stopped)."
     trace = ""
     if not ok:
         try:
@@ -256,7 +256,7 @@ def trace_mismatch(item: BenchItem, cmd: list[str], files: list[str], eval_dir: 
     ins = [n for n in ins if n not in clocks]   # the clock of the sampling edge always has the same value, so it is left out of the table
     fmt = " ".join(["%0t", *["%b"] * len(ins), "|", *["%b"] * (2 * len(outs))])
     args = ", ".join(["$time", *ins, *[f"{o}_ref, {o}_dut" for o in outs]])
-    mon = (f"\n    // rtl-factory 불일치 기록기 (공식 판정과 무관)\n    integer rtlf_fd = $fopen(\"trace.txt\", \"w\");\n"
+    mon = (f"\n    // rtl-factory mismatch recorder (unrelated to the official verdict)\n    integer rtlf_fd = $fopen(\"trace.txt\", \"w\");\n"
            f"    always @({event}) $fdisplay(rtlf_fd, \"{fmt}\", {args});\n")
     start = re.search(rf"^\s*module\s+{re.escape(tb_top)}\b", text, re.M).start()
     end = text.find("endmodule", start)
@@ -279,4 +279,4 @@ def trace_mismatch(item: BenchItem, cmd: list[str], files: list[str], eval_dir: 
             continue
         rows.append({"cyc": i, "time": lv[0], "ins": dict(zip(ins, lv[1:])),
                      "exp": {o: rv[2 * k] for k, o in enumerate(outs)}, "act": {o: rv[2 * k + 1] for k, o in enumerate(outs)}})
-    return mismatch_trace.summarize(rows, clock, "공식 TB 자극, 기대 = TB의 정답 모델 출력")
+    return mismatch_trace.summarize(rows, clock, "official TB stimulus, expected = output of the TB's answer model")

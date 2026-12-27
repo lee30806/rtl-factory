@@ -8,7 +8,7 @@ import pytest
 
 pytest.importorskip("cocotbext.axi")
 if not shutil.which("verilator"):
-    pytest.skip("verilator 없음", allow_module_level=True)
+    pytest.skip("no verilator", allow_module_level=True)
 
 GOLDEN = Path(__file__).resolve().parents[1] / "golden"
 sys.path.insert(0, str(GOLDEN))

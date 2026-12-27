@@ -48,17 +48,17 @@ def summarize(rows: list[dict], clock: str = "clk", source: str = "") -> str:
     if not first:
         return ""
     bad = sorted(first, key=lambda o: first[o])[:MAX_OUTPUTS]
-    lines = [f"신호별 첫 불일치 ({source + ', ' if source else ''}사이클은 {clock} 상승 에지 표본 번호):"]
+    lines = [f"first mismatch per signal ({source + ', ' if source else ''}cycles are sample numbers of the {clock} rising edge):"]
     for o in bad:
         r = rows[first[o]]
-        at = f" (시각 {r['time']})" if r.get("time") else ""
-        lines.append(f"- {o}: 사이클 {r['cyc']}{at}, 기대 {show(r['exp'][o])} 실제 {show(r['act'][o])}, 불일치 표본 {count[o]}개")
+        at = f" (time {r['time']})" if r.get("time") else ""
+        lines.append(f"- {o}: cycle {r['cyc']}{at}, expected {show(r['exp'][o])} actual {show(r['act'][o])}, {count[o]} mismatching sample(s)")
     i0 = first[bad[0]]
     lo, hi = max(0, i0 - WINDOW_BEFORE), min(len(rows), i0 + WINDOW_AFTER + 1)
     ins = list(rows[0]["ins"])
     changing = [n for n in ins if len({rows[j]["ins"].get(n) for j in range(lo, hi)}) > 1]
     ins = (changing + [n for n in ins if n not in changing])[:MAX_INPUTS]
-    lines.append(f"가장 이른 불일치 전후 (사이클 {rows[lo]['cyc']}~{rows[hi - 1]['cyc']}). 입력 | 출력 기대/실제 (* = 불일치):")
+    lines.append(f"around the earliest mismatch (cycles {rows[lo]['cyc']}~{rows[hi - 1]['cyc']}). input | output expected/actual (* = mismatch):")
     lines.append("cyc | " + " ".join(ins) + " | " + " ".join(bad))
     for j in range(lo, hi):
         r = rows[j]

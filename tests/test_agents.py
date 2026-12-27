@@ -17,7 +17,7 @@ def _cfg(mode, **env):
 
 
 def _task(**kw):
-    return Task("author", "author/x/c0", "과제", inputs={"input.txt": "원본"}, tools=False, outputs=["out/result.txt"],
+    return Task("author", "author/x/c0", "task", inputs={"input.txt": "original"}, tools=False, outputs=["out/result.txt"],
                 isolate=False, **kw)  # the fake agent uses Python and scripts inside the repository, so no isolation
 
 
@@ -30,7 +30,7 @@ def test_task_collects_outputs_and_records(tmp_path):
 
 def test_task_rejects_writes_outside_scope(tmp_path):
     r = run_task(_cfg("task_escape"), _task(), tmp_path / "w")
-    assert not r.ok and r.violations == ["수정: input.txt"]
+    assert not r.ok and r.violations == ["modified: input.txt"]
 
 
 def test_snapshot_ignores_simulator_build_outputs(tmp_path):
@@ -43,7 +43,7 @@ def test_snapshot_ignores_simulator_build_outputs(tmp_path):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text("x")
     (tmp_path / "notes.txt").write_text("x")
-    assert scope_violations(before, snapshot(tmp_path, ("out/",))) == ["추가: notes.txt"]
+    assert scope_violations(before, snapshot(tmp_path, ("out/",))) == ["added: notes.txt"]
 
 
 def test_verifier_check_rejects_harness_api_misuse():
@@ -64,20 +64,20 @@ def test_task_restores_stray_writes_and_retries(tmp_path):
     """An attempt that edited input files or made files outside the scope is reverted and rerun with the error attached (only if retries remain)."""
     r = run_task(_cfg("task_escape_once"), _task(), tmp_path / "w", retries=1)
     assert r.ok and r.attempts == 2 and r.violations == [], r
-    assert any("쓰기 범위 밖 변경 (되돌림): 수정: input.txt" in e for e in r.runs[0]["errors"])
-    assert (tmp_path / "w" / "input.txt").read_text() == "원본" and not (tmp_path / "w" / "notes.txt").exists()
+    assert any("change outside the write scope (reverted): modified: input.txt" in e for e in r.runs[0]["errors"])
+    assert (tmp_path / "w" / "input.txt").read_text() == "original" and not (tmp_path / "w" / "notes.txt").exists()
     r = run_task(_cfg("task_escape"), _task(), tmp_path / "w2", retries=1)   # if it keeps editing, fails with the violation of the last attempt
-    assert not r.ok and r.attempts == 2 and r.violations == ["수정: input.txt"]
+    assert not r.ok and r.attempts == 2 and r.violations == ["modified: input.txt"]
 
 
 def test_task_retries_with_check_errors(tmp_path):
     def check(work):
-        return [] if (work / "out" / "result.txt").read_text() == "good" else ["결과가 bad임"]
+        return [] if (work / "out" / "result.txt").read_text() == "good" else ["the result is bad"]
 
     r = run_task(_cfg("task_retry"), _task(), tmp_path / "w", check=check, retries=1)
-    assert r.ok and r.attempts == 2 and r.runs[0]["errors"] == ["결과가 bad임"]
-    r = run_task(_cfg("task_retry"), _task(), tmp_path / "w2", check=lambda w: ["항상 실패"], retries=0)
-    assert not r.ok and r.attempts == 1 and r.errors == ["항상 실패"]
+    assert r.ok and r.attempts == 2 and r.runs[0]["errors"] == ["the result is bad"]
+    r = run_task(_cfg("task_retry"), _task(), tmp_path / "w2", check=lambda w: ["always fails"], retries=0)
+    assert not r.ok and r.attempts == 1 and r.errors == ["always fails"]
 
 
 def test_missing_output_is_an_error(tmp_path):
@@ -118,7 +118,7 @@ def test_tools_cli_in_workdir(tmp_path):
     raw["ports"][1]["type"] = "logic [1:0]"    # port types are frozen
     (w / "in/bad.json").write_text(json.dumps(raw))
     rc, out = _pl(w, "validate", "in/bad.json", "--l1", "in/l1.json")
-    assert rc == 1 and any("[동결] ports" in e for e in out["errors"])
+    assert rc == 1 and any("[frozen] ports" in e for e in out["errors"])
     (w / "in/p.json").write_text(json.dumps([{"op": "set", "target": "ports/pkt_valid", "field": "reset", "value": "1"}]))
     rc, out = _pl(w, "patch", "in/ir.json", "in/p.json")
     assert rc == 1 and out["rejected"]
@@ -167,20 +167,20 @@ def test_workdir_inside_repo_is_refused():
         run_task(_cfg("task_write"), t, ROOT / "build" / "isolation_test")
 
 
-@pytest.mark.skipif(not shutil.which("sandbox-exec"), reason="macOS sandbox-exec 없음")
+@pytest.mark.skipif(not shutil.which("sandbox-exec"), reason="no macOS sandbox-exec")
 def test_sandbox_blocks_repo_and_sibling_candidates(tmp_path):
     run = tmp_path / "run"
     (run / "author_c1").mkdir(parents=True)
-    (run / "author_c1" / "answer.ir.json").write_text("정답")
+    (run / "author_c1" / "answer.ir.json").write_text("secret-answer")
     me = run / "author_c0"
     me.mkdir()
     cmd = ["/bin/sh", "-c", f"cat {ROOT}/README.md; cat {run}/author_c1/answer.ir.json; echo ok > {me}/w.txt && echo own-ok"]
     p = subprocess.run(isolate(cmd, [ROOT, run], [me]), capture_output=True, text=True)
-    assert "own-ok" in p.stdout and "정답" not in p.stdout
+    assert "own-ok" in p.stdout and "secret-answer" not in p.stdout
     assert "README.md: Operation not permitted" in p.stderr and "answer.ir.json: Operation not permitted" in p.stderr
 
 
-@pytest.mark.skipif(not shutil.which("sandbox-exec"), reason="macOS sandbox-exec 없음")
+@pytest.mark.skipif(not shutil.which("sandbox-exec"), reason="no macOS sandbox-exec")
 def test_deny_paths_cover_datasets_and_sibling_repos(tmp_path, monkeypatch):
     """Even if the package is a subfolder of a repository (src/x), block the repository's datasets, sibling repositories and CHIPDEPT_DENY and leave .venv readable."""
     proj = tmp_path / "proj"
@@ -259,7 +259,7 @@ def test_architect_rejects_packed_word_between_modules():
            "connections": [{"id": "c", "from": "u_w.word", "to": "u_r.word"}]}
     kids = {"w": mod("w", "word", "logic [DW+IW:0]", "output", ("DW", "IW")), "r": mod("r", "word", "logic [WW-1:0]", "input", ("WW",))}
     errs = packed_ports(top, kids)
-    assert len(errs) == 2 and all("[묶음 워드]" in e for e in errs)
+    assert len(errs) == 2 and all("[bundled word]" in e for e in errs)
     kids["w"]["ports"][0]["type"] = kids["r"]["ports"][0]["type"] = "logic [DW-1:0]"   # one field
     top["instances"][1]["params"] = {"WW": "DW"}
     kids["r"]["ports"][0]["type"] = "logic [WW-1:0]"
@@ -277,7 +277,7 @@ def test_architect_contracts_and_module_limit(tmp_path):
     assert architect.sibling_links(top) == [("u_a.m", "u_b.s")]
     errs = architect.contract_errors(top, [])
     assert len(errs) == 1 and "u_a.m → u_b.s" in errs[0]
-    ok = [{"from": "u_a.m", "to": "u_b.s", "carries": "디코드한 바이트", "timing": "a는 입력 다음 사이클, ready는 조합 아님"}]
+    ok = [{"from": "u_a.m", "to": "u_b.s", "carries": "decoded byte", "timing": "a: cycle after the input, ready is not combinational"}]
     assert architect.contract_errors(top, ok) == []
     assert "timing" in architect.contract_errors(top, [{**ok[0], "timing": " "}])[0]
     assert architect.contracts_for(ok, top, "b") == ok and architect.contracts_for(ok, top, "c") == []
@@ -291,8 +291,8 @@ def test_architect_contracts_and_module_limit(tmp_path):
     (work / "out" / "ir" / "pkt_parser.ir.json").write_text(json.dumps(parser))
     (work / "out" / "ir" / "pkt_extra.ir.json").write_text(json.dumps({**parser, "module": "pkt_extra"}))
     (work / "out" / "assumptions.json").write_text(json.dumps({"assumptions": [{"text": "x", "affects": []}]}))
-    assert not any("하위 모듈(role module)" in e for e in architect.check(l1)(work))
-    assert any("하위 모듈(role module)이 2개" in e for e in architect.check(l1, max_modules=1)(work))
+    assert not any("submodules (role module)" in e for e in architect.check(l1)(work))
+    assert any("there are 2 submodules (role module)" in e for e in architect.check(l1, max_modules=1)(work))
     assert "at most 1 submodules" in architect.make_task("architect", l1, ROOT / "IMPLEMENTATION.md", max_modules=1).text
     assert "Use at most" not in architect.make_task("architect", l1, ROOT / "IMPLEMENTATION.md").text
 

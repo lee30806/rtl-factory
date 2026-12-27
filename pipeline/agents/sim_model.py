@@ -86,7 +86,7 @@ def verifier_task(name: str, top: str, spec: Path, l1_json: str) -> Task:
 def _compile(files: list[Path], top: str, out: Path) -> str | None:
     """iverilog compile. Error text or None."""
     if not shutil.which("iverilog") or not shutil.which("vvp"):
-        return "iverilog/vvp가 설치되어 있지 않음"
+        return "iverilog/vvp is not installed"
     p = subprocess.run(["iverilog", "-g2012", "-s", top, "-o", str(out), *map(str, files)], capture_output=True, text=True, timeout=60)
     return None if p.returncode == 0 else (p.stdout + p.stderr)[-1500:]
 
@@ -101,25 +101,25 @@ def check_model(l1: dict):
     def _check(work: Path) -> list[str]:
         top, f = l1["module"], work / model_rel(l1["module"])
         if err := _compile([f], top, work / "out" / "model.check"):
-            return [f"컴파일 실패: {err}"]
+            return [f"compile failed: {err}"]
         (work / "out" / "model.check").unlink(missing_ok=True)
         try:
             body = Design(Inputs([f], top)).top.body
         except SourceError as e:
-            return [f"모듈을 읽을 수 없음: {e}"]
+            return [f"cannot read the module: {e}"]
         SK = pyslang.SymbolKind
         got = {(p.name, "input" if p.direction == pyslang.ArgumentDirection.In else "output")
                for p in body.portList if p.kind == SK.Port}
         params = {m.name for m in body if m.kind == SK.Parameter and not m.isLocalParam}
         want_ports, want_params = _interface(l1)
-        errs = [] if got == want_ports else [f"포트가 L1과 다름: {sorted(got ^ want_ports)}"]
+        errs = [] if got == want_ports else [f"ports differ from L1: {sorted(got ^ want_ports)}"]
         if params != want_params:
-            errs.append(f"파라미터가 L1과 다름: {sorted(params ^ want_params)}")
+            errs.append(f"parameters differ from L1: {sorted(params ^ want_params)}")
         text = f.read_text(encoding="utf-8")
         if "`timescale" not in text:
-            errs.append("첫 줄에 `timescale이 없음")
+            errs.append("the first line has no `timescale")
         if "$finish" in text:
-            errs.append("모델에 $finish가 있음")
+            errs.append("the model has $finish")
         return errs
     return _check
 
@@ -136,15 +136,15 @@ def check_tb(l1: dict):
     def _check(work: Path) -> list[str]:
         top, tb = l1["module"], work / tb_rel(l1["module"])
         text = tb.read_text(encoding="utf-8")
-        errs = [f"테스트벤치에 없음: {w}" for w in (FAIL, "$finish", "`timescale") if w not in text]
+        errs = [f"missing from the testbench: {w}" for w in (FAIL, "$finish", "`timescale") if w not in text]
         with tempfile.TemporaryDirectory() as tmp:
             fake = Path(tmp) / "stub.sv"
             fake.write_text(stub(l1), encoding="utf-8")
             r = run_tb(fake, tb, top, Path(tmp) / "b")
         if r["stage"] != "sim":
-            errs.append(f"출력을 구동하지 않는 가짜 모델로 돌릴 수 없음 ({r['stage']}): {r['log']}")
+            errs.append(f"cannot run against a fake model that drives no output ({r['stage']}): {r['log']}")
         elif r["ok"]:
-            errs.append("출력을 구동하지 않는 가짜 모델이 통과함. 요구사항의 값과 변화를 검사해야 함")
+            errs.append("a fake model that drives no output passes. Check the values and changes the requirements state")
         return errs
     return _check
 
@@ -158,7 +158,7 @@ def run_tb(model: Path, tb: Path, top: str, build: Path) -> dict:
     try:
         p = subprocess.run(["vvp", str(vvp)], cwd=build, capture_output=True, text=True, timeout=SIM_TIMEOUT_S)
     except subprocess.TimeoutExpired:
-        return {"ok": False, "stage": "timeout", "log": f"{SIM_TIMEOUT_S}초 안에 끝나지 않음"}
+        return {"ok": False, "stage": "timeout", "log": f"did not finish within {SIM_TIMEOUT_S} seconds"}
     log = p.stdout + p.stderr
     (build / "sim.log").write_text(log, encoding="utf-8")
     return {"ok": p.returncode == 0 and PASS in log and FAIL not in log, "stage": "sim", "log": log[-1500:]}

@@ -43,22 +43,22 @@ DECISIONS = {"expectation_change": ("approved", "rejected"), "repair_conflict": 
 def decide(run_dir: Path, ids: list[str], decision: str, by: str, note: str = "", module: str | None = None) -> list[dict]:
     """module: the module to fix when deciding a repair_conflict as repair (one of the candidate set modules of the item)."""
     if not by.strip():
-        raise ValueError("결정한 사람(--by)이 필요함")
+        raise ValueError("the deciding person (--by) is required")
     st = _state(run_dir)
     items = {p["id"]: p for p in st.get("pending", [])}
     open_ids = {p["id"] for p in pending(run_dir)}
     for i in ids:
         if i not in items:
-            raise ValueError(f"없는 항목: {i}")
+            raise ValueError(f"no such item: {i}")
         if i not in open_ids:
-            raise ValueError(f"이미 결정된 항목: {i}")
+            raise ValueError(f"item already decided: {i}")
         kind = items[i]["kind"]
         if decision not in DECISIONS[kind]:
-            raise ValueError(f"{i}({kind})의 결정은 {' 또는 '.join(DECISIONS[kind])}: {decision}")
+            raise ValueError(f"the decision of {i}({kind}) is {' or '.join(DECISIONS[kind])}: {decision}")
         if kind == "repair_conflict" and decision == "repair" and module not in items[i]["mods"]:
-            raise ValueError(f"{i}: 고칠 모듈은 {items[i]['mods']} 가운데 하나여야 함 (지금 {module})")
+            raise ValueError(f"{i}: the module to fix must be one of {items[i]['mods']} (now {module})")
         if kind == "repair_conflict" and decision == "repair" and items[i].get("remaining", {}).get(module) == 0:
-            raise ValueError(f"{i}: {module}은 Repair 상한을 다 써서 지정해도 Repair 없이 실패함. 다른 모듈이나 architect를 고름")
+            raise ValueError(f"{i}: {module} has used up its Repair limit, so naming it fails without Repair. Choose another module or architect")
     spec = Path(st["spec"])
     spec_sha = hashlib.sha256(spec.read_bytes()).hexdigest()[:16] if spec.exists() else None
     now = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -83,17 +83,17 @@ def _reqs(p: dict) -> str:
 def _summary(p: dict) -> str:
     ff = p.get("first_failure") or {}
     if p["kind"] == "repair_conflict":
-        left = "  남은 Repair " + ", ".join(f"{m} {n}" for m, n in p["remaining"].items()) if p.get("remaining") else ""
-        return (f"{p['id']}  Repair 충돌  {p['group']} 후보 {p['c']}  {_reqs(p)}  {ff.get('reason', '')}{left}\n"
+        left = "  remaining Repair " + ", ".join(f"{m} {n}" for m, n in p["remaining"].items()) if p.get("remaining") else ""
+        return (f"{p['id']}  Repair conflict  {p['group']} candidate {p['c']}  {_reqs(p)}  {ff.get('reason', '')}{left}\n"
                 + "\n".join(f"    {x['module']}" + (f" → {x['suspects']}" if x.get('suspects') else "") + f": {x['reason'][:160]}" for x in p["claims"]))
     where = ff.get("property") or ff.get("stream") or ff.get("bundle") or ""
     cs = ",".join(str(c) for c in [p["c"]] + [x["c"] for x in p.get("also", [])])   # candidates grouped by the same failure
-    return (f"{p['id']}  {p['group']} 후보 {cs}  Verifier {p['verifier']}  {_reqs(p)}  "
-            f"{ff.get('check', '')} {where}\n    수정안: {(p.get('proposal') or '')[:200]}")
+    return (f"{p['id']}  {p['group']} candidate {cs}  Verifier {p['verifier']}  {_reqs(p)}  "
+            f"{ff.get('check', '')} {where}\n    proposal: {(p.get('proposal') or '')[:200]}")
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="사람 승인")
+    ap = argparse.ArgumentParser(description="human approval")
     ap.add_argument("run_dir", type=Path)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
@@ -107,19 +107,19 @@ def main(argv=None) -> int:
     r = sub.add_parser("resolve")
     r.add_argument("id")
     g = r.add_mutually_exclusive_group(required=True)
-    g.add_argument("--repair", metavar="모듈")
+    g.add_argument("--repair", metavar="MODULE")
     g.add_argument("--architect", action="store_true")
     r.add_argument("--by", required=True)
     r.add_argument("--note", default="")
     a = ap.parse_args(argv)
     if a.cmd == "list":
         items = pending(a.run_dir)
-        print("\n".join(_summary(p) for p in items) if items else "결정을 기다리는 항목이 없음")
+        print("\n".join(_summary(p) for p in items) if items else "no item is waiting for a decision")
         return 0
     if a.cmd == "show":
         p = next((x for x in _state(a.run_dir).get("pending", []) if x["id"] == a.id), None)
         if p is None:
-            print(f"없는 항목: {a.id}", file=sys.stderr)
+            print(f"no such item: {a.id}", file=sys.stderr)
             return 1
         print(json.dumps(p, ensure_ascii=False, indent=1))
         return 0

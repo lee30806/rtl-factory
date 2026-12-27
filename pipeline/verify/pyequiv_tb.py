@@ -136,4 +136,4 @@ async def pyequiv(dut):
             cyc[r] = 0
     Path(cfg["out"]).write_text(json.dumps({"ok": mismatch is None, "cycles": cfg["cycles"], "phases": cfg["phases"],
                                             "mismatch": mismatch}, ensure_ascii=False, indent=1), encoding="utf-8")
-    assert mismatch is None, f"RTL과 설계 모델이 다름: {mismatch}"
+    assert mismatch is None, f"RTL and design model differ: {mismatch}"

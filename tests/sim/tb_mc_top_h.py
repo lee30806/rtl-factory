@@ -19,7 +19,7 @@ class Model:
 async def bytes_and_soft_reset(dut):
     h = make(dut, Model(), name="bytes_and_soft_reset")
     h.add_property("ready_low_in_soft_reset", "a",
-                   lambda s, c: "a_soft_rst=1인데 in_ready=1" if s["a_soft_rst"] == 1 and s["in_ready"] == 1 else None, "MC-03")
+                   lambda s, c: "in_ready=1 while a_soft_rst=1" if s["a_soft_rst"] == 1 and s["in_ready"] == 1 else None, "MC-03")
     rises = {"a": [], "a2": []}
 
     async def watch(name, clk):

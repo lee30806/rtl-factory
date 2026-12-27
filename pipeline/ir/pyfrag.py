@@ -92,7 +92,7 @@ _LIT = re.compile(r"^(\d+)?'([sS])?([bBoOdDhH])([0-9a-fA-F_xXzZ?]+)$")
 
 class FragError(Exception):
     def __init__(self, message: str, line: int | None = None):
-        super().__init__(f"Python 조각 {line}번째 줄: {message}" if line else message)
+        super().__init__(f"Python fragment line {line}: {message}" if line else message)
         self.line = line
 
 
@@ -114,7 +114,7 @@ def parse_literal(s: str, width: int, consts: dict[str, int]) -> int:
         return int(s) & mask(width)
     m = _LIT.match(s)
     if not m:
-        raise FragError(f"상수를 읽을 수 없음: {s}")
+        raise FragError(f"cannot read the constant: {s}")
     base = {"b": 2, "o": 8, "d": 10, "h": 16}[m.group(3).lower()]
     digits = re.sub(r"[xXzZ?]", "0", m.group(4).replace("_", ""))
     return int(digits, base) & mask(width)
@@ -145,7 +145,7 @@ def const_int(node: ast.expr, consts: dict[str, int] | None = None) -> int:
         if isinstance(node.op, ast.Pow):   # memory depth 2**ADDR_WIDTH
             return a ** b
         return a + b if isinstance(node.op, ast.Add) else a - b if isinstance(node.op, ast.Sub) else a * b
-    raise FragError("상수 정수가 필요함", getattr(node, "lineno", None))
+    raise FragError("a constant integer is required", getattr(node, "lineno", None))
 
 
 _CLOG2 = "__clog2__"   # `$clog2(...)` in a constant expression is read as a call of this name
@@ -157,8 +157,8 @@ def _const_expr(src: str) -> ast.expr:
     try:
         return _py_parse(src.strip().replace("$clog2(", _CLOG2 + "("), mode="eval").body
     except SyntaxError:
-        raise FragError(f"Python 조각 모듈이 읽을 수 없는 상수식: {src.strip()} (정수와 파라미터의 + - * 식, $clog2만. "
-                        "그 밖의 값은 local 파라미터로 두고 그 이름을 씀)") from None
+        raise FragError(f"constant expression the Python fragment module cannot read: {src.strip()} (only + - * of integers and parameters, and $clog2. "
+                        "Put other values in a local parameter and use its name)") from None
 
 
 _TYPE = re.compile(r"(?:logic|bit|reg)(?:\s+unsigned)?(?:\s*\[(.+):(.+)\])?")
@@ -173,7 +173,7 @@ def type_width(t: str, consts: dict[str, int], enums: dict[str, int]) -> int:
         return 32
     m = _TYPE.fullmatch(t)
     if not m:
-        raise FragError(f"Python 조각이 모르는 타입: {t} (logic [hi:lo], int, enum만)")
+        raise FragError(f"type unknown to Python fragments: {t} (only logic [hi:lo], int, enum)")
     if m.group(1) is None:
         return 1
     hi, lo = (const_int(_const_expr(x), consts) for x in (m.group(1), m.group(2)))
@@ -214,9 +214,9 @@ class Lin:
         if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Mult):
             a, b = cls.of(n.left, params, consts), cls.of(n.right, params, consts)
             if a.terms and b.terms:
-                raise FragError("폭 식은 파라미터의 일차식만", getattr(n, "lineno", None))
+                raise FragError("a width expression must be linear in the parameters", getattr(n, "lineno", None))
             return b.scale(a.const) if not a.terms else a.scale(b.const)
-        raise FragError("폭과 범위는 정수와 파라미터의 + - * 식만", getattr(n, "lineno", None))
+        raise FragError("widths and ranges are only + - * expressions of integers and parameters", getattr(n, "lineno", None))
 
     def __add__(self, o: "Lin") -> "Lin":
         t = dict(self.terms)
@@ -340,7 +340,7 @@ class Widths:
             return w_const(32)
         m = _TYPE.fullmatch(t)
         if not m:
-            raise FragError(f"Python 조각이 모르는 타입: {t} (logic [hi:lo], int, enum만)")
+            raise FragError(f"type unknown to Python fragments: {t} (only logic [hi:lo], int, enum)")
         if m.group(1) is None:
             return w_const(1)
         hi, lo = (Lin.of(_const_expr(x), self.params, self.consts) for x in (m.group(1), m.group(2)))
@@ -352,7 +352,7 @@ class Widths:
         w = cls()
         for t in raw.get("types", []):
             if t.get("kind") != "enum":
-                raise FragError(f'Python 조각 모듈은 아직 struct 타입을 쓸 수 없음 ({t.get("name")})')
+                raise FragError(f'Python fragment modules cannot use struct types yet ({t.get("name")})')
             w.enums[t["name"]] = type_width(t["base"], {}, {}) if t.get("base") else 32
             for i, mem in enumerate(t["members"]):
                 w.consts[mem], w.const_sym[mem] = i, w_const(w.enums[t["name"]])
@@ -378,7 +378,7 @@ class Widths:
                 w.depth[b["name"]] = const_int(_const_expr(str(b["depth"])), w.consts)
         for f in raw.get("functions", []):
             if f["name"] in HELPERS:
-                raise FragError(f'function 이름 {f["name"]}가 도움 함수와 겹침')
+                raise FragError(f'function name {f["name"]} clashes with a helper function')
             w.fns[f["name"]] = {"kind": f["kind"], "ret": w.type_sym(f["ret"]) if f.get("ret") else None,
                                 "args": [(a["name"], a["dir"], w.type_sym(a["type"])) for a in f["args"]],
                                 "vars": [(v["name"], w.type_sym(v["type"])) for v in f.get("vars", [])],
@@ -403,7 +403,7 @@ class Widths:
             return self.const_sym[name]
         if name in self.sym:
             return self.sym[name]
-        raise FragError(f"모르는 이름 {name}")
+        raise FragError(f"unknown name {name}")
 
     def self_sym(self, n: ast.expr, loops=()) -> SymW | None:
         """Own width (parameter expression). An integer literal is None (follows context)."""
@@ -433,15 +433,15 @@ class Widths:
             f, a = n.func.id, n.args
             if f in self.fns:
                 if self.fns[f]["kind"] != "function":
-                    raise FragError(f"task {f}는 식에서 부를 수 없음 (comb의 문장으로)", n.lineno)
+                    raise FragError(f"task {f} cannot be called in an expression (call it as a statement in comb)", n.lineno)
                 return self.fns[f]["ret"]
             if f in ("cat", "rep"):
                 parts = a if f == "cat" else a[1:2]
                 ws = [self.self_sym(x, loops) for x in parts]
                 if any(w is None for w in ws):
-                    raise FragError(f"{f} 안의 정수는 u(폭, 값)으로 씀", n.lineno)
+                    raise FragError(f"write integers inside {f} as u(width, value)", n.lineno)
                 if any(len(w) != 1 for w in ws):
-                    raise FragError(f"{f} 원소의 폭이 파라미터의 최댓값에 달림. 원소를 잘라 폭을 정함", n.lineno)
+                    raise FragError(f"the element width of {f} depends on the maximum of a parameter. Slice the element to fix the width", n.lineno)
                 total = Lin()
                 for w in ws:
                     total = total + w[0]
@@ -449,7 +449,7 @@ class Widths:
             if f == "u":
                 return w_const(const_int(a[0], self.consts))
             return w_const(1)
-        raise FragError(f"쓸 수 없는 식 {type(n).__name__}", getattr(n, "lineno", None))
+        raise FragError(f"unsupported expression {type(n).__name__}", getattr(n, "lineno", None))
 
     def self_w(self, n: ast.expr, loops=()) -> int:
         """Value of the own width (at the current parameters). 0 for an integer literal."""
@@ -471,21 +471,21 @@ def parse_body(src: str) -> list[ast.stmt]:
     try:
         return _py_parse(textwrap.dedent(src).strip("\n")).body
     except SyntaxError as e:
-        raise FragError(f"문법 오류: {e.msg}", e.lineno) from None
+        raise FragError(f"syntax error: {e.msg}", e.lineno) from None
 
 
 def parse_expr(src: str) -> ast.expr:
     try:
         return _py_parse(src.strip(), mode="eval").body
     except SyntaxError as e:
-        raise FragError(f"문법 오류: {e.msg}", e.lineno) from None
+        raise FragError(f"syntax error: {e.msg}", e.lineno) from None
 
 
 def _lit(v: int, w: SymW, consts: dict[str, int], ln) -> str:
     """Constant of width w. If the width is a parameter expression it is written as a cast (whether the value fits is checked at the current parameter value)."""
     n = w_val(w, consts)
     if v < 0 or v > mask(n):
-        raise FragError(f"정수 {v}가 폭 {n}에 맞지 않음", ln)
+        raise FragError(f"integer {v} does not fit width {n}", ln)
     if len(w) == 1 and not w[0].terms:
         return f"{n}'h{v:X}" if v > 9 else f"{n}'d{v}"
     return f"{w_cast(w)}'({v})"
@@ -512,12 +512,12 @@ class _Tr:
         ln = getattr(n, "lineno", None)
         if isinstance(n, ast.Name):
             if n.id in HELPERS:
-                raise FragError(f"도움 함수 {n.id}는 호출로만 씀", ln)
+                raise FragError(f"helper function {n.id} can only be called", ln)
             if n.id in self.wd.mems:
-                raise FragError(f"메모리 {n.id}는 {n.id}[주소]로 한 워드씩 씀", ln)
+                raise FragError(f"memory {n.id} is used one word at a time as {n.id}[address]", ln)
             if n.id not in self.wd.consts and n.id not in self.loops:
                 if n.id not in self.wd.width:
-                    raise FragError(f"모르는 이름 {n.id}", ln)
+                    raise FragError(f"unknown name {n.id}", ln)
                 self.reads[n.id] = None
             return self.ext(n.id, self.sw(n), ctx)
         if isinstance(n, ast.Constant):
@@ -525,11 +525,11 @@ class _Tr:
                 return self.ext("1'b1" if n.value else "1'b0", ONE, ctx)
             if isinstance(n.value, int):
                 return _lit(n.value, ctx, self.wd.consts, ln)
-            raise FragError(f"쓸 수 없는 상수 {n.value!r}", ln)
+            raise FragError(f"unsupported constant {n.value!r}", ln)
         if isinstance(n, ast.BinOp):
             op = _BIN.get(type(n.op))
             if op is None:
-                raise FragError(f"쓸 수 없는 연산자 {type(n.op).__name__}", ln)
+                raise FragError(f"unsupported operator {type(n.op).__name__}", ln)
             if op in ("<<", ">>"):
                 return f"({self.expr(n.left, ctx)} {op} {self.expr(n.right, operand_sym(self.sw(n.right)))})"
             return f"({self.expr(n.left, ctx)} {op} {self.expr(n.right, ctx)})"
@@ -546,7 +546,7 @@ class _Tr:
             return self.ext("(" + op.join(self.expr(v, operand_sym(self.sw(v))) for v in n.values) + ")", ONE, ctx)
         if isinstance(n, ast.Compare):
             if len(n.ops) != 1 or type(n.ops[0]) not in _CMP:
-                raise FragError("비교는 하나씩, == != < <= > >= 만", ln)
+                raise FragError("one comparison at a time, only == != < <= > >=", ln)
             w = operand_sym(w_max(self.sw(n.left), self.sw(n.comparators[0])))
             return self.ext(f"({self.expr(n.left, w)} {_CMP[type(n.ops[0])]} {self.expr(n.comparators[0], w)})", ONE, ctx)
         if isinstance(n, ast.IfExp):
@@ -555,20 +555,20 @@ class _Tr:
             return self.ext(self.subscript(n), self.sw(n), ctx)
         if isinstance(n, ast.Call):
             return self.ext(self.call(n), self.sw(n), ctx)
-        raise FragError(f"쓸 수 없는 식 {type(n).__name__}", ln)
+        raise FragError(f"unsupported expression {type(n).__name__}", ln)
 
     def bound(self, n: ast.expr) -> str:
         """Range select ends and loop ranges: constants (integers, parameters, loop variables)."""
         names = {x.id for x in ast.walk(n) if isinstance(x, ast.Name)}
         if names - set(self.wd.consts) - set(self.loops):
-            raise FragError("범위의 끝은 상수 (정수, 파라미터, 반복 변수)", getattr(n, "lineno", None))
+            raise FragError("a range end must be a constant (integer, parameter, loop variable)", getattr(n, "lineno", None))
         if isinstance(n, ast.Constant):
             return str(const_int(n))
         if isinstance(n, ast.Name):
             return n.id
         if isinstance(n, ast.BinOp) and type(n.op) in (ast.Add, ast.Sub, ast.Mult):
             return f"({self.bound(n.left)} {_BIN[type(n.op)]} {self.bound(n.right)})"
-        raise FragError("범위의 끝은 상수식 (+ - * 만)", getattr(n, "lineno", None))
+        raise FragError("a range end must be a constant expression (only + - *)", getattr(n, "lineno", None))
 
     def _check_range(self, base: str, hi: ast.expr, lo: ast.expr, ln: int) -> None:
         """Error if a constant bit select goes outside the declared range [L:R]. Emitted as is, the design model (0) and RTL would differ and be
@@ -583,20 +583,20 @@ class _Tr:
         lo_b, hi_b = min(L, R), max(L, R)
         if not (lo_b <= h <= hi_b and lo_b <= l <= hi_b):
             sel = f"[{h}]" if h == l else f"[{h}:{l}]"
-            raise FragError(f"{base}{sel}: 선언 범위 [{L}:{R}]를 벗어난 비트 선택", ln)
+            raise FragError(f"{base}{sel}: bit select outside the declared range [{L}:{R}]", ln)
 
     def subscript(self, n: ast.Subscript, target: bool = False) -> str:
         ln = n.lineno
         if isinstance(n.value, ast.Subscript) and isinstance(n.value.value, ast.Name) and n.value.value.id in self.wd.mems:
-            raise FragError("메모리 워드의 일부는 고를 수 없음. 워드를 신호에 받은 뒤 고름", ln)
+            raise FragError("part of a memory word cannot be selected. Read the word into a signal, then select", ln)
         if not isinstance(n.value, ast.Name) or (n.value.id not in self.wd.width and n.value.id not in self.wd.mems):
-            raise FragError("비트 선택은 신호 이름에만", ln)
+            raise FragError("bit select only on a signal name", ln)
         base = n.value.id
         if base in self.wd.mems:
             if isinstance(n.slice, ast.Slice):
-                raise FragError("메모리는 mem[주소]로 한 워드씩", ln)
+                raise FragError("a memory is accessed one word at a time as mem[address]", ln)
             if target and self.kind != "seq":
-                raise FragError("메모리 쓰기는 seq 블록에서만", ln)
+                raise FragError("memory writes only in seq blocks", ln)
         if target:
             self.writes[base] = None
         else:
@@ -604,9 +604,9 @@ class _Tr:
         if isinstance(n.slice, ast.Slice):
             s = n.slice
             if s.lower is None or s.upper is None or s.step is not None:
-                raise FragError("범위 선택은 x[hi:lo] (양 끝 포함, 상수)", ln)
+                raise FragError("a range select is x[hi:lo] (both ends included, constants)", ln)
             if self.loops and ({x.id for x in ast.walk(s) if isinstance(x, ast.Name)} & set(self.loops)):
-                raise FragError("범위 선택의 끝에 반복 변수를 쓸 수 없음 (비트 하나씩 x[i]로)", ln)
+                raise FragError("a loop variable cannot be used as a range end (use one bit at a time, x[i])", ln)
             self._check_range(base, s.lower, s.upper, ln)
             return f"{base}[{self.bound(s.lower)}:{self.bound(s.upper)}]"
         idx = n.slice
@@ -620,13 +620,13 @@ class _Tr:
         """Arguments of a function/task call: inputs are evaluated at the argument width, outputs are assignment targets of the same width."""
         spec = self.wd.fns[f]["args"]
         if len(n.args) != len(spec) or n.keywords:
-            raise FragError(f"{f}의 인자는 위치로 {len(spec)}개", n.lineno)
+            raise FragError(f"{f} takes {len(spec)} positional arguments", n.lineno)
         out = []
         for (an, ad, aw), x in zip(spec, n.args):
             if ad == "output":
                 lhs, lw = self.target(x)
                 if not w_eq(lw, aw):
-                    raise FragError(f"{f}의 출력 인자 {an}에 폭이 다른 대상을 넘김", n.lineno)
+                    raise FragError(f"a target of a different width is passed to output argument {an} of {f}", n.lineno)
                 out.append(lhs)
                 continue
             ctx = w_max(aw, self.sw(x))
@@ -640,41 +640,41 @@ class _Tr:
         if f in self.wd.fns and self.wd.fns[f]["kind"] == "function":
             return f"{f}({self.args_sv(f, n)})"
         if f not in HELPERS or n.keywords:
-            raise FragError(f"호출할 수 있는 것은 {sorted(HELPERS)}와 모듈의 function 뿐", ln)
+            raise FragError(f"only {sorted(HELPERS)} and the module's functions can be called", ln)
         a = n.args
         if f == "cat":
             if len(a) < 2:
-                raise FragError("cat에는 둘 이상", ln)
+                raise FragError("cat needs two or more", ln)
             self.sw(n)
             return "{" + ", ".join(self.expr(x, self.sw(x)) for x in a) + "}"
         if f == "rep":
             if len(a) != 2:
-                raise FragError("rep(횟수, 값)", ln)
+                raise FragError("rep(count, value)", ln)
             self.sw(n)
             return f"{{{self.wd.const(a[0])}{{{self.expr(a[1], self.sw(a[1]))}}}}}"
         if f == "u":
             if len(a) != 2:
-                raise FragError("u(폭, 값)", ln)
+                raise FragError("u(width, value)", ln)
             w, v = self.wd.const(a[0]), self.wd.const(a[1])
             if w < 1:
-                raise FragError(f"u({w}, {v}): 폭은 1 이상", ln)
+                raise FragError(f"u({w}, {v}): the width must be at least 1", ln)
             return _lit(v, w_const(w), self.wd.consts, ln)
         if len(a) != 1:
-            raise FragError(f"{f}(값)", ln)
+            raise FragError(f"{f}(value)", ln)
         return f"({_REDUCE[f]}{self.expr(a[0], operand_sym(self.sw(a[0])))})"
 
     # -- statements --
     def target(self, t: ast.expr) -> tuple[str, SymW]:
         if isinstance(t, ast.Name):
             if t.id in self.wd.mems:
-                raise FragError(f"메모리 {t.id}는 {t.id}[주소]로 한 워드씩 씀", t.lineno)
+                raise FragError(f"memory {t.id} is used one word at a time as {t.id}[address]", t.lineno)
             if t.id in self.wd.consts or t.id in self.loops or t.id in HELPERS or t.id not in self.wd.width:
-                raise FragError(f"{t.id}에는 쓸 수 없음", t.lineno)
+                raise FragError(f"cannot write to {t.id}", t.lineno)
             self.writes[t.id] = None
             return t.id, self.wd.sym[t.id]
         if isinstance(t, ast.Subscript):
             return self.subscript(t, target=True), self.sw(t)
-        raise FragError("대입 대상은 신호 이름이나 그 비트 선택", getattr(t, "lineno", None))
+        raise FragError("an assignment target is a signal name or a bit select of it", getattr(t, "lineno", None))
 
     def assign(self, t: ast.expr, val: ast.expr, pad: str) -> None:
         op = "<=" if self.kind == "seq" else "="   # comb, function and task bodies are blocking
@@ -695,11 +695,11 @@ class _Tr:
         pad = "  " * depth
         if isinstance(s, ast.Assign):
             if len(s.targets) != 1:
-                raise FragError("대입은 하나씩", s.lineno)
+                raise FragError("one assignment at a time", s.lineno)
             self.assign(s.targets[0], s.value, pad)
         elif isinstance(s, ast.AugAssign):
             if type(s.op) not in _BIN or isinstance(s.op, ast.Mult):
-                raise FragError("x op= e 는 + - & | ^ << >> 만", s.lineno)
+                raise FragError("x op= e only for + - & | ^ << >>", s.lineno)
             cur = ast.Subscript(s.target.value, s.target.slice, ast.Load()) if isinstance(s.target, ast.Subscript) \
                 else ast.Name(getattr(s.target, "id", ""), ast.Load())
             ast.copy_location(cur, s.target)
@@ -722,10 +722,10 @@ class _Tr:
         elif isinstance(s, ast.For):
             if not (isinstance(s.target, ast.Name) and isinstance(s.iter, ast.Call) and isinstance(s.iter.func, ast.Name)
                     and s.iter.func.id == "range" and 1 <= len(s.iter.args) <= 2 and not s.orelse):
-                raise FragError("반복은 for i in range(끝) 또는 range(시작, 끝)만", s.lineno)
+                raise FragError("loops only as for i in range(end) or range(start, end)", s.lineno)
             v = s.target.id
             if v in self.wd.consts or v in self.wd.width or v in self.loops:
-                raise FragError(f"반복 변수 이름 {v}가 다른 이름과 겹침", s.lineno)
+                raise FragError(f"loop variable name {v} clashes with another name", s.lineno)
             args = s.iter.args
             lo, hi = (self.bound(args[0]), self.bound(args[1])) if len(args) == 2 else ("0", self.bound(args[0]))
             self.loops.append(v)
@@ -735,7 +735,7 @@ class _Tr:
             self.loops.pop()
         elif isinstance(s, ast.Return):
             if self.kind != "function" or s.value is None:
-                raise FragError("return e 는 function 본문에서만", s.lineno)
+                raise FragError("return e only in function bodies", s.lineno)
             ctx = w_max(self.wd.ret, self.sw(s.value))
             sv = self.expr(s.value, ctx)
             if not w_eq(ctx, self.wd.ret):
@@ -745,7 +745,7 @@ class _Tr:
                 and s.value.func.id in self.wd.fns:
             f = s.value.func.id
             if self.wd.fns[f]["kind"] != "task" or self.kind not in ("comb", "task"):
-                raise FragError(f"문장으로 부를 수 있는 것은 comb 블록과 task 본문의 task 뿐: {f}", s.lineno)
+                raise FragError(f"only tasks of comb blocks and task bodies can be called as statements: {f}", s.lineno)
             self.out.append(f"{pad}{f}({self.args_sv(f, s.value)});")
         elif isinstance(s, ast.Pass):
             self.out.append(f"{pad};")
@@ -753,7 +753,7 @@ class _Tr:
             text = s.value.value.strip().splitlines()
             self.out.append(f"{pad}// {text[0] if text else ''}")   # docstring
         else:
-            raise FragError(f"쓸 수 없는 문장 {type(s).__name__}", s.lineno)
+            raise FragError(f"unsupported statement {type(s).__name__}", s.lineno)
 
 
 def lower_body(src: str, kind: str, wd: Widths) -> Lowered:
@@ -761,7 +761,7 @@ def lower_body(src: str, kind: str, wd: Widths) -> Lowered:
     tr = _Tr(kind, wd)
     tr.stmts(parse_body(src), 0)
     if not tr.out:
-        raise FragError("빈 조각")
+        raise FragError("empty fragment")
     return Lowered("\n".join(tr.out), tr.map, list(tr.reads), list(tr.writes))
 
 
@@ -786,7 +786,7 @@ def lower_module(raw: dict) -> tuple[dict, list[tuple[str, str]], dict[str, list
     try:
         wd = Widths.of(raw)
     except (FragError, KeyError, TypeError, AttributeError) as e:
-        return out, [("types", f"Python 조각의 폭을 정할 수 없음: {e}")], maps
+        return out, [("types", f"cannot determine widths of the Python fragment: {e}")], maps
     for f in out.get("functions", []):
         node = f'functions/{f.get("name")}'
         try:

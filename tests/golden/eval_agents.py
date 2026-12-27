@@ -140,7 +140,7 @@ def eval_verifier(block: str, out: Path, cand: int = 0) -> dict:
         for bug, (b, mutate, _) in BUGS.items():
             if b == block:
                 h = run_golden.run_harness(block, out / block / f"vbug_{bug}", mutate=mutate, seeds=[1], coverage=False, tb=tb)
-                rec["bugs"][bug] = "검출" if not h["ok"] else "놓침"
+                rec["bugs"][bug] = "detected" if not h["ok"] else "missed"
     (out / block).mkdir(parents=True, exist_ok=True)
     (out / block / f"verifier_c{cand}.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1))
     return rec
@@ -197,7 +197,7 @@ def eval_arbiter(case: str, out: Path) -> dict:
     h = run_golden.run_harness(block, out / case / "sim", mutate=mutate, seeds=[1], coverage=False, tb=tb)
     rec = {"case": case, "expect": expect, "sim_failed": not h["ok"]}
     if h["ok"]:
-        rec["error"] = "불일치가 나지 않음"
+        rec["error"] = "no mismatch occurred"
     else:
         raw = copy.deepcopy(json.loads((HERE / block / cfg["ir"][0]).read_text()))
         if mutate:

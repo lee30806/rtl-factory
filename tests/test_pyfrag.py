@@ -53,14 +53,14 @@ def test_width_casts_make_widths_explicit():
 
 
 @pytest.mark.parametrize("body,msg", [
-    ("sum9 = a / b", "연산자"),
-    ("sum9 = a < b < 1", "비교는 하나씩"),
-    ("sum9 = foo(a)", "호출할 수 있는 것은"),
-    ("sum9 = cat(a, 1)", "cat 안의 정수는 u"),
-    ("cmp8 = 2", "폭 1에 맞지 않음"),
-    ("while a:\n    pass", "쓸 수 없는 문장"),
-    ("sum9 = nope", "모르는 이름"),
-    ("K = a", "K에는 쓸 수 없음"),
+    ("sum9 = a / b", "operator"),
+    ("sum9 = a < b < 1", "one comparison at a time"),
+    ("sum9 = foo(a)", "can be called"),
+    ("sum9 = cat(a, 1)", "write integers inside cat as u"),
+    ("cmp8 = 2", "does not fit width 1"),
+    ("while a:\n    pass", "unsupported statement"),
+    ("sum9 = nope", "unknown name"),
+    ("K = a", "cannot write to K"),
 ])
 def test_unsupported_python_is_reported_with_line(body, msg):
     with pytest.raises(FragError, match=msg):
@@ -72,7 +72,7 @@ def test_fragment_error_is_v4_issue_on_the_block():
     _blk(raw, "k_cnt")["body"] = "pkt_valid = False\nbyte_cnt = byte_cnt // 2"
     issues = validate(Module(raw))
     assert [(i.stage, i.node) for i in issues] == [("V4", "blocks/k_cnt")]
-    assert "2번째 줄" in issues[0].message
+    assert "line 2" in issues[0].message
 
 
 def test_sourcemap_points_to_python_line_and_classifier_reports_it():
@@ -83,7 +83,7 @@ def test_sourcemap_points_to_python_line_and_classifier_reports_it():
     assert py and "byte_cnt <= (byte_cnt - 8'd1);" in lines[py[0]["start"] - 1]
     f = Finding("verilator", "WIDTH", "out/pkt_parser.sv", py[0]["start"], "x", severity="warning")
     c = classify_findings([f], {"pkt_parser": e.sourcemap}, {"pkt_parser": "module"})[0]
-    assert c.type == "lint_fragment" and c.node == "blocks/k_cnt/body" and "Python 조각 5번째 줄" in c.message
+    assert c.type == "lint_fragment" and c.node == "blocks/k_cnt/body" and "Python fragment line 5" in c.message
 
 
 def test_pysim_parses_packet():
@@ -117,7 +117,7 @@ def test_pysim_hierarchy_and_unsupported():
     sim.settle()
     assert sim.outputs()["o_rdy"] == 1 and sim.val["u_p.sync_hit"] == 1
     sv = json.loads((ROOT / "tests" / "fixtures" / "pkt_parser.ir.json").read_text())
-    with pytest.raises(SimError, match="SV 조각"):
+    with pytest.raises(SimError, match="SV fragment"):
         PySim(Module(sv))
 
 
@@ -169,9 +169,9 @@ def test_memory_word_access():
 
 
 @pytest.mark.parametrize("body,msg", [
-    ("if we:\n    mem[waddr][3] = 1", "워드의 일부"),
-    ("if we:\n    mem[3:0] = word", "한 워드씩"),
-    ("if we:\n    mem = word", "한 워드씩"),
+    ("if we:\n    mem[waddr][3] = 1", "part of a memory word"),
+    ("if we:\n    mem[3:0] = word", "one word at a time"),
+    ("if we:\n    mem = word", "one word at a time"),
 ])
 def test_memory_misuse_is_reported(body, msg):
     raw = _raw("py_ram")
@@ -183,7 +183,7 @@ def test_memory_misuse_is_reported(body, msg):
 def test_memory_write_only_in_seq():
     raw = _raw("py_ram")
     _blk(raw, "k_word")["body"] = "mem[waddr] = word"
-    assert any("seq 블록에서만" in i.message for i in validate(Module(raw)))
+    assert any("only in seq blocks" in i.message for i in validate(Module(raw)))
 
 
 def test_sv_only_width_expression_is_a_fragment_error_not_a_crash():
@@ -191,7 +191,7 @@ def test_sv_only_width_expression_is_a_fragment_error_not_a_crash():
     raw = {"module": "m", "role": "module", "lang": "py", "params": [{"name": "DEPTH", "type": "int", "default": "16"}],
            "domains": [], "ports": [], "signals": [{"name": "p", "kind": "wire", "type": "logic [DEPTH'(3):0]"}], "blocks": []}
     errs = Module(raw).lower_errors
-    assert errs and "local 파라미터" in errs[0][1]
+    assert errs and "local parameter" in errs[0][1]
 
 
 def test_clog2_in_types_is_read_symbolically():
@@ -241,11 +241,11 @@ def test_out_of_range_constant_select_is_frag_error():
     raw = _mod([{"name": "a", "dir": "input", "type": "logic [31:0]"}, {"name": "y", "dir": "output", "type": "logic [15:0]"}],
                "y = a[63:48]")
     wd = Widths.of(raw)
-    with pytest.raises(FragError, match="선언 범위"):
+    with pytest.raises(FragError, match="declared range"):
         lower_body("y = a[63:48]", "comb", wd)
     with pytest.raises(FragError, match=r"a\[32\]"):
         lower_body("y = a[15:0]\ny[0] = a[32]", "comb", wd)
-    assert "선언 범위" in " ".join(i.message for i in validate(Module(raw)))   # goes to the Author as a V4 item
+    assert "declared range" in " ".join(i.message for i in validate(Module(raw)))   # goes to the Author as a V4 item
 
 
 def test_python_keyword_names_are_allowed_as_original_names():

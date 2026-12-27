@@ -216,7 +216,7 @@ def to_item(rec: dict, src_root: Path) -> BenchItem:
     env = parse_env(n["files"].get("src/.env", ""))
     top = env.get("TOPLEVEL", "")
     if not top:
-        raise ValueError(f"CVDP 레코드에 TOPLEVEL이 없음: {n['id']}")
+        raise ValueError(f"CVDP record has no TOPLEVEL: {n['id']}")
     for rel, text in n["files"].items():
         p = d / rel
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -290,7 +290,7 @@ def load_cvdp(raw_dir: Path | None, src_root: Path, cids: tuple[str, ...] = CIDS
         try:
             items.append(to_item(r, src_root))
         except ValueError as e:   # records whose harness has no TOPLEVEL cannot be graded by the official tool either
-            print(f"[cvdp] 건너뜀: {e}", flush=True)
+            print(f"[cvdp] skipped: {e}", flush=True)
     return items
 
 
@@ -322,11 +322,11 @@ def bundle_used(text: str, files: list[Path], compiled: set[str]) -> str:
 def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int = 1800) -> dict[str, Any]:
     """Put the harness (src/) and provided RTL in the grading directory, merge the candidate into the file to produce, and run the cocotb runner with pytest."""
     if not shutil.which("iverilog"):
-        return {"ok": False, "kind": "cvdp", "stage": "tool_error", "log_tail": "iverilog가 설치되어 있지 않음"}
+        return {"ok": False, "kind": "cvdp", "stage": "tool_error", "log_tail": "iverilog is not installed"}
     try:
         import cocotb_tools.runner  # noqa: F401
     except ImportError:
-        return {"ok": False, "kind": "cvdp", "stage": "tool_error", "log_tail": "cocotb(cocotb_tools.runner)가 설치되어 있지 않음"}
+        return {"ok": False, "kind": "cvdp", "stage": "tool_error", "log_tail": "cocotb (cocotb_tools.runner) is not installed"}
     eval_dir = Path(eval_dir).resolve()
     if eval_dir.exists():
         shutil.rmtree(eval_dir)
@@ -379,13 +379,13 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
                 "log_tail": (gate.stdout + gate.stderr)[-1500:]}
     runner = _runner_file(eval_dir / "src")
     if runner is None:
-        return {"ok": False, "kind": "cvdp", "stage": "tool_error", "log_tail": "하니스에 test_runner.py가 없음"}
+        return {"ok": False, "kind": "cvdp", "stage": "tool_error", "log_tail": "the harness has no test_runner.py"}
     cmd = [sys.executable, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", str(runner)]
     try:
         sim = subprocess.run(cmd, cwd=eval_dir / "src", capture_output=True, text=True, timeout=timeout,
                              env={**os.environ, **env, "PYTHONDONTWRITEBYTECODE": "1"})
     except subprocess.TimeoutExpired:
-        return {"ok": False, "kind": "cvdp", "stage": "sim_timeout", "deduped_modules": dropped, "log_tail": "cocotb 실행 시간 초과"}
+        return {"ok": False, "kind": "cvdp", "stage": "sim_timeout", "deduped_modules": dropped, "log_tail": "cocotb run timeout"}
     out = sim.stdout + sim.stderr
     (eval_dir / "sim.log").write_text(out, encoding="utf-8")
     ok = sim.returncode == 0
@@ -394,7 +394,7 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
     asserts = [ln.strip() for ln in out.splitlines() if "AssertionError" in ln or "assert " in ln][:5]
     diag = ""
     if not ok:
-        diag = (f"실패한 테스트 {sorted(set(fails))[:5]}. " if fails else "") + (" | ".join(asserts) if asserts else "")
+        diag = (f"failed tests {sorted(set(fails))[:5]}. " if fails else "") + (" | ".join(asserts) if asserts else "")
     return {"ok": ok, "kind": "cvdp", "stage": "sim", "returncode": sim.returncode, "deduped_modules": dropped,
             "failed_tests": sorted(set(fails)), "diagnosis": diag[:600],
             "log_tail": "" if ok else (diag + "\n" + out[-1200:])[:1500]}

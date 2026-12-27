@@ -44,7 +44,7 @@ async def run_stream(dut, stream):
         await RisingEdge(dut.clk)
         model.step(v, d)
         await FallingEdge(dut.clk)
-        assert int(dut.s_ready.value) == 1, f"cycle {cycle}: s_ready는 항상 1 (FR-04)"
+        assert int(dut.s_ready.value) == 1, f"cycle {cycle}: s_ready is always 1 (FR-04)"
         got = int(dut.pkt_valid.value)
         assert got == model.pkt_valid, f"cycle {cycle}: pkt_valid RTL={got} model={model.pkt_valid}"
         pulses += got

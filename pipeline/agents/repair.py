@@ -57,7 +57,7 @@ You are the Repair agent of an RTL generation pipeline. You write a list of patc
 - `spec.md`: the SPEC. The SPEC decides what the correct behavior is. If the requirement at the failure point is a section 10 [LESSON] estimate (a value the SpecWriter set because the original
   did not state it), do not fix the IR to match the TB; hand it to SPEC correction with `request_interface_change` (reason `[SPEC-TB mismatch] ...`)
 - `guide.md`: the IR authoring guide. If the IR's `lang` is `py`, body and cond are Python fragments (the guide's "Python fragments" section).
-  If a failure message contains "Python 조각 N번째 줄" (Python fragment line N), line N of that fragment is the error location in the emitted RTL
+  If a failure message contains "Python fragment line N", line N of that fragment is the error location in the emitted RTL
 
 ## What to do
 1. Compare the failure in `failure.json` (and the fix rationale in `arbiter_verdict`) with the SPEC to find the cause node. Look among the fan-in nodes.
@@ -144,17 +144,17 @@ def check(ir: dict, library: dict[str, Module] | None = None, siblings: set[str]
         try:
             patches = json.loads((work / OUT).read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as e:
-            return [f"patch 목록을 읽을 수 없음: {e}"]
+            return [f"cannot read the patch list: {e}"]
         if isinstance(patches, list) and len(patches) == 0:
-            return ["patch 목록이 비어 있음: failure.json 및 arbiter_verdict의 수정 사유를 반영해 최소 1개 이상의 patch를 작성하거나 suspect_module / request_interface_change를 사용하세요"]
+            return ["the patch list is empty: reflect the fix reason of failure.json and arbiter_verdict and write at least one patch, or use suspect_module / request_interface_change"]
         if interface_change(patches) is not None:
             return []
         if (sus := suspect(patches)) is not None:
             if pinned:
-                return [f"lead가 이 모듈을 고칠 곳으로 지정함: suspect_module({sus[0]})을 쓸 수 없음 (patch 또는 request_interface_change)"]
-            return [] if siblings and sus[0] in siblings else [f"형제 모듈이 아님: {sus[0]} (형제: {sorted(siblings or [])})"]
+                return [f"the lead named this module as the place to fix: suspect_module({sus[0]}) cannot be used (patch or request_interface_change)"]
+            return [] if siblings and sus[0] in siblings else [f"not a sibling module: {sus[0]} (siblings: {sorted(siblings or [])})"]
         res = apply(ir, patches)
         if not res.ok:
-            return [f"patch 거부: {r['reason']}" for r in res.rejected]
+            return [f"patch rejected: {r['reason']}" for r in res.rejected]
         return [str(i) for i in errors(validate(Module(res.ir), library or {}))]
     return _check

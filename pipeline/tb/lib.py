@@ -193,10 +193,10 @@ class ValidReadyChecker:
         if self.pending is not None and not (rst or self.prev_rst):
             if v != 1:
                 self.violations.append({"cycle": cycle, "domain": self.domain, "bundle": self.name,
-                                        "rule": "valid가 ready 전에 내려감"})
+                                        "rule": "valid dropped before ready"})
             elif d != self.pending and not self.overwrite_ok:
                 self.violations.append({"cycle": cycle, "domain": self.domain, "bundle": self.name,
-                                        "rule": "ready 전에 data가 바뀜",
+                                        "rule": "data changed before ready",
                                         "before": self.pending, "after": d})
         self.pending = d if v == 1 and r != 1 and not rst else None
         self.prev_rst = rst
@@ -218,7 +218,7 @@ class PadChecker:
         o, v = _int(self.o), _int(self.val)
         if None not in (o, v) and o != v:
             self.violations.append({"cycle": cycle, "domain": self.domain, "bundle": self.name,
-                                    "rule": f"패드 동시 구동 충돌 (바깥 장치 {o:#x}, 패드 {v:#x}, 다른 비트 {o ^ v:#x})"})
+                                    "rule": f"pad drive contention (external device {o:#x}, pad {v:#x}, differing bits {o ^ v:#x})"})
 
 
 class Scoreboard:
@@ -405,9 +405,9 @@ class Harness:
         """Driver for a bundle name. An unknown name raises an error saying how to fix it (using the bundle API on a lone port is a common mistake)."""
         names = [b["name"] for b in self.cfg["bundles"] if b["dut_drives"] == dut_drives]
         if bundle not in names:
-            kind = "출력" if dut_drives else "입력"
-            raise KeyError(f"h.{api}({bundle!r}): {kind} valid_ready 번들이 아님 ({kind} 번들: {', '.join(names) or '없음'}). "
-                           "단독 포트는 h.drive(입력 열), h.flag_input/h.flag_output(valid 플래그 스트림), dut.<포트>.value로 다룬다")
+            kind = "output" if dut_drives else "input"
+            raise KeyError(f"h.{api}({bundle!r}): not an {kind} valid_ready bundle ({kind} bundles: {', '.join(names) or 'none'}). "
+                           "Handle lone ports with h.drive (input sequence), h.flag_input/h.flag_output (valid flag stream), dut.<port>.value")
         return self.drivers[bundle]
 
     def send(self, bundle: str, txn: dict, idle: int = 0) -> None:
@@ -452,9 +452,9 @@ class Harness:
         `__reset__` (1 if this domain's reset is asserted now or was asserted since the previous sample). Ports of other domains are included too
         (their values at this domain's sample time). fn is usually a plain function (an async function cannot be awaited in the sample loop)."""
         if domain not in self.cfg["clocks"]:
-            raise ValueError(f"add_property({name!r}): 없는 도메인 {domain!r} (도메인: {', '.join(self.cfg['clocks'])})")
+            raise ValueError(f"add_property({name!r}): no such domain {domain!r} (domains: {', '.join(self.cfg['clocks'])})")
         if inspect.iscoroutinefunction(fn):
-            raise TypeError(f"add_property({name!r}): async 함수는 쓸 수 없음. 표본 값만 보고 None이나 실패 사유 문자열을 돌려주는 보통 함수로 쓴다")
+            raise TypeError(f"add_property({name!r}): an async function cannot be used. Write an ordinary function that looks only at sampled values and returns None or a failure reason string")
         self.properties.append((name, domain, fn, req))
 
     async def drain(self, extra: int = 5, timeout: int = 10000) -> None:
@@ -565,7 +565,7 @@ class Harness:
                         r = fn(sample, c)
                         if inspect.iscoroutine(r):
                             r.close()
-                            raise TypeError(f"속성 {name!r}: 함수가 코루틴을 돌려줌 (async). 보통 함수로 쓴다")
+                            raise TypeError(f"property {name!r}: the function returned a coroutine (async). Write an ordinary function")
                         if r:
                             self.prop_fail.append({"property": name, "cycle": c, "domain": domain, "reason": r, "req": req})
             if traced:

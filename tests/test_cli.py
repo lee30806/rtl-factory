@@ -31,7 +31,7 @@ def test_usage_and_unknown_command(capsys):
     out = capsys.readouterr().out
     assert "spec l1" in out and "approve" not in out
     assert cli.main(["spec", "nope"]) == 2
-    assert "모르는 명령" in capsys.readouterr().err
+    assert "unknown command" in capsys.readouterr().err
 
 
 def test_dispatch_passes_args_and_exit_code(tmp_path):

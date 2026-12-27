@@ -54,14 +54,14 @@ def signal_widths(raw: dict) -> dict[str, int]:
 
 def _bundle(p: dict) -> dict:
     if p["protocol"] != "valid_ready":
-        raise GenError(f'ports/{p["bundle"]}: 하니스가 모르는 프로토콜 {p["protocol"]}')
+        raise GenError(f'ports/{p["bundle"]}: protocol unknown to the harness {p["protocol"]}')
     if p["role"] not in ("source", "sink"):
-        raise GenError(f'ports/{p["bundle"]}: valid_ready의 role은 source 또는 sink ({p["role"]})')
+        raise GenError(f'ports/{p["bundle"]}: the role of valid_ready is source or sink ({p["role"]})')
     names = [s["name"] for s in p["signals"]]
     valid = [n for n in names if n.endswith("valid")]
     ready = [n for n in names if n.endswith("ready")]
     if len(valid) != 1 or len(ready) != 1:
-        raise GenError(f'ports/{p["bundle"]}: valid와 ready 신호를 하나씩 찾지 못함 ({names})')
+        raise GenError(f'ports/{p["bundle"]}: cannot find one valid and one ready signal ({names})')
     return {"name": p["bundle"], "protocol": p["protocol"], "domain": p["domain"], "dut_drives": p["role"] == "source",
             "valid": valid[0], "ready": ready[0], "data": [n for n in names if n not in (valid[0], ready[0])]}
 
@@ -140,20 +140,20 @@ def harness_source(m: Module) -> str:
             "from pipeline.tb.lib import Harness\n\n"
             f"CFG = {cfg}\n\n\n"
             "def make(dut, model=None, *, name):\n"
-            "    \"\"\"name은 테스트 이름. 결과 파일 이름이 된다.\"\"\"\n"
+            "    \"\"\"name is the test name. It becomes the result file name.\"\"\"\n"
             "    return Harness(dut, CFG, model, name=name)\n")
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="L1 → cocotb 하니스")
+    ap = argparse.ArgumentParser(description="L1 → cocotb harness")
     ap.add_argument("ir")
-    ap.add_argument("-o", "--out", required=True, help="하니스 디렉터리 (Verifier에게 줌)")
-    ap.add_argument("--trace-out", required=True, help="트레이스 설정 디렉터리 (Verify만 씀)")
+    ap.add_argument("-o", "--out", required=True, help="harness directory (given to the Verifier)")
+    ap.add_argument("--trace-out", required=True, help="trace configuration directory (used only by Verify)")
     args = ap.parse_args(argv)
     m = load(args.ir)
     out, tout = Path(args.out), Path(args.trace_out)
     if out.resolve() == tout.resolve():
-        ap.error("--trace-out은 -o와 다른 디렉터리여야 함 (L2 이름이 Verifier에게 보이지 않도록)")
+        ap.error("--trace-out must be a different directory from -o (so that L2 names are not visible to the Verifier)")
     out.mkdir(parents=True, exist_ok=True)
     tout.mkdir(parents=True, exist_ok=True)
     (out / f"{m.name}_harness.py").write_text(harness_source(m), encoding="utf-8")
@@ -196,7 +196,7 @@ def pad_view(raw: dict) -> dict:
         if p in pads:
             new = [f"{p['name']}{s}" for s in PAD_SUFFIX]
             if names & set(new):
-                raise GenError(f"ports/{p['name']}: 패드 모델 포트 이름이 겹침 ({sorted(names & set(new))})")
+                raise GenError(f"ports/{p['name']}: pad model port names clash ({sorted(names & set(new))})")
             ports += [{"name": new[0], "dir": "input", "type": p["type"], "domain": p["domain"]},
                       {"name": new[1], "dir": "input", "type": "logic", "domain": p["domain"]},
                       {"name": new[2], "dir": "output", "type": p["type"], "domain": p["domain"], "kind": "wire"}]
@@ -289,7 +289,7 @@ def comb_view(raw: dict) -> dict:
     if raw.get("domains"):
         return raw
     if any(p.get("name") == COMB_CLK for p in raw.get("ports", [])):
-        raise GenError(f"포트 이름 {COMB_CLK}가 하니스의 가상 클럭과 겹침")
+        raise GenError(f"port name {COMB_CLK} clashes with the virtual clock of the harness")
     ports = [{**p, "domain": "comb"} for p in raw.get("ports", [])]
     return {**raw, "domains": [{"name": "comb", "clock": COMB_CLK, "edge": "pos"}], "ports": ports}
 

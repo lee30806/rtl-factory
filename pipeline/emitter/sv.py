@@ -224,7 +224,7 @@ def _instance_nets(m: Module, library: dict[str, Module]) -> tuple[dict[tuple[st
     for c in m.connections:
         ends = [_endpoint_ports(m, c[k], library) for k in ("from", "to")]
         if not all(ends):
-            raise EmitError(f'connections/{c["id"]}: 끝점을 해석할 수 없음 (Validator V2를 먼저 통과해야 함)')
+            raise EmitError(f'connections/{c["id"]}: cannot resolve the endpoint (Validator V2 must pass first)')
         resolved.append((c, ends, [c[k].split(".", 1)[0] for k in ("from", "to")]))
     # if an instance output also goes to a parent port, use that port name as the net name. Other instances reading the same output
     # must use that name too (a separate wire would have no driver)
@@ -292,7 +292,7 @@ def storage_or_port_type(m: Module, name: str) -> str:
 
 def emit(m: Module, library: dict[str, Module] | None = None) -> Emitted:
     if m.role == "external":
-        raise EmitError(f"{m.name}: external 모듈은 방출하지 않음. rtl_files를 그대로 참조함")
+        raise EmitError(f"{m.name}: external modules are not emitted. rtl_files are referenced as they are")
     library = {**(library or {}), m.name: m}
     w = _Writer()
     w.line(f"// Generated from IR module '{m.name}'. Do not edit; change the IR and re-emit.")
@@ -329,7 +329,7 @@ def emit(m: Module, library: dict[str, Module] | None = None) -> Emitted:
             w.line(f'  {b["state_type"]} {b["state_name"]}_q, {b["state_name"]}_d;')
         elif b["kind"] == "memory":
             if b["impl"] != "inferred":
-                raise EmitError(f'blocks/{b["id"]}: memory impl {b["impl"]}은 매크로 래퍼 규약을 받은 뒤 방출함')
+                raise EmitError(f'blocks/{b["id"]}: memory impl {b["impl"]} is emitted after receiving the macro wrapper convention')
             with w.node(f'blocks/{b["id"]}'):
                 w.line(f'  {b["word_type"]} {b["name"]} [{b["depth"]}];', frag=f'blocks/{b["id"]}')
 
@@ -402,7 +402,7 @@ def emit(m: Module, library: dict[str, Module] | None = None) -> Emitted:
                     w.line("  end")
                 w.line(f"  assign {b['i']} = {pad};")
             else:
-                raise EmitError(f"{node}: v0 Emitter는 {b['kind']} 블록을 방출하지 않음")
+                raise EmitError(f"{node}: the v0 Emitter does not emit {b['kind']} blocks")
         w.line()
 
     for inst in m.instances:
@@ -455,10 +455,10 @@ def emit(m: Module, library: dict[str, Module] | None = None) -> Emitted:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="IR → SystemVerilog 방출")
-    ap.add_argument("ir", nargs="+", help="IR JSON 파일들 (인스턴스가 참조하는 모듈도 함께)")
-    ap.add_argument("-o", "--out", required=True, help="출력 디렉터리")
-    ap.add_argument("--cells", nargs="*", default=[], help="표준 셀 RTL (동기화 셀 등). 파일 목록 맨 앞에 넣음")
+    ap = argparse.ArgumentParser(description="emit IR → SystemVerilog")
+    ap.add_argument("ir", nargs="+", help="IR JSON files (together with modules referenced by instances)")
+    ap.add_argument("-o", "--out", required=True, help="output directory")
+    ap.add_argument("--cells", nargs="*", default=[], help="standard cell RTL (synchronizer cells, etc.). Put at the front of the file list")
     args = ap.parse_args(argv)
     from pipeline.emitter.sdc import emit_sdc
 

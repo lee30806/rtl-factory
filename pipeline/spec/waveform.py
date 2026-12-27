@@ -50,13 +50,13 @@ def lint_wavejson(wj: dict) -> list[str]:
     """Format check: signal list, names, same length."""
     sigs = list(flatten(wj).values())
     if not sigs:
-        return ["신호가 없음"]
+        return ["there is no signal"]
     out = []
     lens = {s.get("name", "?"): len(expand(s)) for s in sigs}
     if len(set(lens.values())) > 1:
-        out.append(f"신호마다 사이클 수가 다름: {lens}")
+        out.append(f"cycle counts differ between signals: {lens}")
     if any(not s.get("name") for s in sigs):
-        out.append("이름 없는 신호가 있음")
+        out.append("there is a signal without a name")
     return out
 
 
@@ -77,13 +77,13 @@ def convert(image: Path, cfg: AgentConfig, cache: Path) -> dict:
            "exit_ok": run.exit_ok, "wavejson": None, "issues": []}
     out = work / "out" / "wave.json"
     if not out.exists():
-        res["issues"].append("결과 파일 out/wave.json이 없음")
+        res["issues"].append("no result file out/wave.json")
     else:
         try:
             res["wavejson"] = parse_wavejson(out.read_text(encoding="utf-8"))
             res["issues"] += lint_wavejson(res["wavejson"])
         except Exception as e:
-            res["issues"].append(f"WaveJSON을 읽을 수 없음: {e}")
+            res["issues"].append(f"cannot read the WaveJSON: {e}")
     if res["wavejson"] and not res["issues"]:
         render(res["wavejson"], cache / f"{key}.png")
         res["render"] = str(cache / f"{key}.png")
@@ -102,7 +102,7 @@ def extract_figure(pdf: Path, page_no: int, caption_y: float, out_png: Path, zoo
     rects = [d["rect"] for d in page.get_drawings() if d["rect"].y1 <= caption_y + 2 and d["rect"].height < 500]
     rects += [pymupdf.Rect(r) for img in page.get_images() for r in page.get_image_rects(img[0]) if r.y1 <= caption_y + 2]
     if not rects:
-        raise ValueError(f"{page_no}쪽 캡션 위에 그림이 없음")
+        raise ValueError(f"no figure above the caption on page {page_no}")
     # figures are mostly lines with zero width or height. Rect union (|) ignores zero-area rectangles, so merge by coordinates directly.
     rects.sort(key=lambda r: -r.y1)
     x0, y0, x1, y1 = rects[0].x0, rects[0].y0, rects[0].x1, rects[0].y1
@@ -130,7 +130,7 @@ def check_annotations(spec, annotations: list[dict], fname: str = "figures.json"
         if tag not in ("normative", "example"):
             out.append(SpecIssue("WAVE_TAG", "error", w, f"the tag must be normative or example: {tag!r}"))
         if not a.get("description"):
-            out.append(SpecIssue("WAVE_DESC", "error", w, "설명이 없음 (어느 부분이 요구이고 어느 부분이 한 가지 예인지)"))
+            out.append(SpecIssue("WAVE_DESC", "error", w, "no description (which part is required and which is one example)"))
         if tag == "normative":
             ids = a.get("reqs", [])
             if not ids:
@@ -138,7 +138,7 @@ def check_annotations(spec, annotations: list[dict], fname: str = "figures.json"
             for rid in ids:
                 r = reqs.get(rid)
                 if r is None:
-                    out.append(SpecIssue("WAVE_REQ", "error", w, f"없는 요구사항 {rid}"))
+                    out.append(SpecIssue("WAVE_REQ", "error", w, f"no such requirement {rid}"))
                 elif r.section != 6:
                     out.append(SpecIssue("WAVE_REQ", "warning", w, f"{rid} is not a requirement of section 6 (Timing and performance)"))
         if tag == "example" and a.get("scenario") not in scs:
@@ -148,17 +148,17 @@ def check_annotations(spec, annotations: list[dict], fname: str = "figures.json"
 
 def review_page(items: list[dict], out: Path) -> Path:
     """Review page with original and redrawn figures side by side (Markdown)."""
-    lines = ["# 타이밍 다이어그램 변환 검토", "", "원본(왼쪽)과 변환 결과를 다시 그린 그림(오른쪽)을 비교합니다. 모든 그림을 사람이 확인합니다.", ""]
+    lines = ["# Timing diagram conversion review", "", "Compare the original (left) with a redrawing of the converted result (right). A human checks every figure.", ""]
     for it in items:
         lines += [f"## Figure {it['figure']}: {it.get('caption', '')}", "",
-                  f"- 쪽 {it.get('page')}, 에이전트 {it['agent']} ({it['model']}), {it['duration_s']}초, 캐시 {'사용' if it.get('cached') else '안 씀'}"]
+                  f"- page {it.get('page')}, agent {it['agent']} ({it['model']}), {it['duration_s']}s, cache {'used' if it.get('cached') else 'not used'}"]
         if it.get("annotation"):
             a = it["annotation"]
-            lines.append(f"- 태그 {a.get('tag')}, 요구사항 {a.get('reqs', [])}, 시나리오 {a.get('scenario')}: {a.get('description')}")
+            lines.append(f"- tag {a.get('tag')}, requirements {a.get('reqs', [])}, scenario {a.get('scenario')}: {a.get('description')}")
         for i in it.get("issues", []):
-            lines.append(f"- **문제:** {i}")
-        lines += ["", "| 원본 | 변환 결과 |", "| --- | --- |",
-                  f"| ![]({Path(it['image']).name}) | " + (f"![]({Path(it['render']).name}) |" if it.get("render") else "(없음) |"), ""]
+            lines.append(f"- **problem:** {i}")
+        lines += ["", "| original | converted |", "| --- | --- |",
+                  f"| ![]({Path(it['image']).name}) | " + (f"![]({Path(it['render']).name}) |" if it.get("render") else "(none) |"), ""]
         if it.get("wavejson"):
             lines += ["```json", json.dumps(it["wavejson"], ensure_ascii=False), "```", ""]
     p = out / "waveform_review.md"
@@ -169,10 +169,10 @@ def review_page(items: list[dict], out: Path) -> Path:
 def main(argv=None) -> int:
     from pipeline.spec.pdf import convert as pdf_convert
 
-    ap = argparse.ArgumentParser(description="타이밍 다이어그램 → WaveJSON (coding agent)")
+    ap = argparse.ArgumentParser(description="timing diagram → WaveJSON (coding agent)")
     ap.add_argument("pdf")
-    ap.add_argument("--figures", required=True, help="그림 번호 목록. 예: 14,16")
-    ap.add_argument("--pages", help="그림을 찾을 쪽 범위 (예: 80-100)")
+    ap.add_argument("--figures", required=True, help="list of figure numbers. e.g. 14,16")
+    ap.add_argument("--pages", help="page range in which to find figures (e.g. 80-100)")
     ap.add_argument("--agents", required=True)
     ap.add_argument("--agent", required=True)
     ap.add_argument("--spec")
@@ -197,8 +197,8 @@ def main(argv=None) -> int:
             shutil.copy(r["render"], out / f"figure_{n}.wave.png")
             r["render"] = str(out / f"figure_{n}.wave.png")
         items.append({**r, "figure": n, "caption": f["caption"], "page": f["page"], "image": str(png), "annotation": anns.get(n)})
-        took = "캐시 사용" if r["cached"] else f'{r["duration_s"]}초'
-        print(f"Figure {n}: {took}, 문제 {r['issues'] or '없음'}")
+        took = "cache used" if r["cached"] else f'{r["duration_s"]}s'
+        print(f"Figure {n}: {took}, problems {r['issues'] or 'none'}")
     issues = []
     if args.spec and anns:
         from pipeline.spec.parse import load

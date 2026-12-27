@@ -31,8 +31,8 @@ class Roles:
     def warnings(self) -> list[str]:
         a, v = self.agents.get("author"), self.agents.get("verifier")
         if a and v and a.family == v.family:
-            return [f"Author({a.model})와 Verifier({v.model})가 같은 계열({a.family})임. 공통 오독을 줄이는 효과가 약하므로 "
-                    "참조 모델을 사람이 검토할 때 이 점을 봄"]
+            return [f"Author ({a.model}) and Verifier ({v.model}) are of the same family ({a.family}). This weakens the reduction of common misreadings, "
+                    "so look at this point when a human reviews the reference model"]
         return []
 
 

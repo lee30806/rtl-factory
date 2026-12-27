@@ -48,7 +48,7 @@ def test_sdc_skeleton_clocks_groups_and_cdc():
     assert "create_clock -name sys -period 2.0 [get_ports clk]" in sdc
     assert "create_clock -name io -period 8.0 [get_ports io_clk]" in sdc
     assert sdc.count("set_clock_groups -asynchronous -group [get_clocks io] -group [get_clocks sys]") == 1
-    assert "# io -> sys: 비동기 클럭 그룹이 덮음 (u_s_flag/d)" in sdc and "set_max_delay" not in sdc
+    assert "# io -> sys: covered by the asynchronous clock group (u_s_flag/d)" in sdc and "set_max_delay" not in sdc
     assert "set_false_path -through [get_pins u_parser/irq] -to [get_pins u_parser/u_s_irq/d]" in sdc
     assert "set_false_path -from [get_ports irq]" not in sdc
     assert emit_sdc(top, lib) == sdc
@@ -67,7 +67,7 @@ def test_sdc_only_for_tops_and_missing_freq_is_reported():
     top = copy.deepcopy(LIB["pkt_rx_top"].raw)
     del top["domains"][0]["freq_mhz"]
     sdc = emit_sdc(Module(top), LIB)
-    assert "create_clock" not in sdc and "freq_mhz 없음" in sdc
+    assert "create_clock" not in sdc and "no freq_mhz" in sdc
 
 
 def _external_parser(tmp_path):
@@ -102,7 +102,7 @@ def test_external_is_referenced_not_emitted(tmp_path):
 
 def test_emitted_two_domain_design_lints_clean(tmp_path):
     if not shutil.which("verilator"):
-        pytest.skip("verilator 없음")
+        pytest.skip("no verilator")
     lib = {"pkt_parser": Module(_parser_with_sync())}
     top = Module(_two_domain_top())
     for m in (lib["pkt_parser"], top):
@@ -126,7 +126,7 @@ def test_sized_int_param_default_emitted_as_decimal(tmp_path):
     assert param_default({"type": "int", "default": "4'bxx01"}) == "4'bxx01"
     assert _param_header({"params": [{"name": "S", "type": "int", "default": "8'd2"}]}) == "#(parameter int S = 2) "   # the harness wrapper too
     if not shutil.which("verilator"):
-        pytest.skip("verilator 없음")
+        pytest.skip("no verilator")
     raw = copy.deepcopy(LIB["pkt_parser"].raw)
     raw["params"] = [*raw.get("params", []), {"name": "S_IDLE", "type": "int", "default": "8'd0"},
                      {"name": "S_RUN", "type": "int", "default": "8'd1", "local": True}]
@@ -147,7 +147,7 @@ def test_function_final_return_emitted_as_name_assignment(tmp_path):
     early = {"kind": "function", "name": "g", "body": "if (x) begin\n  return 1'b1;\nend\nreturn 1'b0;"}
     assert _fn_body(early) == "if (x) begin\n  return 1'b1;\nend\ng = 1'b0;"
     if not shutil.which("yosys"):
-        pytest.skip("yosys 없음")
+        pytest.skip("no yosys")
     src = ("module t(input logic [7:0] a, output logic [7:0] y);\n  function automatic logic [7:0] f(input logic [7:0] x);\n"
            "    logic [7:0] r;\n" + "\n".join("    " + ln for ln in _fn_body(f).splitlines()) + "\n  endfunction\n"
            "  assign y = f(a);\nendmodule\n")

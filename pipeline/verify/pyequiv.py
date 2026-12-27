@@ -55,14 +55,14 @@ def check(top: str, library: dict[str, Module], files: list[Path], build_dir: Pa
             build_args=build_args)
     if out.exists():
         return json.loads(out.read_text(encoding="utf-8"))
-    return {"ok": False, "error": "; ".join(f.message[:300] for f in r.findings) or "결과 파일이 없음"}
+    return {"ok": False, "error": "; ".join(f.message[:300] for f in r.findings) or "no result file"}
 
 
 def main(argv: list[str] | None = None) -> int:
     from pipeline.emitter.sv import emit
     from pipeline.ir.model import load_library
 
-    ap = argparse.ArgumentParser(description="번역기 검사 (설계 모델 대 RTL)")
+    ap = argparse.ArgumentParser(description="translator check (design model against RTL)")
     ap.add_argument("ir", nargs="+")
     ap.add_argument("--top", required=True)
     ap.add_argument("-o", "--out", required=True)

@@ -29,14 +29,14 @@ def test_concat_lhs_members_are_writes():
     raw = copy.deepcopy(TX)
     k = _blk(raw, "k_tx")
     k["writes"].remove("txd")
-    assert any("선언 밖 쓰기: ['txd']" in i for i in _v(raw))
+    assert any("undeclared writes: ['txd']" in i for i in _v(raw))
 
 
 @pytest.mark.parametrize("edit, expect", [
-    (lambda r: _blk(r, "c_wr_gray").update(style="2ff"), "2ff는 1비트만"),
-    (lambda r: _blk(r, "c_wr_gray").update(dst="s_rst_sync3_reg", dst_domain="s"), "gray 동기화의 src와 dst 타입이 다름"),
-    (lambda r: _blk(r, "k_mem_wr").update(domain="m"), "메모리는 쓰기 포트 도메인"),
-    (lambda r: _blk(r, "k_mem")["ports"].__setitem__(1, {"name": "rd", "kind": "read", "domain": "s"}), "메모리는 읽기 포트 도메인"),
+    (lambda r: _blk(r, "c_wr_gray").update(style="2ff"), "2ff synchronizes 1 bit only"),
+    (lambda r: _blk(r, "c_wr_gray").update(dst="s_rst_sync3_reg", dst_domain="s"), "src and dst types of a gray synchronizer differ"),
+    (lambda r: _blk(r, "k_mem_wr").update(domain="m"), "seq blocks of the write port domain"),
+    (lambda r: _blk(r, "k_mem")["ports"].__setitem__(1, {"name": "rd", "kind": "read", "domain": "s"}), "seq blocks of the read port domain"),
 ])
 def test_cdc_and_memory_rules(edit, expect):
     raw = copy.deepcopy(FIFO)

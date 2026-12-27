@@ -32,10 +32,10 @@ def check_format(fmt: dict) -> list[str]:
     """Format error of a format file."""
     errs = []
     if not isinstance(fmt.get("tool"), str) or not fmt["tool"]:
-        errs.append("tool(툴 이름)이 필요함")
+        errs.append("tool (tool name) is required")
     pats = fmt.get("patterns")
     if not isinstance(pats, list) or not pats:
-        errs.append("patterns(정규식 목록)가 하나 이상 필요함")
+        errs.append("at least one of patterns (list of regular expressions) is required")
         return errs
     for i, p in enumerate(pats):
         try:
@@ -44,10 +44,10 @@ def check_format(fmt: dict) -> list[str]:
             errs.append(f"patterns[{i}].regex: {e}")
             continue
         if "message" not in rx.groupindex and "message" not in p.get("defaults", {}):
-            errs.append(f"patterns[{i}]: message 그룹이나 기본값이 필요함")
+            errs.append(f"patterns[{i}]: a message group or default is required")
         extra = set(rx.groupindex) - set(_FIELDS)
         if extra:
-            errs.append(f"patterns[{i}]: 모르는 그룹 {sorted(extra)} (쓸 수 있는 것: {list(_FIELDS)})")
+            errs.append(f"patterns[{i}]: unknown group {sorted(extra)} (usable: {list(_FIELDS)})")
     for i, rx in enumerate(fmt.get("ignore", [])):
         try:
             re.compile(rx)
@@ -91,12 +91,12 @@ def parse(fmt: dict, text: str) -> list[Finding]:
 def parse_named(name: str, text: str, root: Path = FORMATS) -> list[Finding]:
     fmts = formats(root)
     if name not in fmts:
-        raise FormatError(f"양식 파일이 없음: {name} (있는 것: {sorted(fmts)})")
+        raise FormatError(f"no such format file: {name} (existing: {sorted(fmts)})")
     return parse(fmts[name], text)
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="외부 검사 리포트 파서")
+    ap = argparse.ArgumentParser(description="parser of external check reports")
     ap.add_argument("format")
     ap.add_argument("report", type=Path)
     a = ap.parse_args(argv)

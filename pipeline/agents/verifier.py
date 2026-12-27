@@ -317,7 +317,7 @@ def check_spec_update(l1: dict, before: str, tb_lang: str = "cocotb", cells: lis
 
     def _check(work: Path) -> list[str]:
         if (reason := no_change(work)) is not None:
-            return [] if reason.strip() else ["no_change=true의 이유(reason)가 없음"]
+            return [] if reason.strip() else ["no reason for no_change=true"]
         return inner(work)
     return _check
 
@@ -338,7 +338,7 @@ def check_augment(l1: dict, before: str, tb_lang: str = "cocotb", cells: list[Pa
 
     def _check(work: Path) -> list[str]:
         if (reason := spec_undefined(work)) is not None:
-            return [] if reason.strip() else ["spec_defined=false의 이유(reason)가 없음"]
+            return [] if reason.strip() else ["no reason for spec_defined=false"]
         return inner(work)
     return _check
 
@@ -351,18 +351,18 @@ def api_misuse(tree: ast.AST, l1: dict) -> list[str]:
     in_b = {b["name"] for b in cfg["bundles"] if not b["dut_drives"]}
     out_b = {b["name"] for b in cfg["bundles"] if b["dut_drives"]}
     ins, outs = set(cfg["inputs"]), {o["name"] for o in cfg["outputs"]}
-    single = "단독 포트는 h.drive(입력 열), h.flag_input/h.flag_output(valid 플래그 스트림), dut.<포트>.value로 다룬다"
+    single = "handle lone ports with h.drive (input sequence), h.flag_input/h.flag_output (valid flag stream), dut.<port>.value"
 
     def names(want: set[str], what: str, extra: str = "") -> str:
-        return f"{what}: {', '.join(sorted(want)) or '없음'}{extra}"
+        return f"{what}: {', '.join(sorted(want)) or 'none'}{extra}"
     rules = {   # method → (argument position, allowed names, description)
-        "send": (0, in_b, names(in_b, "입력 번들", f". {single}")),
-        "set_ready": (0, out_b, names(out_b, "출력 번들", f". {single}")),
-        "allow_overwrite": (0, out_b, names(out_b, "출력 번들")),
-        "drive": (0, ins, names(ins, "단독 입력", ". 입력 번들은 h.send")),
-        "flag_input": (1, ins, names(ins, "단독 입력")),
-        "flag_output": (1, outs, names(outs, "단독 출력")),
-        "add_property": (1, set(cfg["clocks"]), names(set(cfg["clocks"]), "도메인")),
+        "send": (0, in_b, names(in_b, "input bundles", f". {single}")),
+        "set_ready": (0, out_b, names(out_b, "output bundles", f". {single}")),
+        "allow_overwrite": (0, out_b, names(out_b, "output bundles")),
+        "drive": (0, ins, names(ins, "lone inputs", ". Input bundles use h.send")),
+        "flag_input": (1, ins, names(ins, "lone inputs")),
+        "flag_output": (1, outs, names(outs, "lone outputs")),
+        "add_property": (1, set(cfg["clocks"]), names(set(cfg["clocks"]), "domains")),
     }
     errs = []
     for n in ast.walk(tree):
@@ -374,7 +374,7 @@ def api_misuse(tree: ast.AST, l1: dict) -> list[str]:
             args += n.args[2].elts   # data port list
         for a in args:
             if isinstance(a, ast.Constant) and isinstance(a.value, str) and a.value not in allowed:
-                errs.append(f"{n.lineno}번째 줄 h.{n.func.attr}({a.value!r}): 이 블록에 없는 이름 ({desc})")
+                errs.append(f"line {n.lineno} h.{n.func.attr}({a.value!r}): a name this block does not have ({desc})")
     return errs[:20]
 
 
@@ -402,39 +402,39 @@ def check(l1: dict, before: str | None = None, tb_lang: str = "cocotb", cells: l
             tb = work / out_rel(module, "sv")
             src = tb.read_text(encoding="utf-8")
             if before is not None and src == before:
-                return ["테스트가 바뀌지 않음 (승인된 수정안을 반영해야 함)"]
-            errs = [f"테스트벤치에 없음: {w}" for w in (sim_model.PASS, sim_model.FAIL, "$finish", "`timescale") if w not in src]
+                return ["the test did not change (the approved proposals must be reflected)"]
+            errs = [f"missing from the testbench: {w}" for w in (sim_model.PASS, sim_model.FAIL, "$finish", "`timescale") if w not in src]
             with tempfile.TemporaryDirectory() as tmp:
                 fake = Path(tmp) / "stub.sv"
                 fake.write_text(_sv_stub(l1), encoding="utf-8")
                 vvp = Path(tmp) / "sim.vvp"
                 tb_top = f"test_{module}"
                 if err := sim_model._compile([fake, tb], tb_top, vvp):
-                    return errs + [f"가짜 DUT와 컴파일 실패 (모듈 이름 `{tb_top}` 또는 포트 불일치): {err}"]
+                    return errs + [f"compile with the fake DUT failed (module name `{tb_top}` or port mismatch): {err}"]
                 try:
                     p = subprocess.run(["vvp", str(vvp)], cwd=tmp, capture_output=True, text=True, timeout=sim_model.SIM_TIMEOUT_S)
                     log = p.stdout + p.stderr
                     if p.returncode == 0 and sim_model.PASS in log and sim_model.FAIL not in log:
-                        errs.append("출력을 구동하지 않는 가짜 DUT가 통과함. 요구사항의 출력값과 변화를 실제로 검사해야 함")
+                        errs.append("a fake DUT that drives no output passes. The output values and changes of the requirements must actually be checked")
                 except subprocess.TimeoutExpired:
-                    errs.append(f"가짜 DUT 실행이 {sim_model.SIM_TIMEOUT_S}초 안에 끝나지 않음 (워치독 타임아웃과 $finish 필요)")
+                    errs.append(f"the fake DUT run did not finish within {sim_model.SIM_TIMEOUT_S} seconds (a watchdog timeout and $finish are needed)")
             return errs
         return _check_sv
 
     def _check(work: Path) -> list[str]:
         src = (work / out_rel(module)).read_text(encoding="utf-8")
         if before is not None and src == before:
-            return ["테스트가 바뀌지 않음 (승인된 수정안을 반영해야 함)"]
+            return ["the test did not change (the approved proposals must be reflected)"]
         try:
             tree = ast.parse(src)
         except SyntaxError as e:
-            return [f"문법 오류: {e}"]
+            return [f"syntax error: {e}"]
         tests = [f.name for f in ast.walk(tree) if isinstance(f, ast.AsyncFunctionDef)
                  and any("cocotb.test" in ast.unparse(d) for d in f.decorator_list)]
-        errs = [] if len(tests) >= 2 else [f"cocotb 테스트가 둘 이상 있어야 함 (지금 {len(tests)}개)"]
+        errs = [] if len(tests) >= 2 else [f"there must be at least two cocotb tests (now {len(tests)})"]
         errs += api_misuse(tree, l1)
         if not any(isinstance(n, ast.ClassDef) and n.name == "Model" for n in ast.walk(tree)):
-            errs.append("Model 클래스가 없음")
+            errs.append("there is no Model class")
             return errs
         # the harness import is not needed to run the model alone, so put the harness directory in the path and run
         p = subprocess.run([sys.executable, str(ROOT / "pipeline" / "agents" / "pl.py"), "model", str(work / out_rel(module)),
@@ -443,8 +443,8 @@ def check(l1: dict, before: str | None = None, tb_lang: str = "cocotb", cells: l
         try:
             res = json.loads(p.stdout)
         except json.JSONDecodeError:
-            return errs + [f"모델 단독 실행 실패: {(p.stderr or p.stdout)[-500:]}"]
+            return errs + [f"running the model alone failed: {(p.stderr or p.stdout)[-500:]}"]
         if not res.get("ok"):
-            errs.append(f"모델 단독 실행에서 예외: {res.get('error')}")
+            errs.append(f"exception running the model alone: {res.get('error')}")
         return errs
     return _check

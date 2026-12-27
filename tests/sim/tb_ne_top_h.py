@@ -35,7 +35,7 @@ async def neg_edge_domains(dut):
             return None
         bad = None
         if prev and s["n_cnt"] != (prev["n_cnt"] + prev["n_in"]) & 0xFF:
-            bad = f'n_cnt={s["n_cnt"]}, 앞 사이클 n_cnt={prev["n_cnt"]} n_in={prev["n_in"]}'
+            bad = f'n_cnt={s["n_cnt"]}, previous cycle n_cnt={prev["n_cnt"]} n_in={prev["n_in"]}'
         prev.update(n_cnt=s["n_cnt"], n_in=s["n_in"])
         return bad
     h.add_property("acc_on_falling_edge", "clk_neg", acc, "NE-02")

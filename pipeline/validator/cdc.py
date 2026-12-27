@@ -176,17 +176,17 @@ def safe_crossings(m: Module, dom: dict[str, set], wired: set[str]) -> tuple[set
         if mark.get("method") == "gray":
             if two_stage(bid, r):
                 allowed.add((bid, r))
-                warnings.append((bid, f"그레이 코드 교차: {r}가 한 번에 한 비트만 바뀌는지 확인해야 함"))
+                warnings.append((bid, f"Gray code crossing: check that {r} changes only one bit at a time"))
             else:
-                refused[bid, r] = "gray는 `q1 <= src;`와 `q2 <= q1;` 2단이어야 하고 q1은 다른 곳에서 읽지 않음"
+                refused[bid, r] = "gray needs two stages `q1 <= src;` and `q2 <= q1;`, with q1 read nowhere else"
         elif mark.get("method") == "qualified":
             en = mark.get("enable")
             reads = scans[bid][1].get(r, [])
             source = synced.get((seqs[bid]["domain"], en))
             if source is None or not same_source(set(dom.get(r, ())), source):
-                refused[bid, r] = f"qualified의 enable({en})은 {r}와 같은 클럭 그룹에서 온 신호를 2단 동기화한 것(또는 cdc_sync의 dst)이어야 함"
+                refused[bid, r] = f"the enable({en}) of qualified must be a signal from the same clock group as {r}, synchronized in two stages (or a dst of cdc_sync)"
             elif not reads or not all(any(en in _conjuncts(g) for g in guards) for _, guards in reads):
-                refused[bid, r] = f"{r}를 읽는 모든 곳이 `if ({en} ...)`의 참 가지 안에 있어야 함"
+                refused[bid, r] = f"every place reading {r} must be inside the true branch of `if ({en} ...)`"
             else:
                 allowed.add((bid, r))
     return allowed, refused, warnings

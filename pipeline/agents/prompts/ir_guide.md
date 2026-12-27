@@ -139,7 +139,7 @@ Write body and cond in Python syntax. It is not executed Python but a cycle-leve
 - Not allowed: `def` (functions go in the IR's `functions`), lists, strings, `while`, division, chained comparisons, signed values, struct types.
 - Example: `if state_q == HEADER and s_valid:` / `    byte_cnt = s_data` / `elif state_q == PAYLOAD and s_valid:` / `    byte_cnt = byte_cnt - 1`
 - You can run the design model without RTL: `python3 tools/pl.py pysim <ir.json> --cycles 20` (or `--stim stim.json`).
-- "Python 조각 N번째 줄" (Python fragment line N) in a check error refers to line N of that fragment.
+- "Python fragment line N" in a check error refers to line N of that fragment.
 
 ## Unused input ports (preserving L1 and avoiding UNUSEDSIGNAL warnings)
 

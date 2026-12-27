@@ -27,7 +27,7 @@ def dedupe_modules(text: str) -> tuple[str, list[str]]:
     def keep(m: re.Match) -> str:
         if m.group(1) in seen:
             dropped.append(m.group(1))
-            return f"// [rtlf] 중복 정의 제거: {m.group(1)} (제공 셀을 씀)"
+            return f"// [rtlf] duplicate definition removed: {m.group(1)} (the provided cell is used)"
         seen.add(m.group(1))
         return m.group(0)
 
@@ -41,7 +41,7 @@ def drop_modules(text: str, names: set[str]) -> tuple[str, list[str]]:
     def keep(m: re.Match) -> str:
         if m.group(1) in names:
             dropped.append(m.group(1))
-            return f"// [rtlf] 채점 환경이 제공하는 모듈과 겹쳐 제거: {m.group(1)}"
+            return f"// [rtlf] removed because it overlaps a module provided by the grading environment: {m.group(1)}"
         return m.group(0)
 
     return MODULE_BLOCK_RE.sub(keep, text), dropped

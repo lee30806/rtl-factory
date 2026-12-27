@@ -66,7 +66,7 @@ def run_block(name: str, out: Path, baseline: bool = False, ir_override: dict[st
             lib.update({n: Module(r) for n, r in ir_override.items()})
         issues = {n: [str(i) for i in validate(m, lib)] for n, m in lib.items()}
         res["validator"] = issues
-        if any(v for v in issues.values() if any("경고" not in x for x in v)):
+        if any(v for v in issues.values() if any("warning" not in x for x in v)):
             res["ok"] = False
             return res
         texts = {}
@@ -154,10 +154,10 @@ def run_harness(name: str, out: Path, mutate=None, seeds: list[int] | None = Non
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="이식 시험 실행기")
+    ap = argparse.ArgumentParser(description="porting test runner")
     ap.add_argument("blocks", nargs="*")
-    ap.add_argument("--baseline", action="store_true", help="원본 RTL에 원본 테스트벤치를 돌린다")
-    ap.add_argument("--harness", action="store_true", help="생성 하니스와 참조 모델로 T1~T5")
+    ap.add_argument("--baseline", action="store_true", help="run the original testbench on the original RTL")
+    ap.add_argument("--harness", action="store_true", help="T1~T5 with the generated harness and reference model")
     ap.add_argument("-o", "--out", default=str(ROOT / "build" / "golden"))
     args = ap.parse_args(argv)
     if args.harness:
@@ -168,10 +168,10 @@ def main(argv=None) -> int:
         for x in res:
             t5 = x["T5"]
             cov = ", ".join(f'{k} {v["ratio"]}' for k, v in sorted(t5["verilator"].items()))
-            fsm = "; ".join(f'{k} 미커버 {v["uncovered"]}' for k, v in t5["fsm"].items())
-            print(f'{x["block"]:18} {"PASS" if x["ok"] else "FAIL"} | 테스트 {x["tests"]} × 시드 {len(x["seeds"])} | '
-                  f'T1 {x["T1"]} | T2 위반 {x["T2"]} | T3 일치 {x["T3_matched"]} | T4 위반 {x["T4"]} | '
-                  f'요구사항 {len(t5["requirements"]["covered"])}/{t5["requirements"]["total"]} | {cov} | {fsm}')
+            fsm = "; ".join(f'{k} uncovered {v["uncovered"]}' for k, v in t5["fsm"].items())
+            print(f'{x["block"]:18} {"PASS" if x["ok"] else "FAIL"} | tests {x["tests"]} × seeds {len(x["seeds"])} | '
+                  f'T1 {x["T1"]} | T2 violations {x["T2"]} | T3 matched {x["T3_matched"]} | T4 violations {x["T4"]} | '
+                  f'requirements {len(t5["requirements"]["covered"])}/{t5["requirements"]["total"]} | {cov} | {fsm}')
             for f in x["failed"][:5]:
                 print("    " + f)
         return 0 if all(x["ok"] for x in res) else 1
@@ -183,7 +183,7 @@ def main(argv=None) -> int:
         e2 = ", ".join(f'{x["top"]}/{x["tb"]}: {x["tests"] - len(x["failed"])}/{x["tests"]}' for x in r.get("e2", []))
         extra = ""
         if "raw_ratio" in r:
-            extra = f' | raw {r["raw_ratio"]["ratio"]} | E1 {sum(len(v) for v in r["e1"].values())}건'
+            extra = f' | raw {r["raw_ratio"]["ratio"]} | E1 {sum(len(v) for v in r["e1"].values())}'
         print(f'{r["block"]:18} {"PASS" if r["ok"] else "FAIL"} | {e2}{extra}')
         for n, v in r.get("validator", {}).items():
             for i in v:

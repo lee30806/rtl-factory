@@ -188,7 +188,7 @@ def cell_port_errors(children: dict[str, dict], cells: list[Path] | None) -> lis
                     used.add(sig["name"])
         bad = sorted(used - valid)
         if bad:
-            errs.append(f"[제공 셀] {n}: 실제 셀 파일에 없는 포트 {bad}를 씀. 실제 포트: {cell_ports[n]}")
+            errs.append(f"[provided cell] {n}: uses port {bad}, which the actual cell file does not have. Actual ports: {cell_ports[n]}")
     return errs
 
 
@@ -259,11 +259,11 @@ def contracts_for(contracts: list[dict], top_ir: dict, module: str) -> list[dict
 
 def contract_errors(top_ir: dict, contracts: list[dict]) -> list[str]:
     have = {(c.get("from"), c.get("to")) for c in contracts}
-    errs = [f"[계약] {a} → {b}: out/contracts.json에 계약이 없음 (carries, timing)" for a, b in sibling_links(top_ir) if (a, b) not in have]
+    errs = [f"[contract] {a} → {b}: out/contracts.json has no contract (carries, timing)" for a, b in sibling_links(top_ir) if (a, b) not in have]
     for c in contracts:
         for k in ("carries", "timing"):
             if not str(c.get(k, "")).strip():
-                errs.append(f"[계약] {c.get('from')} → {c.get('to')}: {k}가 비어 있음")
+                errs.append(f"[contract] {c.get('from')} → {c.get('to')}: {k} is empty")
     return errs
 
 
@@ -298,8 +298,8 @@ def packed_ports(top_ir: dict, children: dict[str, dict]) -> list[str]:
                                    if x.group(0) in params and x.group(0) in binds[owner] else x.group(0), m.group(1))
                     used = set(re.findall(r"[A-Za-z_]\w*", width)) & (params | top_params) if "+" in width else set()
                     if len(used) >= 2:
-                        out.append(f'[묶음 워드] {owner}.{sig["name"]} ({sig["type"]}): 하위 모듈 사이에서 여러 필드를 한 워드로 '
-                                   "묶어 넘기지 않는다. 필드마다 포트를 두거나, 묶기와 풀기를 같은 모듈(메모리를 가진 모듈) 안에 둔다")
+                        out.append(f'[bundled word] {owner}.{sig["name"]} ({sig["type"]}): do not pack several fields into one word between submodules. '
+                                   "Give each field its own port, or keep packing and unpacking in the same module (the one that has the memory)")
     return sorted(set(out))
 
 
@@ -322,8 +322,8 @@ def dangling_instances(top_ir: dict, children: dict[str, dict]) -> list[str]:
             if sigs and "bundle" in b:
                 groups.append(b["bundle"])
         if outs and not any((i["name"], n) in used for n in [*outs, *groups]):
-            out.append(f"[배선] {i['name']}({i['module']})의 출력 {outs[:6]}이 하나도 이어지지 않음: 결과를 쓰는 모듈 입력이나 "
-                       f"Block Top 출력으로 잇는다")
+            out.append(f"[wiring] none of the outputs {outs[:6]} of {i['name']}({i['module']}) is connected: connect them to a module input that uses the result or "
+                       f"to a Block Top output")
     return out
 
 
@@ -373,39 +373,39 @@ def check(block_top_l1: dict, max_modules: int | None = None, latency: int | Non
         try:
             top_ir, children, assumptions = read_tree(work, top)
         except (OSError, json.JSONDecodeError, KeyError) as e:
-            return [f"결과를 읽을 수 없음: {e}"]
+            return [f"cannot read the result: {e}"]
         errs = []
         if top_ir.get("role") != "block_top":
-            errs.append(f"{top}의 role이 block_top이 아님")
+            errs.append(f"the role of {top} is not block_top")
         mine, frozen = frozen_l1(top_ir), frozen_l1(block_top_l1)
-        errs += [f"[동결] {top}.{k}: Block Top L1과 다름" for k in frozen if mine.get(k) != frozen.get(k)]
+        errs += [f"[frozen] {top}.{k}: differs from the Block Top L1" for k in frozen if mine.get(k) != frozen.get(k)]
         lib = {n: Module(c) for n, c in children.items()}
         for n, c in children.items():
             if c.get("role") not in ("module", "external"):
-                errs.append(f"{n}: 하위 모듈의 role은 module 또는 external")
+                errs.append(f"{n}: the role of a submodule is module or external")
             errs += [f"{n}: {i}" for i in errors(validate(Module(c), lib, upto=3))]
         # a single module (no instance) is looked at only up to V3 like child L1, since the Author has not written behavior yet
         errs += [f"{top}: {i}" for i in errors(validate(Module(top_ir), lib, upto=10 if top_ir.get("instances") else 3))]
         used = {i["module"] for i in top_ir.get("instances", [])}
-        errs += [f"쓰이지 않는 하위 모듈: {n} (하위 모듈은 Block Top이 직접 인스턴스하는 한 단계만 둔다. 다른 하위 모듈 안에 두는 모듈은 "
-                 "선언하지 말고 그 동작을 감싸는 하위 모듈에 쓴다)" for n in children if n not in used]
+        errs += [f"unused submodule: {n} (submodules are one level only, instantiated directly by the Block Top. A module that would sit inside another submodule is "
+                 "not declared; write its behavior in the enclosing submodule)" for n in children if n not in used]
         errs += packed_ports(top_ir, children)
         errs += dangling_instances(top_ir, children)
         errs += stage_budget_errors(top_ir, work, latency)
         try:
             errs += contract_errors(top_ir, read_contracts(work))
         except json.JSONDecodeError as e:
-            errs.append(f"{CONTRACTS}를 읽을 수 없음: {e}")
+            errs.append(f"cannot read {CONTRACTS}: {e}")
         n_mod = sum(1 for c in children.values() if c.get("role") == "module")
         if max_modules and n_mod > max_modules:
-            errs.append(f"하위 모듈(role module)이 {n_mod}개: {max_modules}개 이하로 둔다")
+            errs.append(f"there are {n_mod} submodules (role module): keep at most {max_modules}")
         if not assumptions:
-            errs.append("가정 목록이 비어 있음 (SPEC이 정하지 않아 정한 것을 적음)")
+            errs.append("the assumption list is empty (write what was decided because the SPEC does not)")
         for a in assumptions:
             if not str(a.get("text", "")).strip():
-                errs.append("가정에 text가 없음")
+                errs.append("an assumption has no text")
             if a.get("affects") is not None and (not isinstance(a["affects"], list) or set(a["affects"]) - AFFECTS):
-                errs.append(f'가정의 affects는 {sorted(AFFECTS)} 중에서 고른 목록: {a.get("affects")!r}')
+                errs.append(f'affects of an assumption is a list chosen from {sorted(AFFECTS)}: {a.get("affects")!r}')
 
         # provided cell port consistency check
         errs += cell_port_errors(children, cells)

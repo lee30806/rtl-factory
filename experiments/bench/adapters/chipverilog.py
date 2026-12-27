@@ -32,7 +32,7 @@ def load_records(path: Path) -> list[dict]:
 def des_dir(original_id: str) -> Path:
     hits = [p for p in CV_ROOT.glob(f"Des/*/{original_id}") if p.is_dir()]
     if len(hits) != 1:
-        raise FileNotFoundError(f"ChipVerilog Des 디렉터리를 찾지 못함: {original_id} ({hits})")
+        raise FileNotFoundError(f"ChipVerilog Des directory not found: {original_id} ({hits})")
     return hits[0]
 
 
@@ -42,7 +42,7 @@ def reference_file(d: Path) -> Path:
         return f
     vs = sorted(d.glob("*.v"))
     if len(vs) != 1:
-        raise FileNotFoundError(f"정답 파일을 정하지 못함: {d}")
+        raise FileNotFoundError(f"cannot determine the answer file: {d}")
     return vs[0]
 
 
@@ -52,7 +52,7 @@ def raw_description(original_id: str) -> Path:
     name = "fpu_double" if original_id == "fpu" else original_id
     hits = [p for p in CV_ROOT.glob("Src/**/description.txt") if p.parent.name == name]
     if len(hits) != 1:
-        raise FileNotFoundError(f"ChipVerilog 원본 설명을 찾지 못함: {original_id} ({hits})")
+        raise FileNotFoundError(f"ChipVerilog original description not found: {original_id} ({hits})")
     return hits[0]
 
 
@@ -88,7 +88,7 @@ def header_from_description(text: str, top: str) -> tuple[str, list[str]]:
     Ports not in the sections follow the declaration. ("", reason) if it cannot be made. The second value lists ports where declaration and section disagreed and the section was followed."""
     decl = _decl_ports(text, top)
     if not decl:
-        return "", ["모듈 선언 없음"]
+        return "", ["no module declaration"]
     sec: dict[str, tuple[str, str]] = {}
     heads = list(_SECTION.finditer(text))
     for i, h in enumerate(heads):
@@ -102,13 +102,13 @@ def header_from_description(text: str, top: str) -> tuple[str, list[str]]:
         sd, sw = sec.get(name, (None, ""))
         if sd and sd != d:
             if d:                                                 # a non-ANSI declaration (no direction) normally follows the section, so it is not listed
-                fixed.append(f"{name}: 선언 {d}{w} → 절 {sd}{sw}")
+                fixed.append(f"{name}: declaration {d}{w} → section {sd}{sw}")
             d, w = sd, sw
         elif sd and sw and sw.replace(" ", "") != w.replace(" ", ""):
-            fixed.append(f"{name}: 선언 폭 {w or '1비트'} → 절 {sw}")
+            fixed.append(f"{name}: declared width {w or '1 bit'} → section {sw}")
             w = sw
         if not d:
-            return "", [f"포트 {name}의 방향을 정할 수 없음"]
+            return "", [f"cannot determine the direction of port {name}"]
         lines.append(f"    {d} {w + ' ' if w else ''}{name}")
     return f"module {top} (\n" + ",\n".join(lines) + "\n);\nendmodule\n", fixed
 
@@ -135,8 +135,8 @@ def to_item(rec: dict, src_root: Path, prompt_source: str = "cvdp") -> BenchItem
     new_hdr, fixed = header_from_description(desc, top)
     if new_hdr and [(n, d) for n, d, _ in _header_ports(header, top)] != [(n, d) for n, d, _ in _header_ports(new_hdr, top)]:
         defs = "".join(ln + "\n" for ln in header.splitlines() if ln.lstrip().startswith("`define"))
-        header_lessons.append(f"[헤더] 변환본 헤더의 포트가 원문 모듈 선언과 달라 원본 description.txt로 헤더를 다시 만듦"
-                              + (f" (원문 선언과 포트 설명 절이 어긋나 설명 절을 따름: {'; '.join(fixed)[:400]})" if fixed else ""))
+        header_lessons.append(f"[header] the header ports of the converted copy differ from the module declaration of the original, so the header was rebuilt from the original description.txt"
+                              + (f" (the original declaration and the port description sections disagree; the description sections are followed: {'; '.join(fixed)[:400]})" if fixed else ""))
         header = defs + new_hdr
     return BenchItem(
         benchmark="chipverilog",
@@ -154,7 +154,7 @@ def to_item(rec: dict, src_root: Path, prompt_source: str = "cvdp") -> BenchItem
 
 def load_chipverilog(path: Path, src_root: Path, prompt_source: str = "cvdp") -> list[BenchItem]:
     if prompt_source not in PROMPT_SOURCES:
-        raise ValueError(f"prompt_source는 {PROMPT_SOURCES} 중 하나: {prompt_source}")
+        raise ValueError(f"prompt_source is one of {PROMPT_SOURCES}: {prompt_source}")
     return [to_item(r, src_root, prompt_source) for r in load_records(path)]
 
 
@@ -197,16 +197,16 @@ def diagnose_sim(sim_log: str, tb_text: str = "") -> str:
         return ""
     actual = [v.lower().replace("_", "") for _, v in checks]
     n_ok = sum(1 for k, _ in checks if k.startswith("Answer"))
-    parts = [f"자체 검사 {len(checks)}개 중 {n_ok}개 일치"]
+    parts = [f"{n_ok} of {len(checks)} self checks match"]
     if len(actual) > 1 and len(set(actual)) == 1:
-        parts.append("모든 검사 시점에 출력이 같은 값이다: 연속 입력이 순서대로 나오지 않으므로 파이프라인 깊이(지연)나 enable 처리를 먼저 의심할 것")
+        parts.append("the output has the same value at every check: consecutive inputs do not come out in order, so first suspect pipeline depth (latency) or enable handling")
     expected = [v.lower().replace("_", "") for v in _EXPECT_RE.findall(tb_text)] if tb_text else []
     stim = tb_stimuli(tb_text) if tb_text else []
     if expected and len(expected) == len(actual) and n_ok < len(actual):
         # list input (if known), expected and actual for each wrong check: so Repair can recognize undefined inputs such as special values (denormal, overflow)
         bad = [i for i, (k, _) in enumerate(checks) if not k.startswith("Answer")][:5]
-        parts += [f"검사 {i + 1}: " + (f"입력 {stim[i]} " if len(stim) == len(actual) else "")
-                  + f"기대 {expected[i]} 실제 {actual[i]}" for i in bad]
+        parts += [f"check {i + 1}: " + (f"input {stim[i]} " if len(stim) == len(actual) else "")
+                  + f"expected {expected[i]} actual {actual[i]}" for i in bad]
         best_k, best_hits = 0, 0
         for k in range(-(len(actual) - 1), len(actual)):
             hits = sum(1 for i, a in enumerate(actual) if 0 <= i - k < len(expected) and a == expected[i - k])
@@ -214,8 +214,8 @@ def diagnose_sim(sim_log: str, tb_text: str = "") -> str:
                 best_k, best_hits = k, hits
         if best_k and best_hits >= 2:
             # k>0: expected value i-k is seen at check i = output is late = the candidate latency is longer than the reference
-            parts.append(f"기대값 순서가 {abs(best_k)} 검사 간격 {'늦게' if best_k > 0 else '빠르게'} 나온다 ({best_hits}개 일치): "
-                         f"지연이 정답보다 {'길다' if best_k > 0 else '짧다'}")
+            parts.append(f"the expected values come out {abs(best_k)} check interval(s) {'late' if best_k > 0 else 'early'} ({best_hits} match): "
+                         f"the latency is {'longer' if best_k > 0 else 'shorter'} than the answer")
     return ". ".join(parts) + "."
 
 
@@ -233,9 +233,9 @@ def _verify(text: str, name: str, root: Path, timeout: int) -> tuple[dict | None
 
 # states where the grading environment could not decide, not a candidate defect. There is no counterexample or failed check for Repair to work from
 GRADER_DEFECT_STATUS = {
-    "equivalence_error": "등가 검사 도구가 판정하지 못함 (예: 메모리 셀 $mem_v2를 SAT로 옮기지 못함)",
-    "equivalence_timeout": "등가 검사 시간 초과",
-    "reference_fail": "정답 RTL이 채점 도구에서 컴파일되지 않음",
+    "equivalence_error": "the equivalence tool could not judge (e.g. it cannot translate the memory cell $mem_v2 to SAT)",
+    "equivalence_timeout": "equivalence check timeout",
+    "reference_fail": "the answer RTL does not compile in the grading tool",
 }
 
 
@@ -257,7 +257,7 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
     r, adir, log = _verify(text, name, eval_dir, timeout)
     if not r:
         return {"ok": False, "kind": "chipverilog", "stage": "tool_error", "log_tail": log[-1000:],
-                "grader_defect": "공식 도구가 결과를 남기지 않음 (채점 도구 오류)"}
+                "grader_defect": "the official tool left no result (grading tool error)"}
     ok = r.get("status") == "pass"
     # if equivalence fails keep the names of unproven outputs (a clue for Repair; the official counterexample summary is often only a banner)
     unproven = []
@@ -288,8 +288,8 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
             "stage": stage, "unproven_outputs": unproven, "deduped_modules": dropped, "diagnosis": diag, "stub_modules": stubs,
             "grader_defect": grader_defect(r),
             "log_tail": "" if ok else (f'{r.get("status")}: ' + (diag + " " if diag else "")
-                                       + (f"정답의 하위 모듈 {stubs}이(가) 데이터셋에 없어 공식 도구의 스텁으로 채점됨 (채점 결함). " if stubs else "")
-                                       + (f"정답과 등가가 증명되지 않은 출력 {unproven[:20]} (사이클 단위 비교). " if unproven else "")
+                                       + (f"submodule {stubs} of the answer is not in the dataset, so graded with the official tool's stub (grading defect). " if stubs else "")
+                                       + (f"outputs not proven equivalent to the answer {unproven[:20]} (cycle-by-cycle comparison). " if unproven else "")
                                        + f'{r.get("reason", "")} {r.get("counterexample_summary", "")}')[:1500 + len(diag)]}
 
 
@@ -366,7 +366,7 @@ def counterexample(item: BenchItem, cand_text: str, work: Path) -> str:
                          "exp": {n: e[k] for k, (n, _) in enumerate(outs)}, "act": {n: a[k] for k, (n, _) in enumerate(outs)}})
         first = next((i for i, r in enumerate(rows) if any(mismatch_trace.differs(r["exp"][o], r["act"][o]) for o in r["exp"])), None)
         if first is not None and (best is None or first < best[0]):
-            src = f"정답과 후보에 같은 무작위 입력, 씨앗 {seed}, 처음 2사이클 리셋" + (f", 이후 사이클마다 {p_rst:.0%} 확률로 리셋" if p_rst else "")
+            src = f"same random inputs to answer and candidate, seed {seed}, reset in the first 2 cycles" + (f", then reset with probability {p_rst:.0%} each cycle" if p_rst else "")
             best = (first, mismatch_trace.summarize(rows, clocks[0] if clocks else "clk", src))
     return best[1] if best else ""
 
@@ -382,7 +382,7 @@ def official_verdict(rec: dict, rtl_code: str, work_dir: Path) -> dict[str, Any]
         return next((v for k, v in files.items() if k == name or k.endswith("/" + name)), m.group(0))
 
     if not rtl_code.strip():
-        return {"ok": False, "kind": "chipverilog", "status": "no_rtl", "log_tail": "생성 RTL 없음"}
+        return {"ok": False, "kind": "chipverilog", "status": "no_rtl", "log_tail": "no generated RTL"}
     work_dir.mkdir(parents=True, exist_ok=True)
     cand = work_dir / "cand.v"
     cand.write_text(re.sub(r'`include\s+"([^"]+)"', inline, rtl_code), encoding="utf-8")

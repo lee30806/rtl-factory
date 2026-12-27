@@ -125,7 +125,7 @@ def convert(path: str | Path, pages: range | None = None) -> dict:
                     widths = {sum(1 for c in r if c not in (None, "")) for r in rows}
                     tables.append({"page": i + 1, "rows": len(rows), "cols": max(len(r) for r in rows) if rows else 0})
                     if len(widths) > 2 or any(all(c in (None, "") for c in r) for r in rows):
-                        ragged.append({"page": i + 1, "table": len(tables), "reason": "행마다 채워진 칸 수가 다르거나 빈 행이 있음"})
+                        ragged.append({"page": i + 1, "table": len(tables), "reason": "rows have different numbers of filled cells or there is an empty row"})
                     md.append(_md_table(rows) if rows else "")
                     emitted.add(idx)
                 continue
@@ -169,19 +169,19 @@ def convert(path: str | Path, pages: range | None = None) -> dict:
 
 def review_markdown(r: dict) -> str:
     rep = r["report"]
-    out = [f"# PDF 변환 검토: {Path(rep['pdf']).name}", "", "변환 결과 전체를 사람이 검토합니다. 아래는 먼저 볼 곳입니다.", "",
-           f"- 쪽: {rep['pages'][0]}\\~{rep['pages'][1]}, 본문 글자 크기 {rep['body_font']}",
-           f"- 추정한 제목 {rep['headings']}개, 표 {rep['tables']}개, 그림 캡션 {rep['figures']}개"]
+    out = [f"# PDF conversion review: {Path(rep['pdf']).name}", "", "A human reviews the whole conversion result. Below are the places to look at first.", "",
+           f"- pages: {rep['pages'][0]}\\~{rep['pages'][1]}, body font size {rep['body_font']}",
+           f"- estimated {rep['headings']} headings, {rep['tables']} tables, {rep['figures']} figure captions"]
     if "toc_check" in rep:
         t = rep["toc_check"]
-        out.append(f"- PDF 목차와 대조: 번호 붙은 목차 항목 {t['toc_numbered']}개 중 {t['matched']}개를 제목으로 찾음 ({t['ratio']})")
-    out.append(f"- 10개 섹션 템플릿 대응: {rep['template_matched']}/10" + (" (템플릿을 따르지 않는 문서. 대응표를 사람이 작성)" if rep["template_matched"] < 10 else ""))
-    out.append(f"- 텍스트가 거의 없는 쪽 (빈 쪽이거나 스캔본. 스캔본이면 OCR 필요): {rep['scanned_pages'] or '없음'}")
+        out.append(f"- against the PDF table of contents: {t['matched']} of {t['toc_numbered']} numbered entries found as headings ({t['ratio']})")
+    out.append(f"- match with the 10-section template: {rep['template_matched']}/10" + (" (the document does not follow the template. A human writes the mapping)" if rep["template_matched"] < 10 else ""))
+    out.append(f"- pages with almost no text (blank or scanned; OCR needed if scanned): {rep['scanned_pages'] or 'none'}")
     if rep["ragged_tables"]:
-        out += ["", "## 모양이 고르지 않은 표", "", "| 쪽 | 표 번호 | 이유 |", "| --- | --- | --- |"]
+        out += ["", "## Irregular tables", "", "| page | table number | reason |", "| --- | --- | --- |"]
         out += [f"| {x['page']} | {x['table']} | {x['reason']} |" for x in rep["ragged_tables"]]
     if rep.get("toc_check", {}).get("missed"):
-        out += ["", "## 목차에는 있는데 제목으로 찾지 못한 항목", ""] + [f"- {m}" for m in rep["toc_check"]["missed"]]
+        out += ["", "## Entries in the table of contents not found as headings", ""] + [f"- {m}" for m in rep["toc_check"]["missed"]]
     return "\n".join(out) + "\n"
 
 
@@ -189,7 +189,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="PDF SPEC → Markdown")
     ap.add_argument("pdf")
     ap.add_argument("-o", "--out", required=True)
-    ap.add_argument("--pages", help="예: 37-80 (1부터)")
+    ap.add_argument("--pages", help="e.g. 37-80 (from 1)")
     args = ap.parse_args(argv)
     pages = None
     if args.pages:

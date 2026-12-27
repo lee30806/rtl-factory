@@ -25,7 +25,7 @@ def test_verilator_format_matches_pipeline_parser():
     assert reports.parse_named("verilator", text) == parse_verilator(text)
 
 
-@pytest.mark.skipif(not shutil.which("iverilog"), reason="iverilog 없음")
+@pytest.mark.skipif(not shutil.which("iverilog"), reason="no iverilog")
 def test_iverilog_format_on_real_output(tmp_path):
     src = tmp_path / "t.sv"
     src.write_text("module t(input a, output b);\n  assign b = c;\nendmodule\n")
@@ -41,7 +41,7 @@ def test_custom_format_continuation_ignore_and_errors():
     assert [(f.rule, f.file, f.line, f.severity) for f in fs] == [("W123", "a.sv", 7, "error"), ("L9", "b.sv", 2, "warning")]
     assert fs[0].message == "width mismatch on signal x"
     bad = {"tool": "x", "patterns": [{"regex": r"(?P<where>\d+)"}]}
-    assert any("모르는 그룹" in e for e in reports.check_format(bad))
+    assert any("unknown group" in e for e in reports.check_format(bad))
     with pytest.raises(reports.FormatError):
         reports.parse(bad, "1")
     with pytest.raises(reports.FormatError):

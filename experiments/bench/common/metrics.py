@@ -96,11 +96,11 @@ def _ext_cell(r: BenchResult) -> str:
     parts = []
     if r.ext_fix:
         last = r.ext_fix[-1]
-        trig = {"external_fail": "외부 실패", "internal_mismatch": "내부 불일치", "external_repair": "미정의 Repair"}.get(
+        trig = {"external_fail": "external fail", "internal_mismatch": "internal mismatch", "external_repair": "undefined-behavior Repair"}.get(
             last.get("trigger"), last.get("trigger"))
-        parts.append(f"{len(r.ext_fix)}회 ({trig}) `{last.get('pipeline_status')}`")
+        parts.append(f"{len(r.ext_fix)} time(s) ({trig}) `{last.get('pipeline_status')}`")
     if r.golden and r.golden.get("by") == "external_tb":
-        parts.append(f"외부 TB로 c{r.golden.get('candidate')} 선택")
+        parts.append(f"c{r.golden.get('candidate')} chosen by external TB")
     if not parts:
         return "-"
     return " ".join(parts) + (" PASS" if r.bench_pass_chosen_final else " FAIL")
@@ -112,7 +112,7 @@ def _lec_cell(r: BenchResult) -> str:
     ev = r.candidates.get(f"c{next(iter(idx))}", {}).get("bench_eval", {}) if len(idx) == 1 else {}
     if not ev.get("ok"):
         return "-"
-    return f"BMC {ev.get('depth')}" if ev.get("bounded") else "증명"
+    return f"BMC {ev.get('depth')}" if ev.get("bounded") else "proven"
 
 
 def _roundtrip_lines(results: list[BenchResult], s: dict[str, Any]) -> list[str]:
@@ -123,16 +123,16 @@ def _roundtrip_lines(results: list[BenchResult], s: dict[str, Any]) -> list[str]
         "# Benchmark Summary (RTL-BenchLS Round-Trip)",
         "",
         f"- **Total Items**: {n}",
-        f"- **SPEC 생성 (R5 게이트)**: {pct('spec_gate_pass')}",
-        f"- **P11 완주 (`pass`)**: {pct('pipeline_pass')}",
-        f"- **1회 왕복 등가 (`pass@round1`, 선택 후보)**: {pct('bench_pass_chosen')} — 그중 유한 깊이 BMC로만 확인 {bounded}개",
-        f"- **1회 왕복 등가 (후보 중 하나라도)**: {pct('bench_pass_any')}",
-        f"- **R6 SPEC 보정 뒤 (`pass@r6`, 선택 후보)**: {pct('bench_pass_chosen_final')}",
-        f"- **R6 SPEC 보정 뒤 (어느 회차 후보든)**: {pct('bench_pass_any_final')}",
+        f"- **SPEC generation (R5 gate)**: {pct('spec_gate_pass')}",
+        f"- **P11 completed (`pass`)**: {pct('pipeline_pass')}",
+        f"- **one round-trip equivalence (`pass@round1`, chosen candidate)**: {pct('bench_pass_chosen')} — of which {bounded} checked only by bounded BMC",
+        f"- **one round-trip equivalence (any candidate)**: {pct('bench_pass_any')}",
+        f"- **after R6 SPEC correction (`pass@r6`, chosen candidate)**: {pct('bench_pass_chosen_final')}",
+        f"- **after R6 SPEC correction (candidate of any round)**: {pct('bench_pass_any_final')}",
         "",
-        "등가 채점은 Yosys(`equiv_*` 귀납 증명, 실패 시 miter + `sat`)다. 공식 채점(JasperGold SEC, Conformal LEC)과 다르다.",
+        "Equivalence grading uses Yosys (`equiv_*` induction proof, miter + `sat` on failure). It differs from official grading (JasperGold SEC, Conformal LEC).",
         "",
-        "| ID | Type | P11 | R6 회차 | round1 선택 | round1 c0 | round1 c1 | 등가 방식 | 보정 뒤 선택 | Agent Runs | Min |",
+        "| ID | Type | P11 | R6 rounds | round1 chosen | round1 c0 | round1 c1 | equivalence method | chosen after correction | Agent Runs | Min |",
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for r in results:
@@ -160,15 +160,15 @@ def write_summary(results: list[BenchResult], out_dir: Path) -> dict[str, Any]:
         f"- **Pipeline Pass**: {summary.get('counts', {}).get('pipeline_pass', 0)}/{summary['total']} ({summary.get('rates', {}).get('pipeline_pass', 0) * 100:.1f}%)",
         f"- **Bench Pass (`pass@1` chosen)**: {summary.get('counts', {}).get('bench_pass_chosen', 0)}/{summary['total']} ({summary.get('rates', {}).get('bench_pass_chosen', 0) * 100:.1f}%)",
         f"- **Bench Pass (any candidate)**: {summary.get('counts', {}).get('bench_pass_any', 0)}/{summary['total']} ({summary.get('rates', {}).get('bench_pass_any', 0) * 100:.1f}%)",
-        f"- **최종 (golden, 외부 TB 보정 뒤)**: {summary.get('counts', {}).get('bench_pass_chosen_final', 0)}/{summary['total']} ({summary.get('rates', {}).get('bench_pass_chosen_final', 0) * 100:.1f}%)"
-        f" — 보정한 문제 {summary.get('counts', {}).get('ext_fix_items', 0)}개. 외부 TB를 통과한 후보를 golden으로 고르고 외부 TB를 근거로 Repair·SPEC 보정을 한 결과라 pass@1이 아님",
-        f"- **채점 환경 결함 (통과 후보 없이 모든 판정이 도구 오류·시간 초과·정답 결함)**: {summary.get('counts', {}).get('grader_defect_items', 0)}/{summary['total']}",
-        f"- **외부 TB 보정 뒤 (any candidate)**: {summary.get('counts', {}).get('bench_pass_any_final', 0)}/{summary['total']} ({summary.get('rates', {}).get('bench_pass_any_final', 0) * 100:.1f}%)",
-        f"- **시뮬레이션 모델 (합성, PPA 없음)**: {sum(r.sim_model for r in results)}/{summary['total']}",
+        f"- **final (golden, after external TB correction)**: {summary.get('counts', {}).get('bench_pass_chosen_final', 0)}/{summary['total']} ({summary.get('rates', {}).get('bench_pass_chosen_final', 0) * 100:.1f}%)"
+        f" — {summary.get('counts', {}).get('ext_fix_items', 0)} problem(s) corrected. Not pass@1: a candidate passing the external TB was chosen as golden and Repair/SPEC correction used the external TB as evidence",
+        f"- **grading environment defect (no passing candidate and every verdict is tool error, timeout or answer defect)**: {summary.get('counts', {}).get('grader_defect_items', 0)}/{summary['total']}",
+        f"- **after external TB correction (any candidate)**: {summary.get('counts', {}).get('bench_pass_any_final', 0)}/{summary['total']} ({summary.get('rates', {}).get('bench_pass_any_final', 0) * 100:.1f}%)",
+        f"- **simulation models (no synthesis or PPA)**: {sum(r.sim_model for r in results)}/{summary['total']}",
         "",
         "## Per-Item Results",
         "",
-        "| ID | Top | SPEC Gate | Pipeline | Chosen `pass@1` | c0 (SV) | c1 (Py) | 외부 TB 보정 | Synth Cells | Comb Loops | Agent Runs |",
+        "| ID | Top | SPEC Gate | Pipeline | Chosen `pass@1` | c0 (SV) | c1 (Py) | external TB correction | Synth Cells | Comb Loops | Agent Runs |",
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for r in results:
@@ -183,7 +183,7 @@ def write_summary(results: list[BenchResult], out_dir: Path) -> dict[str, Any]:
             f"| {'PASS' if c1_ok else ('-' if 'c1' not in r.candidates else 'FAIL')} | {_ext_cell(r)} | {cells} | {loops} | {r.agent_runs} |"
         )
     if with_lessons := [r for r in results if r.lessons]:
-        lines += ["", "## LESSON·재검토 알람 (사람이 확인할 헤더·리셋·파라미터 판정과 SPEC 작성자의 가정)", ""]
+        lines += ["", "## LESSONs and review alarms (header, reset and parameter decisions and SPEC writer assumptions for a human to check)", ""]
         lines += [f"- `{r.id}`: {x}" for r in with_lessons for x in r.lessons]
     (out_dir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return summary

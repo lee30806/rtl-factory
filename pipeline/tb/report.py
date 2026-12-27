@@ -114,7 +114,7 @@ def mismatch_report(m: Module, result: dict, trace: list[dict], spec_text: str |
     dom = first.get("anchor_domain")
     if first["anchor"] is None:   # cycle unknown: show the end of the trace (output that never came)
         first["anchor"] = max((t["cycle"] for t in trace if dom is None or t["domain"] == dom), default=0)
-        first["anchor_note"] = "실패 사이클을 모름. 트레이스 끝 구간"
+        first["anchor_note"] = "failing cycle unknown. The end of the trace"
     lo, hi = first["anchor"] - WINDOW_BEFORE, first["anchor"] + WINDOW_AFTER
     window = [t for t in trace if lo <= t["cycle"] <= hi and (dom is None or t["domain"] == dom)]
     outs = _stream_signals(m, first["signals_from"]) if first["signals_from"] else \
@@ -176,7 +176,7 @@ def req_coverage(results: list[dict], spec_text: str) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="sim 불일치 리포트")
+    ap = argparse.ArgumentParser(description="sim mismatch report")
     ap.add_argument("ir")
     ap.add_argument("result")
     ap.add_argument("trace")

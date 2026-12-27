@@ -152,7 +152,7 @@ def run_task(cfg: AgentConfig, task: Task, work: Path, check: Callable[[Path], l
     sandbox = None
     if task.isolate:
         if work.is_relative_to(ROOT.resolve()):
-            raise ValueError(f"작업 디렉터리를 저장소 안에 둘 수 없음 (격리): {work}")
+            raise ValueError(f"the work directory cannot be inside the repository (isolation): {work}")
         deny = deny_paths()
         sandbox = ([*deny, (run_root or work.parent).resolve()], [work], readonly_paths(deny))
     prepare(task, work)
@@ -163,32 +163,32 @@ def run_task(cfg: AgentConfig, task: Task, work: Path, check: Callable[[Path], l
     for attempts in range(1, retries + 2):
         r = run_agent(cfg, work, text, sandbox=sandbox, cancel=cancel)
         if cancel is not None and cancel.is_set():
-            errors = ["취소됨: 다른 후보가 먼저 통과함"]
+            errors = ["cancelled: another candidate passed first"]
             break
         if not r.exit_ok and any(q in r.stderr_tail + r.stdout_tail for q in QUOTA_PATTERNS):
             # keep the line with the limit phrase (the first line may be another notice of the runtime)
             line = next((ln for ln in (r.stderr_tail + "\n" + r.stdout_tail).splitlines() if any(q in ln for q in QUOTA_PATTERNS)), "")
-            raise QuotaExceeded(f"{cfg.name}: 사용량 한도 ({line.strip()[:200]})")
+            raise QuotaExceeded(f"{cfg.name}: usage limit ({line.strip()[:200]})")
         missing = [o for o in task.outputs if not (work / o).exists()]
-        errors = [f"출력 파일이 없음: {m}" for m in missing]
+        errors = [f"output file missing: {m}" for m in missing]
         if not errors and check:
             errors = check(work)
         # if input files were edited or files created outside the write scope, undo and ask again (Repair edited ir.json directly instead of out/patches.json)
         stray = scope_violations(before, snapshot(work, exclude))
         if stray:
-            critical_stray = [v for v in stray if not v.startswith("추가: ")]
+            critical_stray = [v for v in stray if not v.startswith("added: ")]
             if not errors and not critical_stray:
                 # with checks passing and output files fine, merely added temporary files are cleaned up automatically and accepted as success
                 for v in stray:
-                    if v.startswith("추가: "):
-                        rel = v.split("추가: ", 1)[1].strip()
+                    if v.startswith("added: "):
+                        rel = v.split("added: ", 1)[1].strip()
                         p = work / rel
                         if p.is_file() or p.is_symlink():
                             p.unlink(missing_ok=True)
                         elif p.is_dir():
                             shutil.rmtree(p, ignore_errors=True)
             elif attempts <= retries:
-                errors = [f"쓰기 범위 밖 변경 (되돌림): {v}. 입력 파일은 고치지 말고 {', '.join(task.write_scope)} 안의 출력 파일만 쓴다"
+                errors = [f"change outside the write scope (reverted): {v}. Do not modify input files; write only output files in {', '.join(task.write_scope)}"
                           for v in stray[:10]] + errors
                 restore(task, work, before, exclude)
         runs.append({"attempt": attempts, "returncode": r.returncode, "timed_out": r.timed_out,
@@ -199,11 +199,11 @@ def run_task(cfg: AgentConfig, task: Task, work: Path, check: Callable[[Path], l
         text = task.text + RETRY.format(n=attempts, errors="\n".join(f"- {e}" for e in errors[:20]))
     violations = scope_violations(before, snapshot(work, exclude))
     if not errors and violations:
-        critical = [v for v in violations if not v.startswith("추가: ")]
+        critical = [v for v in violations if not v.startswith("added: ")]
         if not critical:
             for v in violations:
-                if v.startswith("추가: "):
-                    rel = v.split("추가: ", 1)[1].strip()
+                if v.startswith("added: "):
+                    rel = v.split("added: ", 1)[1].strip()
                     p = work / rel
                     if p.is_file() or p.is_symlink():
                         p.unlink(missing_ok=True)
@@ -213,6 +213,6 @@ def run_task(cfg: AgentConfig, task: Task, work: Path, check: Callable[[Path], l
     outs = {o: str(work / o) for o in task.outputs if (work / o).exists()}
     res = TaskResult(task.name, task.role, cfg.name, str(work), not errors and not violations, attempts,
                      round(time.monotonic() - t0, 1), outs, [o for o in task.outputs if o not in outs], violations,
-                     errors + [f"쓰기 범위 밖 변경: {v}" for v in violations], runs)
+                     errors + [f"change outside the write scope: {v}" for v in violations], runs)
     (work / ".task.json").write_text(json.dumps(res.to_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
     return res

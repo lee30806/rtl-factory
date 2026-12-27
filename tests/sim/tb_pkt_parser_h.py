@@ -41,7 +41,7 @@ def properties(h):
     def pulse(s, c):
         bad = last["pv"] == 1 and s["pkt_valid"] == 1
         last["pv"] = s["pkt_valid"]
-        return "pkt_valid가 두 사이클 연속 1" if bad else None
+        return "pkt_valid is 1 for two consecutive cycles" if bad else None
 
     h.add_property("ready_always", "sys", ready_always, "FR-04")
     h.add_property("pkt_valid_pulse", "sys", pulse, "FR-05")

@@ -38,7 +38,7 @@ else:
 from pipeline.agents.runner import parse_usage  # noqa: E402
 
 CV_JSONL = ROOT / "build" / "cvdp_datasets" / "cvdp_chipverilog.jsonl"
-needs_cv = pytest.mark.skipif(not (CV_JSONL.exists() and (cv.CV_ROOT / "Src").exists()), reason="ChipVerilog 데이터셋 없음")
+needs_cv = pytest.mark.skipif(not (CV_JSONL.exists() and (cv.CV_ROOT / "Src").exists()), reason="no ChipVerilog dataset")
 
 
 def test_tb_self_checking_matches_official_rule():
@@ -58,7 +58,7 @@ def test_chipverilog_self_checking_tbs_are_the_official_twelve(tmp_path: Path):
 
 
 def test_grader_defect_only_for_tool_verdicts():
-    assert "등가 검사 도구" in cv.grader_defect({"status": "equivalence_error", "reason": "No SAT model for $mem_v2"})
+    assert "equivalence tool" in cv.grader_defect({"status": "equivalence_error", "reason": "No SAT model for $mem_v2"})
     assert cv.grader_defect({"status": "reference_fail"})
     for st in ("pass", "compile_fail", "function_fail", "interface_fail", "elaboration_fail"):
         assert cv.grader_defect({"status": st}) == ""                     # failures the candidate must fix go to Repair
@@ -132,7 +132,7 @@ def test_header_from_description_trusts_port_sections():
     """Follow the Output ports section even if ANSI inheritance in the original declaration makes an output port input [3:0] (ChipVerilog i2c_master_bit_ctrl)."""
     hdr, fixed = cv.header_from_description(DESC, "m")
     assert "output cmd_ack" in hdr and "input [ 3:0] cmd" in hdr and hdr.index("clk") < hdr.index("rst")
-    assert fixed == ["cmd_ack: 선언 input[ 3:0] → 절 output"]
+    assert fixed == ["cmd_ack: declaration input[ 3:0] → section output"]
     nonansi = "module n (a, b, y);\nInput ports:\n    a: x\n    b[7:0]: y\nOutput ports:\n    y[7:0]: z\n"
     assert cv.header_from_description(nonansi, "n") == ("module n (\n    input a,\n    input [7:0] b,\n    output [7:0] y\n);\nendmodule\n", [])
     assert cv.header_from_description("no declaration here", "n")[0] == ""
@@ -519,8 +519,8 @@ def test_mismatch_trace_summary_and_realbench_hint_formats():
     rows = [{"cyc": i, "time": str(10 * i + 5), "ins": {"en": "1", "ack": "1" if i == 3 else "0"},
              "exp": {"cyc_o": "0" if i >= 4 else "1", "dat": "x" * 4},
              "act": {"cyc_o": "1", "dat": "0101"}} for i in range(8)]
-    text = mt.summarize(rows, "clk", "공식 TB")
-    assert "- cyc_o: 사이클 4 (시각 45), 기대 0 실제 1, 불일치 표본 4개" in text and "dat" not in text.split("\n")[1]
+    text = mt.summarize(rows, "clk", "official TB")
+    assert "- cyc_o: cycle 4 (time 45), expected 0 actual 1, 4 mismatching sample(s)" in text and "dat" not in text.split("\n")[1]
     assert "\ncyc | ack en | cyc_o\n" in text and "\n4 | 0 1 | 0/1*" in text and "\n3 | 1 1 | 1/1" in text
     assert mt.summarize(rows[:4], "clk") == ""
     log = ("Hint: Output 'a' has 3 mismatches. First mismatch occurred at time 25.\n"
@@ -531,7 +531,7 @@ def test_mismatch_trace_summary_and_realbench_hint_formats():
     assert total == (476, 900)
 
 
-@pytest.mark.skipif(not __import__("shutil").which("iverilog"), reason="iverilog 없음")
+@pytest.mark.skipif(not __import__("shutil").which("iverilog"), reason="no iverilog")
 def test_equivalence_counterexample_shows_async_reset_difference(tmp_path: Path):
     """Counterexample of equivalence-only problems: run reference (asynchronous reset) and candidate (synchronous reset) on the same inputs and find the first mismatch (register_file)."""
     BenchItem, EvalSpec = bench_schema.BenchItem, bench_schema.EvalSpec
@@ -544,7 +544,7 @@ def test_equivalence_counterexample_shows_async_reset_difference(tmp_path: Path)
                      reference_rtl=[str(ref)], eval=EvalSpec(kind="chipverilog"))
     cand = "module r(input clk, input rst, input [3:0] d, output reg [3:0] q);\nalways @(posedge clk) if (rst) q <= 0; else q <= d;\nendmodule\n"
     text = cv.counterexample(item, cand, tmp_path / "cex")
-    assert "- q: 사이클 0" in text and "기대 0 실제 x" in text
+    assert "- q: cycle 0" in text and "expected 0 actual x" in text
     assert cv.counterexample(item, ref.read_text(), tmp_path / "cex2") == ""
 
 
@@ -686,7 +686,7 @@ def test_temporary_scratch_files_auto_cleanup_on_success():
     if not task_p.exists():
         task_p = ROOT / "src" / "rtl_factory" / "pipeline" / "agents" / "task.py"
     task_text = task_p.read_text(encoding="utf-8")
-    assert "critical_stray = [v for v in stray if not v.startswith(\"추가: \")]" in task_text
+    assert "critical_stray = [v for v in stray if not v.startswith(\"added: \")]" in task_text
     assert "p.unlink(missing_ok=True)" in task_text
 
 
@@ -738,7 +738,7 @@ def test_spec_priority_over_schema_and_dynamic_reset():
     }
     m = Module(dyn_py_ir)
     why = supported(m, {"dyn_rst_m": m})
-    assert why is not None and "상수를 읽을 수 없음" in why
+    assert why is not None and "cannot read the constant" in why
 
 
 def test_zero_leakage_isolation_and_log_sanitization(tmp_path: Path):

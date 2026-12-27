@@ -72,7 +72,7 @@ def make(design: Design, out_dir: Path) -> dict[str, str]:
             keep = [a for a in stmt.assignments if "[" not in design.text(a).split("=")[0].rsplit(".", 2)[0]] \
                 if hasattr(stmt, "assignments") else []
             add(stmt, ("defparam " + ", ".join(design.text(a) for a in keep) + ";") if keep else
-                "/* defparam: P11 시뮬레이션 사본에서 인스턴스 파라미터로 옮김 */")
+                "/* defparam: moved to an instance parameter in the P11 simulation copy */")
         inst_path, pname = d.target.hierarchicalPath.rsplit(".", 1)
         target = next((i for i, _ in insts if i.hierarchicalPath == inst_path), None)
         if target is None:

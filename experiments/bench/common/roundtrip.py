@@ -78,7 +78,7 @@ def run_roundtrip_standalone(item: BenchItem, out_dir: Path, roles: roles_mod.Ro
                 status = "generated"
     except QuotaExceeded as e:
         status, errs = "paused_quota", [str(e)]
-    ev: dict[str, Any] = {"ok": False, "skipped": "RTL 미생성"}
+    ev: dict[str, Any] = {"ok": False, "skipped": "no RTL generated"}
     if status == "generated":
         port = RUNS / f"benchls-{item.id}-{key}"   # resets are found from the original by R1 (no agent)
         if not (port / "r1" / "import.json").exists():
@@ -162,7 +162,7 @@ def run_roundtrip_item(item: BenchItem, out_dir: Path, roles: roles_mod.Roles, i
         status = scored["rep"]["status"]
         if status == "paused_quota":
             # P11 treats this state as waiting for a human decision. The bench raises the limit to the usage limit so it can continue with --resume
-            raise QuotaExceeded(f"{item.id} 재생성 {k}회차: 사용량 한도")
+            raise QuotaExceeded(f"{item.id} regeneration round {k}: usage limit")
         st = json.loads((regen_dir / "state.json").read_text(encoding="utf-8"))
         # if the Verifier is omitted, R6 has no regeneration tests to run on the original
         tbs = [] if skip_verifier else st["steps"].get("verifiers") or []

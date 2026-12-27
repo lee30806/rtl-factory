@@ -114,7 +114,7 @@ def _run_suite(
             )
             write_summary([results_by_id[x.id] for x in items if x.id in results_by_id], out_dir)
             if res.pipeline_status == "paused_quota":
-                print("사용량 한도(paused_quota)로 일시 중지됨. 한도 해제 후 --resume으로 재개 가능.", file=sys.stderr)
+                print("paused at the usage limit (paused_quota). Resume with --resume after the limit resets.", file=sys.stderr)
                 break
     else:
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
@@ -144,36 +144,36 @@ def _run_suite(
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="외부 RTL 벤치마크 실행기")
-    ap.add_argument("--bench", choices=["rtllm", "rtl_benchls", "chipverilog", "realbench", "cvdp"], default="rtllm", help="대상 벤치마크")
-    ap.add_argument("--dataset", type=Path, help="벤치마크 데이터셋 디렉터리, rtl_benchls는 slice_XX.jsonl (rtllm은 생략 시 내장 파일럿 예제 사용. "
-                                                 "chipverilog·realbench·cvdp는 생략 시 experiments/bench/datasets.json의 기본 경로)")
+    ap = argparse.ArgumentParser(description="external RTL benchmark runner")
+    ap.add_argument("--bench", choices=["rtllm", "rtl_benchls", "chipverilog", "realbench", "cvdp"], default="rtllm", help="target benchmark")
+    ap.add_argument("--dataset", type=Path, help="benchmark dataset directory; slice_XX.jsonl for rtl_benchls (if omitted rtllm uses the built-in pilot examples, "
+                                                 "chipverilog/realbench/cvdp use the default path of experiments/bench/datasets.json)")
     ap.add_argument("--include-defects", action="store_true",
-                    help="datasets.json의 exclude(정답 자체가 채점을 통과하지 못하는 문제)도 실행")
+                    help="also run the exclude entries of datasets.json (problems whose answer itself does not pass grading)")
     ap.add_argument("--prompt-source", choices=["cvdp", "raw"], default="cvdp",
-                    help="chipverilog 입력: cvdp(pymtl 변환본, 원문 + 추가 안내) 또는 raw(원본 description.txt만. 논문·엔진 간 비교용)")
+                    help="chipverilog input: cvdp (pymtl converted copy, original + extra guidance) or raw (original description.txt only; for comparison across papers and engines)")
     ap.add_argument("--subset", choices=["sequential", "combinational", "all"], default="sequential")
-    ap.add_argument("--mode", choices=["harness", "standalone", "both", "spec"], default="harness", help="실행 모드")
-    ap.add_argument("--spec-dir", type=Path, help="미리 작성된 SPEC 디렉터리 (지정 시 <spec-dir>/<id>/spec을 복사해 재사용)")
-    ap.add_argument("--filter", default="", help="문제 ID 부분 문자열 또는 정규식 필터")
-    ap.add_argument("--limit", type=int, default=0, help="최대 실행 문제 수 (0이면 제한 없음)")
-    ap.add_argument("--workers", type=int, default=1, help="병렬 문제 실행 워커 수")
-    ap.add_argument("--resume", action="store_true", help="이미 완료된 문제는 건너뛰고 이어서 실행")
-    ap.add_argument("--roles", type=Path, default=ROOT / "config" / "roles.json", help="역할 설정 JSON")
-    ap.add_argument("--out", type=Path, default=ROOT / "build" / "bench" / "rtllm", help="결과 저장 디렉터리")
-    ap.add_argument("--auto-approve", action="store_true", default=True, help="waiting_approval 무인 자동 결정 활성화")
+    ap.add_argument("--mode", choices=["harness", "standalone", "both", "spec"], default="harness", help="run mode")
+    ap.add_argument("--spec-dir", type=Path, help="directory of pre-written SPECs (if given, <spec-dir>/<id>/spec is copied and reused)")
+    ap.add_argument("--filter", default="", help="substring or regular expression filter on problem IDs")
+    ap.add_argument("--limit", type=int, default=0, help="maximum number of problems (0 = no limit)")
+    ap.add_argument("--workers", type=int, default=1, help="number of parallel problem workers")
+    ap.add_argument("--resume", action="store_true", help="skip completed problems and continue")
+    ap.add_argument("--roles", type=Path, default=ROOT / "config" / "roles.json", help="role configuration JSON")
+    ap.add_argument("--out", type=Path, default=ROOT / "build" / "bench" / "rtllm", help="result directory")
+    ap.add_argument("--auto-approve", action="store_true", default=True, help="enable unattended automatic decisions for waiting_approval")
     ap.add_argument("--no-auto-approve", dest="auto_approve", action="store_false")
-    ap.add_argument("--max-auto-approves", type=int, default=3, help="문제당 기댓값 수정 무인 승인 상한")
+    ap.add_argument("--max-auto-approves", type=int, default=3, help="limit of unattended expected-value approvals per problem")
     ap.add_argument("--ext-fix-rounds", type=int, default=1,
-                    help="외부 TB를 통과해 선택된 후보가 없을 때 외부 TB 결과로 SPEC을 고쳐 다시 돌리는 최대 횟수 (0이면 하지 않음)")
+                    help="maximum number of times to fix the SPEC from external TB results and rerun when no chosen candidate passes the external TB (0 = never)")
     ap.add_argument("--skip-verifier", action="store_true",
-                    help="외부 TB가 있는 경우 내부 Verifier 에이전트를 생략하고 E2 검증에서 외부 TB를 직접 실행")
+                    help="with an external TB, skip the internal Verifier agent and run the external TB directly in E2 verification")
     ap.add_argument("--no-co-verify", dest="co_verify", action="store_false", default=True,
-                    help="내부 Verifier와 외부 TB의 실시간 동시 검증(co-verify)을 끄고 순차 실행")
+                    help="turn off concurrent verification of the internal Verifier and the external TB (co-verify) and run sequentially")
     ap.add_argument("--tb-lang", choices=["cocotb", "sv"],
-                    help="내부 Verifier 에이전트가 생성할 테스트벤치 언어 (cocotb 또는 sv, 기본: roles.json 또는 cocotb)")
-    ap.add_argument("--no-isolate", action="store_true", help="테스트용 샌드박스 격리 해제")
-    ap.add_argument("--rescore", action="store_true", help="rtl_benchls: 저장된 후보 RTL을 지금의 등가 채점으로 다시 채점 (에이전트 호출 없음)")
+                    help="testbench language the internal Verifier agent writes (cocotb or sv; default: roles.json or cocotb)")
+    ap.add_argument("--no-isolate", action="store_true", help="disable sandbox isolation, for tests")
+    ap.add_argument("--rescore", action="store_true", help="rtl_benchls: rescore stored candidate RTL with the current equivalence grading (no agent calls)")
     args = ap.parse_args(argv)
 
     roles = roles_mod.load(args.roles)
@@ -187,13 +187,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.bench == "rtl_benchls":
         if args.mode not in ("harness", "standalone"):
-            ap.error("rtl_benchls는 --mode harness(P11 왕복) 또는 standalone(같은 모델로 RTL → 자연어 → RTL)만 지원")
+            ap.error("rtl_benchls supports only --mode harness (P11 round trip) or standalone (RTL → natural language → RTL with the same model)")
         items = load_benchls(args.dataset, out_dir / "_gold")
         if args.rescore:
             items = [it for it in items if args.filter in it.id or re.fullmatch(args.filter or ".*", it.id)][: args.limit or None]
             res = [r for it in items if (r := rescore_item(it, out_dir / it.id))]
             write_summary(res, out_dir)
-            print(f"다시 채점 {len(res)}개: {out_dir / 'summary.md'}")
+            print(f"rescored {len(res)}: {out_dir / 'summary.md'}")
             return 0
     elif args.bench == "chipverilog":
         items = load_chipverilog(args.dataset or ROOT / "build" / "cvdp_datasets" / "cvdp_chipverilog.jsonl", out_dir / "_src",
@@ -211,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
         dropped = [it.id for it in items if it.id in excl]
         items = [it for it in items if it.id not in excl]
         if dropped:
-            print(f"[{args.bench}] 데이터셋 결함으로 제외 {len(dropped)}개 (--include-defects로 포함): {dropped}", flush=True)
+            print(f"[{args.bench}] {len(dropped)} excluded for dataset defects (include with --include-defects): {dropped}", flush=True)
     if args.filter:
         items = [it for it in items if args.filter in it.id or args.filter in it.top
                  or re.fullmatch(args.filter, it.id) or re.fullmatch(args.filter, it.top)]

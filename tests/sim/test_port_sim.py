@@ -13,7 +13,7 @@ import pytest
 
 pytest.importorskip("cocotb_tools.runner")
 if not shutil.which("verilator"):
-    pytest.skip("verilator 없음", allow_module_level=True)
+    pytest.skip("no verilator", allow_module_level=True)
 
 from pipeline.agents import porter  # noqa: E402
 from pipeline.agents.roles import Roles  # noqa: E402
@@ -146,7 +146,7 @@ from cocotb.triggers import ClockCycles, FallingEdge
 from axis_cobs_decode_harness import make
 
 
-class NoOutput:   # SPEC을 '출력 없음'으로 읽은 Verifier: 원본은 출력을 내므로 실패
+class NoOutput:   # a Verifier that read the SPEC as 'no output': the original produces output, so it fails
     def on_input(self, stream, txn):
         return []
 
@@ -255,7 +255,7 @@ def test_port_runner_regen_failed_but_verifier_fails_on_original(tmp_path):
     tb = tmp_path / "vtb" / f"test_{blk}.py"   # a test that read the SPEC differently from the original: the original gives the output, so it fails
     tb.parent.mkdir()
     tb.write_text("import cocotb\n\n"
-                  "@cocotb.test()\nasync def never_outputs(dut):\n    assert False, 'SPEC 해석: 출력이 없어야 함'\n")
+                  "@cocotb.test()\nasync def never_outputs(dut):\n    assert False, 'SPEC reading: there must be no output'\n")
     calls = []
 
     def regen(spec, regen_dir):

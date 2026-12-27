@@ -70,7 +70,7 @@ async def api_misuse_errors_are_clear(dut):
         except kind as e:
             assert hint in str(e), str(e)
         else:
-            raise AssertionError(f"{kind.__name__}가 나지 않음")
+            raise AssertionError(f"{kind.__name__} was not raised")
 
 
 async def _async_prop(s, c):

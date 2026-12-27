@@ -18,7 +18,7 @@ from experiments.bench.common.metrics import write_summary  # noqa: E402
 from experiments.bench.common.roundtrip import auto_answers  # noqa: E402
 from experiments.bench.common.schema import BenchResult  # noqa: E402
 
-needs_yosys = pytest.mark.skipif(not shutil.which("yosys"), reason="yosys 없음")
+needs_yosys = pytest.mark.skipif(not shutil.which("yosys"), reason="no yosys")
 
 GOLD = """module c(input clk, input rst, input en, output reg [3:0] q, output z);
   always @(posedge clk) if (rst) q <= 0; else if (en) q <= q + 1;
@@ -99,5 +99,5 @@ def test_roundtrip_summary_labels(tmp_path: Path):
     s = write_summary(rs, tmp_path)
     md = (tmp_path / "summary.md").read_text(encoding="utf-8")
     assert s["counts"]["bench_pass_chosen"] == 1
-    assert "1회 왕복 등가 (`pass@round1`, 선택 후보)**: 1/2" in md and "유한 깊이 BMC로만 확인 1개" in md
+    assert "one round-trip equivalence (`pass@round1`, chosen candidate)**: 1/2" in md and "1 checked only by bounded BMC" in md
     assert "| `a` | sequential | `pass` | 1 | PASS | PASS | - | BMC 30 | PASS |" in md

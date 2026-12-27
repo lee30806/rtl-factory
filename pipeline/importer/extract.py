@@ -81,11 +81,11 @@ class Extractor:
                 styles.setdefault(own.pop(), mn)
         if len(styles) > 1:
             self._reject(self.d.top.definition.name, None, "mixed_reset",
-                         f"모듈마다 리셋 방식이 다름: {styles[True]}은 비동기, {styles[False]}은 동기. "
-                         "한 설계의 리셋은 한 방식이어야 하므로 원본을 모두 비동기나 모두 동기로 고친 뒤 옮김")
+                         f"modules use different reset styles: {styles[True]} is asynchronous, {styles[False]} is synchronous. "
+                         "All resets of one design must use one style, so port after making the original all asynchronous or all synchronous")
         for w in self.d.warnings():
             if w["code"] in ("ImplicitNet", "ImplicitNetPortNoDefault"):
-                self._review(None, (w["file"], w["line"]), "implicit_net", "선언하지 않은 이름이 암묵적 1비트 wire가 됨 (오타일 수 있음)")
+                self._review(None, (w["file"], w["line"]), "implicit_net", "an undeclared name becomes an implicit 1-bit wire (may be a typo)")
         return {"top": self.d.inp.top, "order": self.order, "modules": self.mods, "rejects": self.rejects, "reviews": self.reviews}
 
     def _reject(self, mod: str | None, loc, kind: str, msg: str) -> None:
@@ -115,7 +115,7 @@ class Extractor:
         if name in self.mods:
             if self.mods[name].signature != sig:
                 self._reject(name, self._loc(inst), "param_structure",
-                             f"모듈 {name}을 구조가 달라지는 서로 다른 파라미터로 인스턴스함 (IR은 설정마다 따로 두어야 함)")
+                             f"module {name} is instantiated with different parameters that change its structure (the IR needs a separate module per setting)")
             return self.mods[name]
         mod = self._module(inst, body, children, top)
         mod.signature = sig
@@ -131,7 +131,7 @@ class Extractor:
                 self.genvars[(id(scope), m.name, name)] = genvars
                 yield name, m
             elif m.kind == SK.InstanceArray:
-                self._reject(None, self._loc(m), "instance_array", f"인스턴스 배열 {m.name}[...]은 generate for로 바꿔야 함")
+                self._reject(None, self._loc(m), "instance_array", f"instance array {m.name}[...] must be changed to generate for")
             elif m.kind == SK.GenerateBlock and not m.isUninstantiated:
                 yield from self._instances(m, prefix, genvars)
             elif m.kind == SK.GenerateBlockArray:
@@ -166,7 +166,7 @@ class Extractor:
         self.cur = mod
         floc = (src["file"], src["line"])
         if name in SV_KEYWORDS:
-            self._reject(name, floc, "keyword_module", f"모듈 이름이 SV 예약어: {name}")
+            self._reject(name, floc, "keyword_module", f"module name is an SV reserved word: {name}")
         self.tri = self._tri_assigns(body, children, name, top)
         procs = self._procs(body, name)
         self._misc(body, name)
@@ -181,7 +181,7 @@ class Extractor:
             if p.kind != "seq":
                 continue
             if p.clock not in input_ports:
-                self._reject(name, p.loc, "internal_clock", f"클럭 {p.clock}이 입력 포트가 아님 (블록 안에서 만든 클럭)")
+                self._reject(name, p.loc, "internal_clock", f"clock {p.clock} is not an input port (a clock made inside the block)")
                 continue
             clocks.setdefault((p.clock, p.edge))
             if p.reset:
@@ -192,7 +192,7 @@ class Extractor:
                     p.reset = None
             if p.internal_reset:
                 self._review(name, p.loc, "internal_reset",
-                             f"리셋 {p.internal_reset}이 입력 포트가 아닌 내부 신호 (IR 도메인 리셋으로 옮길 수 없어 동작으로 옮김)")
+                             f"reset {p.internal_reset} is an internal signal, not an input port (cannot become an IR domain reset, so moved into behavior)")
         child_maps: dict[str, dict[str, tuple]] = {}
         for iname, c in children:
             cm = self.mods.get(c.definition.name)
@@ -203,7 +203,7 @@ class Extractor:
                 ck = self._net(c, cd["clock"])
                 loc = self._loc(c)
                 if ck not in input_ports:
-                    self._reject(name, loc, "child_clock", f"{iname}의 클럭 {cd['clock']}에 입력 포트가 아닌 것이 연결됨: {ck or '식'}")
+                    self._reject(name, loc, "child_clock", f"something that is not an input port is connected to clock {cd['clock']} of {iname}: {ck or 'expression'}")
                     continue
                 if not cd.get("reset"):   # child domain without reset: attach to the parent domain of the same clock (decided below)
                     clocks.setdefault((ck, cd["edge"]))
@@ -213,7 +213,7 @@ class Extractor:
                 if rs in rsync:   # output of a reset synchronizer in top → reset.synchronize domain
                     sk = rsync[rs]
                     if sk[0] != ck:
-                        self._reject(name, loc, "child_reset", f"{iname}의 리셋 {rs}을 동기화한 클럭({sk[0]})이 {iname}의 클럭({ck})과 다름")
+                        self._reject(name, loc, "child_reset", f"the clock ({sk[0]}) synchronizing reset {rs} of {iname} differs from the clock ({ck}) of {iname}")
                         continue
                     key = (ck, cd["edge"], sk[1], sk[2], True)
                     sync_keys.add(key)
@@ -223,7 +223,7 @@ class Extractor:
                     continue
                 if rs not in input_ports:
                     self._reject(name, loc, "child_reset",
-                                 f"{iname}의 리셋 {cd['reset']['port']}에 입력 포트가 아닌 것이 연결됨: {rs or '식'} (블록 안에서 만든 리셋)")
+                                 f"something that is not an input port is connected to reset {cd['reset']['port']} of {iname}: {rs or 'expression'} (a reset made inside the block)")
                     continue
                 key = (ck, cd["edge"], rs, cd["reset"]["active"], cd["reset"]["async"])
                 keys.setdefault(key, [])
@@ -232,24 +232,24 @@ class Extractor:
                 for x in cd["reset"].get("extra", []):
                     ex = self._net(c, x["port"])
                     if ex not in input_ports:
-                        self._reject(name, loc, "child_reset", f"{iname}의 추가 리셋 {x['port']}에 입력 포트가 아닌 것이 연결됨")
+                        self._reject(name, loc, "child_reset", f"something that is not an input port is connected to extra reset {x['port']} of {iname}")
         # all resets of one design are asynchronous or all synchronous (ARCHITECTURE domain reset). If mixed, fix the original to one style before porting
         styles = {k[4] for k in keys}
         if len(styles) > 1:
             where = {asy: next((p.loc for k in keys if k[4] == asy for p in keys[k]), floc) for asy in styles}
             self._reject(name, where[True], "mixed_reset",
-                         f"비동기 리셋({where[True][0]}:{where[True][1]})과 동기 리셋({where[False][0]}:{where[False][1]})이 섞임. "
-                         "한 설계의 리셋은 한 방식이어야 하므로 원본을 모두 비동기나 모두 동기로 고친 뒤 옮김")
+                         f"asynchronous reset ({where[True][0]}:{where[True][1]}) and synchronous reset ({where[False][0]}:{where[False][1]}) are mixed. "
+                         "All resets of one design must use one style, so port after making the original all asynchronous or all synchronous")
         for ck, edge in clocks:
             if not any(k[:2] == (ck, edge) for k in keys):   # domain without reset
                 keys[(ck, edge, None, None, None)] = []
-                self._review(name, floc, "no_reset", f"클럭 {ck}의 레지스터에 입력 포트 리셋이 없어 리셋 없는 도메인으로 둠")
+                self._review(name, floc, "no_reset", f"registers of clock {ck} have no input port reset, so the domain is left without reset")
         for cmap in child_maps.values():
             for cd, key in cmap.items():
                 if key and key[0] == "noreset":
                     cmap[cd] = next(k for k in keys if k[:2] == key[1:3])
         if not clocks:   # combinational module: no domain; port domains are inherited from the nets the parent connects
-            self._review(name, floc, "comb_module", "클럭이 없는 조합 모듈 (도메인 없이 옮김. 포트 도메인은 연결한 넷을 따름)")
+            self._review(name, floc, "comb_module", "combinational module without clock (moved without domain; port domains follow the connected nets)")
         order = {p.name: i for i, p in enumerate(body.portList)}
         keys = dict(sorted(keys.items(), key=lambda kv: (order.get(kv[0][0], 1e9), order.get(kv[0][2] or "", 1e9))))
         dnames = self._domain_names(list(keys))
@@ -262,8 +262,8 @@ class Extractor:
             elif key in sync_keys:
                 dom["reset"]["synchronize"] = True
                 if any(keys[key]):
-                    self._reject(name, floc, "reset_sync", f"리셋 {rs}을 블록 안에서 동기화하는 도메인에 top 자신의 로직도 있음 "
-                                                           "(동기화 전 리셋을 쓰는 로직과 섞임)")
+                    self._reject(name, floc, "reset_sync", f"the domain that synchronizes reset {rs} inside the block also has logic of the top itself "
+                                                           "(mixed with logic using the unsynchronized reset)")
             extra = []
             for p in keys[key]:
                 for x in p.extra:
@@ -271,7 +271,7 @@ class Extractor:
                         extra.append(x)
             if extra and "reset" in dom:
                 dom["reset"]["extra"] = [{"port": e, "active": a} for e, a in extra]
-                self._review(name, keys[key][0].loc, "extra_reset", f"{dn} 도메인의 추가 동기 리셋 후보: {', '.join(e for e, _ in extra)}")
+                self._review(name, keys[key][0].loc, "extra_reset", f"extra synchronous reset candidates of domain {dn}: {', '.join(e for e, _ in extra)}")
             same = next((x for x in domains if x["clock"] == ck), None)
             if same is not None:   # an earlier domain with the same clock port (only reset or edge differ): same clock (R2 keeps them equal too)
                 dom["sync_to"] = {"domain": same["name"], "div": 1}
@@ -384,13 +384,13 @@ class Extractor:
         PK = pyslang.ProceduralBlockKind
         if kind in (PK.Initial, PK.Final):
             if kind == PK.Initial:
-                self._review(mod, loc, "initial", "initial 블록 (리셋이 아닌 초기값은 IR에서 리셋값으로 옮김. 시뮬레이션 전용이면 무시)")
+                self._review(mod, loc, "initial", "initial block (initial values other than reset become reset values in the IR; ignore if simulation only)")
             return None
         if kind == PK.AlwaysLatch:
-            self._reject(mod, loc, "latch", "래치 (always_latch)")
+            self._reject(mod, loc, "latch", "latch (always_latch)")
             return None
         if has_delay(m.body):
-            self._reject(mod, loc, "delay", "지연(#)이 있는 절차 블록")
+            self._reject(mod, loc, "delay", "procedural block with delay(#)")
             return None
         body = m.body
         if body.kind == STK.Timed:
@@ -409,13 +409,13 @@ class Extractor:
                 listed = {sym_name(e.expr) for e in events if e.kind == pyslang.TimingControlKind.SignalEvent}
                 missing = sorted(r - listed - w)
                 if missing:
-                    self._review(mod, loc, "sensitivity", f"조합 always의 sensitivity 목록에 빠진 신호: {', '.join(missing)} (원본과 시뮬레이션이 다를 수 있음)")
+                    self._review(mod, loc, "sensitivity", f"signals missing from the sensitivity list of a combinational always: {', '.join(missing)} (simulation may differ from the original)")
                 return Proc("comb", r, w, loc)
             return self._seq(body.stmt, edged, loc, mod)
         if kind == PK.AlwaysComb:
             r, w = rw(body)
             return Proc("comb", r, w, loc)
-        self._review(mod, loc, "always", "타이밍 제어가 없는 always 블록")
+        self._review(mod, loc, "always", "always block without timing control")
         return None
 
     def _seq(self, stmt, edged, loc, mod: str) -> Proc:
@@ -429,15 +429,15 @@ class Extractor:
                 edge = dict(sigs)[cond[0]]
                 active = cond[1]
                 if (edge == "pos") != (active == "high"):
-                    self._review(mod, loc, "reset_polarity", f"비동기 리셋 {cond[0]}의 에지({edge})와 조건 극성({active})이 맞지 않음")
+                    self._review(mod, loc, "reset_polarity", f"edge ({edge}) and condition polarity ({active}) of asynchronous reset {cond[0]} do not match")
                 reset = (cond[0], active, True)
                 rest_stmt = first.ifFalse
                 clock = [(s, e) for s, e in sigs if s != cond[0]]
             else:
                 clock = sigs[:1]
-                self._review(mod, loc, "async_events", f"sensitivity에 에지 신호가 여럿이지만 리셋 분기를 찾지 못함: {', '.join(s for s, _ in sigs)}")
+                self._review(mod, loc, "async_events", f"several edge signals in sensitivity but no reset branch found: {', '.join(s for s, _ in sigs)}")
             if len(clock) != 1:
-                self._reject(mod, loc, "multi_clock_block", f"절차 블록 하나에 클럭이 여럿: {', '.join(s for s, _ in clock)}")
+                self._reject(mod, loc, "multi_clock_block", f"several clocks in one procedural block: {', '.join(s for s, _ in clock)}")
                 clock = clock[:1] or sigs[:1]
         else:
             clock = sigs
@@ -450,9 +450,9 @@ class Extractor:
                     reset = (cond[0], cond[1], False)
                     rest_stmt = st.ifFalse if is_first else None
                     if not RESET_NAME.search(cond[0]):
-                        self._review(mod, loc, "sync_reset_guess", f"{cond[0]}을 동기 리셋으로 봄 (if 갈래가 상수만 대입). 리셋이 아니면 R2에서 고치세요")
+                        self._review(mod, loc, "sync_reset_guess", f"{cond[0]} is taken as a synchronous reset (the if branch assigns only constants). Fix in R2 if it is not a reset")
                     if not is_first:
-                        self._review(mod, loc, "reset_at_end", f"리셋 {cond[0]}이 블록 끝에서 일부 레지스터만 덮어씀 (리셋 없는 레지스터와 섞임. Porter가 seq 블록을 나눔)")
+                        self._review(mod, loc, "reset_at_end", f"reset {cond[0]} overwrites only some registers at the end of the block (mixed with registers without reset; the Porter splits the seq block)")
                     break
         extra = []   # extra synchronous resets exist only in synchronous-reset designs. A soft reset in an asynchronous-reset block stays as behavior
         nxt = first_stmt(rest_stmt) if rest_stmt is not None and reset and not reset[2] else None
@@ -486,7 +486,7 @@ class Extractor:
             if readers:
                 continue
             if not top:
-                self._reject(mod, p.loc, "reset_sync", "리셋 동기화 플롭이 top이 아닌 모듈에 있음 (IR은 top의 reset.synchronize만 지원)")
+                self._reject(mod, p.loc, "reset_sync", "a reset synchronizer flop is in a module other than top (the IR supports only reset.synchronize of top)")
                 continue
             info = (p.clock, p.reset[0], p.reset[1])
             for n in p.writes | {w for a in aliases for w in a.writes}:
@@ -494,8 +494,8 @@ class Extractor:
             drop += [p, *aliases]
             depth = sum(getattr(getattr(body.find(n), "type", None), "bitWidth", 1) for n in p.writes)
             if depth != 2:
-                self._review(mod, p.loc, "reset_sync_depth", f"리셋 동기화 {depth}단을 표준 셀 rst_sync(2단)로 옮김. "
-                                                             "리셋 해제 시점이 원본과 다를 수 있음")
+                self._review(mod, p.loc, "reset_sync_depth", f"moved the {depth}-stage reset synchronizer to the standard cell rst_sync (2 stages). "
+                                                             "The reset release time may differ from the original")
         return out, [p for p in procs if p not in drop]
 
     # ------------------------------------------------------------------ inout
@@ -550,14 +550,14 @@ class Extractor:
                     if e.kind == EK.NamedValue:
                         down.setdefault(e.symbol.name, []).append((iname, cm, pc.port.name))
                     else:
-                        self._reject(mod, self._loc(c), "tristate_expr", f"{iname}.{pc.port.name}(inout)에 이름 하나가 아닌 것이 연결됨")
+                        self._reject(mod, self._loc(c), "tristate_expr", f"something other than a single name is connected to {iname}.{pc.port.name}(inout)")
         for net, users in down.items():
             if len(users) > 1 or net in out:
-                self._reject(mod, None, "tristate_bus", f"3상태 넷 {net}을 여러 곳이 구동함 (하위 모듈 사이의 3상태 버스): "
+                self._reject(mod, None, "tristate_bus", f"several places drive tristate net {net} (a tristate bus between submodules): "
                                                         f"{[u[0] for u in users] + (['assign'] if net in out else [])}")
                 continue
             if net not in names_:
-                self._reject(mod, None, "tristate_bus", f"하위 모듈의 inout이 포트가 아닌 넷 {net}에 연결됨 (하위 모듈 사이의 3상태 버스)")
+                self._reject(mod, None, "tristate_bus", f"an inout of a submodule is connected to net {net}, which is not a port (a tristate bus between submodules)")
                 continue
             iname, cm, cport = users[0]
             sp = cm.tri_split[cport]
@@ -565,7 +565,7 @@ class Extractor:
                         "down": (iname, cm, cport)}
         for p in pads:
             if p.name not in out:
-                self._reject(mod, self._loc(p), "inout", f"inout 포트 {p.name}의 3상태 구동(assign {p.name} = c ? x : 'z)을 찾지 못함")
+                self._reject(mod, self._loc(p), "inout", f"tristate drive of inout port {p.name} (assign {p.name} = c ? x : 'z) not found")
         for pad, info in out.items():
             if top:
                 for k in ("o", "oe", "i"):
@@ -573,13 +573,13 @@ class Extractor:
                         rd = info.get("readers", [])
                         info["i"], info["i_new"] = (rd[0], False) if len(rd) == 1 and not info.get("down") else (f"{pad}_i", True)
                         if len(rd) > 1:
-                            self._review(mod, None, "tristate_readers", f"패드 {pad}를 여러 곳에서 읽음 ({rd}). {pad}_i 하나로 읽음")
+                            self._review(mod, None, "tristate_readers", f"pad {pad} is read in several places ({rd}). Read through the single {pad}_i")
                     elif k == "o" and info["style"] == "open_drain":
                         continue
                     elif info.get(k) is None or info.get("down"):
                         info[k], info[f"{k}_new"] = f"{pad}_{k}", True
                         if not info.get("down") and info.get(f"{k}_text"):
-                            self._reject(mod, None, "tristate_expr", f"패드 {pad}의 {k}가 이름 하나가 아닌 식: {info[f'{k}_text']}")
+                            self._reject(mod, None, "tristate_expr", f"{k} of pad {pad} is an expression, not a single name: {info[f'{k}_text']}")
                     self._tri_sigs.add(info[k])
             else:
                 self.cur.tri_split[pad] = {"style": info["style"], "o": f"{pad}_o" if info["style"] == "push_pull" else None,
@@ -625,19 +625,19 @@ class Extractor:
     def _misc(self, scope, mod: str) -> None:
         for m in scope:
             if m.kind == SK.Port and m.direction == pyslang.ArgumentDirection.Ref:
-                self._reject(mod, self._loc(m), "ref_port", f"ref 포트 {m.name}")
+                self._reject(mod, self._loc(m), "ref_port", f"ref port {m.name}")
             elif m.kind == SK.InterfacePort:
-                self._reject(mod, self._loc(m), "interface", f"SV interface 포트 {m.name}")
+                self._reject(mod, self._loc(m), "interface", f"SV interface port {m.name}")
             elif m.kind == SK.Port and not m.type.isIntegral:
-                self._reject(mod, self._loc(m), "type_port", f"정수형이 아닌 포트 {m.name}: {m.type}")
+                self._reject(mod, self._loc(m), "type_port", f"non-integer port {m.name}: {m.type}")
             elif m.kind == SK.Port and (m.type.isStruct if hasattr(m.type, "isStruct") else False):
-                self._reject(mod, self._loc(m), "struct_port", f"struct 포트 {m.name}")
+                self._reject(mod, self._loc(m), "struct_port", f"struct port {m.name}")
             elif m.kind == SK.Port and (m.type.isUnpackedUnion or m.type.isPackedUnion):
-                self._reject(mod, self._loc(m), "union_port", f"union 포트 {m.name}")
+                self._reject(mod, self._loc(m), "union_port", f"union port {m.name}")
             elif m.kind == SK.DefParam if hasattr(SK, "DefParam") else False:
-                self._review(mod, self._loc(m), "defparam", f"defparam {self.d.text(m.syntax)} (인스턴스 파라미터 대입으로 옮김)")
+                self._review(mod, self._loc(m), "defparam", f"defparam {self.d.text(m.syntax)} (moved to an instance parameter assignment)")
             elif m.kind == SK.Subroutine and m.subroutineKind == pyslang.SubroutineKind.Task and has_delay(m.body):
-                self._reject(mod, self._loc(m), "delay_task", f"지연이 있는 task {m.name}")
+                self._reject(mod, self._loc(m), "delay_task", f"task with delay {m.name}")
             elif m.kind == SK.GenerateBlock and not m.isUninstantiated:
                 self._misc(m, mod)
             elif m.kind == SK.GenerateBlockArray:
@@ -751,7 +751,7 @@ class Extractor:
             else:
                 pdom[p.name] = sorted(ds)[0]
                 self._review(mod, self._loc(p), "port_domain",
-                             f"포트 {p.name}을 여러 도메인이 씀: {', '.join(sorted(ds))} ({pdom[p.name]}로 둠. 비동기라면 R2에서 고치세요)")
+                             f"port {p.name} is used by several domains: {', '.join(sorted(ds))} (kept in {pdom[p.name]}. Fix in R2 if it is asynchronous)")
         return pdom
 
     def _comb_inputs(self, n, comb_deps, seen=None) -> set[str]:
@@ -825,7 +825,7 @@ class Extractor:
                         "local": True, "_macro": True})
         for name, val in self._consts_used.items():
             if val is None:
-                self._reject(mod, None, "const", f"package/$unit 상수 {name}의 값을 정할 수 없음")
+                self._reject(mod, None, "const", f"cannot determine the value of package/$unit constant {name}")
                 continue
             out.append({"name": name, "type": "int", "default": val, "local": True, "_macro": True})
         return out
@@ -854,8 +854,8 @@ class Extractor:
                 entry["local"] = True
             if m.name not in used and not m.isLocalParam:
                 self._review(mod, self._loc(m), "unused_param",
-                             f"파라미터 {m.name}은 고른 구조에서 쓰이지 않음 (generate 조건이나 고르지 않은 갈래에서만 쓰였음). "
-                             f"고정 값 {default}로 갈래를 고르고 지움")
+                             f"parameter {m.name} is not used in the chosen structure (only used in generate conditions or unchosen branches). "
+                             f"The branch is chosen with the fixed value {default} and the parameter removed")
                 self._removed_params[m.name] = default   # this value is given when building the original (r4.ref_params)
                 continue
             if m.name not in used and m.isLocalParam:
@@ -964,7 +964,7 @@ class Extractor:
                 return f"logic [{p.type.bitWidth - 1}:0]"
             dims = self._fix_text(dims, ts, body, mod) if dims else ""
             return " ".join(x for x in ("logic", sign, dims) if x)
-        self._reject(mod, self._loc(p), "type_port", f"포트 {p.name}의 타입을 IR로 옮길 수 없음: {t}")
+        self._reject(mod, self._loc(p), "type_port", f"port {p.name}: its type cannot be moved to the IR: {t}")
         return "logic"
 
     def _ports(self, body, pdom, derived, mod: str) -> list[dict]:
@@ -1009,12 +1009,12 @@ class Extractor:
                         q["domain"] = next(iter(known))
                         self._undecided.discard(q["name"])
             if len({q["domain"] for q in members}) != 1 or any(q["name"] in {s for b in bundles.values() for s in b["names"]} for q in members):
-                self._review(mod, None, "bundle", f"번들 후보 {base}의 신호 도메인이 섞여 있어 묶지 않음")
+                self._review(mod, None, "bundle", f"signals of bundle candidate {base} have mixed domains, so not bundled")
                 continue
             bundles[base] = {"names": [q["name"] for q in members], "role": "source" if p["dir"] == "output" else "sink",
                              "domain": p["domain"]}
         for n in sorted(self._undecided):
-            self._review(mod, None, "port_domain", f"포트 {n}의 도메인을 정할 수 없음 (쓰이지 않거나 조합 경로뿐. 비동기 포트로 둠)")
+            self._review(mod, None, "port_domain", f"port {n} has no determinable domain (unused or only on combinational paths; left as an asynchronous port)")
         out, placed = [], set()
         for p in flat:
             b = next((k for k, v in bundles.items() if p["name"] in v["names"]), None)
@@ -1097,8 +1097,8 @@ class Extractor:
                 if e is None:
                     if not out_dir:
                         pending.append({"instance": iname, "port": pname, "dir": "input", "expr": None,
-                                        "note": "연결되지 않은 입력 (원본은 z/x)"})
-                        self._review(mod, self._loc(c), "unconnected_input", f"{iname}.{pname} 입력이 연결되지 않음")
+                                        "note": "unconnected input (z/x in the original)"})
+                        self._review(mod, self._loc(c), "unconnected_input", f"input {iname}.{pname} is not connected")
                     continue
                 se = strip_conv(e)
                 conv = se is not None and se.type.bitWidth != pc.port.type.bitWidth
@@ -1127,7 +1127,7 @@ class Extractor:
                 pe = e.left if e.kind == EK.Assignment else e
                 pending.append({"instance": iname, "port": pname, "dir": "output" if out_dir else "input",
                                 "expr": self.d.text(pe.syntax) if pe.syntax is not None else str(pe),
-                                "note": "폭이 다른 연결" if conv else "이름 하나가 아닌 연결 (슬라이스, 연접, 상수, 식)"})
+                                "note": "connection of different width" if conv else "connection that is not a single name (slice, concatenation, constant, expression)"})
         return instances, conns, signals, pending
 
     def _signal(self, signals: list[dict], n: str, body, mod: str) -> None:
@@ -1248,7 +1248,7 @@ class Extractor:
                 if k in b:
                     b[k] = ident(b[k])
         self._review(mod.name, (mod.source["file"], mod.source["line"]), "rename",
-                     "SV 예약어인 이름을 바꿈: " + ", ".join(f"{a} → {b}" for a, b in ren.items()))
+                     "renamed names that are SV reserved words: " + ", ".join(f"{a} → {b}" for a, b in ren.items()))
 
 
 # ---------------------------------------------------------------------- helpers

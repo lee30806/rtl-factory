@@ -74,9 +74,9 @@ class PortRun:
     # ------------------------------------------------------------------ agents
     def agent(self, role: str, task, check, name: str):
         if self.roles is None:
-            raise RuntimeError("역할 설정이 없음 (--roles)")
+            raise RuntimeError("no role configuration (--roles)")
         if self.state["agent_runs"] >= self.limit("budget_agent_runs", 10 ** 9):
-            raise Budget(f"에이전트 실행 예산 {self.limit('budget_agent_runs', 0)}회를 다 씀")
+            raise Budget(f"the agent run budget of {self.limit('budget_agent_runs', 0)} runs is used up")
         cfg = self.roles.agents.get(role) or self.roles.agents.get({"porter": "author", "spec_writer": "verifier"}.get(role, role))
         task.isolate = self.isolate
         work = self.dir / "tasks" / name
@@ -87,7 +87,7 @@ class PortRun:
         if not res.ok:   # keep the failure cause (2026-10-20 axis_async_fifo judge_2 failed after 3.6 s and no cause remained)
             last = res.runs[-1] if res.runs else {}
             why = " " + "; ".join([*res.errors[:2], (last.get("stderr_tail") or last.get("stdout_tail") or "").strip()[-300:]]).strip("; ")
-        self.event("agent", f"{name}: {'ok' if res.ok else 'fail'} ({res.attempts}회, {res.duration_s}s){why}")
+        self.event("agent", f"{name}: {'ok' if res.ok else 'fail'} ({res.attempts} attempt(s), {res.duration_s}s){why}")
         return res
 
     # ------------------------------------------------------------------ R1, R2
@@ -122,7 +122,7 @@ class PortRun:
         irs, aerrs = r2_mod.apply(req, self.r1(), self.irs("r1/ir"))
         out["errors"] = aerrs
         if aerrs:
-            if any(e.startswith("사용자가 멈춤") for e in aerrs):
+            if any(e.startswith("stopped by the user") for e in aerrs):
                 self.state.update(status="stopped")
                 self.save()
             return out
@@ -151,7 +151,7 @@ class PortRun:
             lib = {c: ported[c] for c in _children(drafts[name]) if c in ported}
             missing = [c for c in _children(drafts[name]) if c not in ported]
             if missing:
-                st.update(status="blocked", reason=f"하위 모듈이 아직 이식되지 않음: {missing}")
+                st.update(status="blocked", reason=f"submodules not ported yet: {missing}")
                 self.save()
                 return False
             if not self._port_module(name, r1, drafts[name], lib, ref_dir, st):
@@ -178,7 +178,7 @@ class PortRun:
             st["attempts"] += 1
             if not res.ok:
                 st.update(status="porter_failed", errors=res.errors[:10])
-                self.review("PORTER_FAILED", f"{name}: Porter 게이트를 통과하지 못함: {res.errors[:3]}", name)
+                self.review("PORTER_FAILED", f"{name}: did not pass the Porter gate: {res.errors[:3]}", name)
                 self.save()
                 return False
             ir = json.loads(Path(res.outputs[porter.out_rel(name)]).read_text(encoding="utf-8"))
@@ -189,14 +189,14 @@ class PortRun:
                 (self.dir / "ported" / f"{name}.ir.json").write_text(json.dumps(ir, ensure_ascii=False, indent=1), encoding="utf-8")
                 st["status"] = rr["status"]
                 if rr["status"] == "reset_only":
-                    self.review("R4_RESET_ONLY", f"{name}: 리셋 구간과 직후 {r4.RESET_WINDOW}사이클에서만 원본과 다름 "
-                                                 f"(첫 차이 {rr.get('first')}). 원본의 리셋 없는 플롭 때문인지 확인", name)
+                    self.review("R4_RESET_ONLY", f"{name}: differs from the original only during reset and the {r4.RESET_WINDOW} cycles right after "
+                                                 f"(first difference {rr.get('first')}). Check whether it is due to flops without reset in the original", name)
                 self.save()
                 return True
             prev, mismatch = ir, st["r4"]
             st["status"] = "differ"
             self.save()
-        self.review("R4_DIFFER", f"{name}: Porter 고치기 {limit}회 뒤에도 원본과 다름: {st.get('r4')}", name)
+        self.review("R4_DIFFER", f"{name}: still differs from the original after {limit} Porter fixes: {st.get('r4')}", name)
         st["status"] = "failed"
         self.save()
         return False
@@ -230,7 +230,7 @@ class PortRun:
                                      ref_dir=self.ref_dir(r1))
         res = self.agent("spec_writer", task, spec_writer.check(top), "spec_writer/v0")
         if not res.ok:
-            self.review("SPEC_WRITER_FAILED", f"SPEC이 게이트를 통과하지 못함: {res.errors[:3]}")
+            self.review("SPEC_WRITER_FAILED", f"the SPEC did not pass the gate: {res.errors[:3]}")
             return False
         shutil.copy(res.outputs[spec_writer.OUT], self.dir / "spec.md")
         shutil.copy(res.outputs[spec_writer.OUT], self.dir / "spec_v0.md")
@@ -279,8 +279,8 @@ class PortRun:
                 self.save()
             regen_dir = self.dir / "r6" / f"regen_{k}"
             if status in RESUMABLE:
-                self.review("R6_REGEN_WAITING", f"SPEC으로 다시 만들기가 멈춤 ({status}). 결정은 "
-                                                f"`python3 -m pipeline.scheduler.approve {regen_dir} list`로 보고 내린 뒤 resume")
+                self.review("R6_REGEN_WAITING", f"regeneration from the SPEC stopped ({status}). View and make the decision with "
+                                                f"`python3 -m pipeline.scheduler.approve {regen_dir} list`, then resume")
                 return None
             res = {"status": "not_run"}
             if status == "pass":
@@ -292,19 +292,19 @@ class PortRun:
             failed_ref = [v for v in rnd.get("verifier_on_ref", []) if not v["ok"]]
             if status != "pass" and not failed_ref:
                 # if regeneration did not finish and the test passes on the original, the problem is on the regeneration side, not the SPEC
-                self.review("R6_REGEN_FAILED", f"SPEC으로 다시 만들기가 끝나지 않음 ({status}). {regen_dir}/report.json 참고")
+                self.review("R6_REGEN_FAILED", f"regeneration from the SPEC did not finish ({status}). See {regen_dir}/report.json")
                 return False
             if res["status"] == "equal" and not failed_ref:
                 return True
             if res["status"] == "error":
-                self.review("R6_ERROR", f"R6 비교 시뮬레이션 실패: {res.get('error', '')[:300]}")
+                self.review("R6_ERROR", f"R6 comparison simulation failed: {res.get('error', '')[:300]}")
                 return False
             rnd["handled"] = True
             # even if regeneration failed, a Verifier test written from the SPEC only that fails on the original means the SPEC disagrees with the original, so go to judging
             judge = r6.judge_input(res) if res["status"] == "differ" else \
                 {"verifier_failures_on_original": failed_ref, "regen_status": status,
-                 "note": "SPEC만 보고 쓴 Verifier 테스트가 원본 RTL(기준)에서 실패함. 테스트의 기댓값이 SPEC 해석에서 나왔으므로, "
-                         "SPEC이 원본 동작을 정하지 않았거나 원본과 다르게 정했는지 본다"}
+                 "note": "A Verifier test written from the SPEC alone failed on the original RTL (reference). Its expected values come from reading the SPEC, so "
+                         "look at whether the SPEC does not fix the original behavior or fixes it differently from the original"}
             (self.dir / "r6" / f"judge_{k}.json").write_text(json.dumps(judge, ensure_ascii=False, indent=1), encoding="utf-8")
             rnd["judge_pending"] = True
             self.save()
@@ -313,10 +313,10 @@ class PortRun:
             rnd["verdict"] = verdict
             self.save()
             if verdict is None:
-                self.review("R6_JUDGE_FAILED", "R6 판정을 받지 못함")
+                self.review("R6_JUDGE_FAILED", "no R6 verdict received")
                 return False
             if verdict["verdict"] == "regen_defect":
-                self.review("R6_REGEN_DEFECT", f"SPEC은 원본 동작을 정했는데 재생성 설계가 어김 ({verdict.get('reqs')}): {verdict['reason']}")
+                self.review("R6_REGEN_DEFECT", f"the SPEC fixes the original behavior but the regenerated design violates it ({verdict.get('reqs')}): {verdict['reason']}")
                 return True
             if not self._revise_spec(rnd, judge, verdict, limit):
                 return False
@@ -331,7 +331,7 @@ class PortRun:
         ported = self.irs("ported")
         top = ported[r1["top"]]
         if k >= limit:
-            self.review("R6_SPEC_GAP", f"SPEC 고치기 {limit}회 뒤에도 차이가 남음: {verdict['reason']}")
+            self.review("R6_SPEC_GAP", f"a difference remains after {limit} SPEC fixes: {verdict['reason']}")
             return False
         prev = self.dir / f"spec_v{self.state.get('spec_version', 0)}.md"
         task = spec_writer.make_task(f"spec_writer/v{k + 1}", r1["top"], spec_tables.tables_md(top),
@@ -340,7 +340,7 @@ class PortRun:
                                      ref_dir=self.ref_dir(r1), stims=stims)
         res2 = self.agent("spec_writer", task, spec_writer.check(top, prev.read_text(encoding="utf-8")), f"spec_writer/v{k + 1}")
         if not res2.ok:
-            self.review("SPEC_WRITER_FAILED", f"R6 SPEC 고치기 실패: {res2.errors[:3]}")
+            self.review("SPEC_WRITER_FAILED", f"R6 SPEC fix failed: {res2.errors[:3]}")
             return False
         self.state["spec_version"] = k + 1
         shutil.copy(res2.outputs[spec_writer.OUT], self.dir / f"spec_v{k + 1}.md")
@@ -447,7 +447,7 @@ def _children(ir: dict) -> list[str]:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="P11 원본 RTL에서 IR과 SPEC 만들기")
+    ap = argparse.ArgumentParser(description="P11 make IR and SPEC from original RTL")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("start")
     p.add_argument("files", nargs="*", type=Path)
@@ -467,7 +467,7 @@ def main(argv=None) -> int:
     p.add_argument("--roles", default=str(ROOT / "config" / "roles.json"))
     p.add_argument("--until", choices=["r4", "r5", "r6"])
     p.add_argument("--porter-lang", choices=["sv", "py"], default="sv")
-    p.add_argument("--no-isolate", action="store_true", help="격리하지 않음 (가짜 agent를 쓰는 시험 전용)")
+    p.add_argument("--no-isolate", action="store_true", help="do not isolate (only for tests using fake agents)")
     p = sub.add_parser("status")
     p.add_argument("--run-dir", required=True, type=Path)
     a = ap.parse_args(argv)

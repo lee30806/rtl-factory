@@ -49,7 +49,7 @@ async def basic(dut):
     the cycle-0 value, and the harness applies one per input edge. After all are applied the last value is held, and `h.drain()` waits until the queue is empty.
   - `s["__reset__"]` in a property sample is 1 if that domain's reset is asserted now or was asserted at least once since the previous sample (including an
     asynchronous reset asserted mid-cycle). Properties that remember the previous value to check rules like "previous value + 1" skip the comparison and just re-establish the baseline when this is 1.
-- If a failure message contains `[SVA] assertions/<id> ... assume 실패`, the test input violated the design's input assumption. Check whether the SPEC allows that input, and if not, fix the input.
+- If a failure message contains `[SVA] assertions/<id> ... assume failed`, the test input violated the design's input assumption. Check whether the SPEC allows that input, and if not, fix the input.
 - Tests must exercise every SPEC requirement ID at least once, via expected outputs, properties or `cover_protocol`.
 
 ## Common mistakes

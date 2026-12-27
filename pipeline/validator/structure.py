@@ -196,13 +196,13 @@ def v6_latch_loop(m: Module, library: dict[str, Module]) -> list[Issue]:
         first = _first_full_writes(b["body"], tasks)
         for w in b["writes"]:
             if not first.get(w, False):
-                out.append(Issue("V6", f'blocks/{b["id"]}', f"래치 위험: {w}에 본문 최상위의 무조건 대입이 먼저 있어야 함"))
+                out.append(Issue("V6", f'blocks/{b["id"]}', f"latch risk: {w} needs an unconditional assignment at the top level of the body first"))
     for f in m.functions:   # output arguments of tasks follow the same rule (they are called from comb blocks)
         if f["kind"] == "task":
             first = _first_full_writes(f["body"], tasks)
             for a in f["args"]:
                 if a["dir"] == "output" and not first.get(a["name"], False):
-                    out.append(Issue("V6", f'functions/{f["name"]}', f'래치 위험: 출력 인자 {a["name"]}에 본문 최상위의 무조건 대입이 먼저 있어야 함'))
+                    out.append(Issue("V6", f'functions/{f["name"]}', f'latch risk: output argument {a["name"]} needs an unconditional assignment at the top level of the body first'))
     # combinational loops
     edges = _comb_edges(m, library)
     color: dict[str, int] = {}
@@ -226,7 +226,7 @@ def v6_latch_loop(m: Module, library: dict[str, Module]) -> list[Issue]:
         if color.get(n) is None:
             cyc = dfs(n)
             if cyc:
-                out.append(Issue("V6", f"signals/{cyc[0]}", f"조합 루프: {' → '.join(cyc)}"))
+                out.append(Issue("V6", f"signals/{cyc[0]}", f"combinational loop: {' → '.join(cyc)}"))
                 break
     return out
 
@@ -239,16 +239,16 @@ def v7_reset(m: Module) -> list[Issue]:
         if b["kind"] == "seq":
             has = {w: storage[w].reset is not None for w in b["writes"] if w in storage}
             if len(set(has.values())) > 1:
-                out.append(Issue("V7", f'blocks/{b["id"]}', f"리셋 유무가 섞임: 있음 {sorted(k for k, v in has.items() if v)}, "
-                                                            f"없음 {sorted(k for k, v in has.items() if not v)}"))
+                out.append(Issue("V7", f'blocks/{b["id"]}', f"registers with and without reset are mixed: with {sorted(k for k, v in has.items() if v)}, "
+                                                            f"without {sorted(k for k, v in has.items() if not v)}"))
         if b["kind"] in ("seq", "fsm") and b.get("domain") in m.domains and not m.reset_of(b["domain"]):
             if b["kind"] == "fsm":
-                out.append(Issue("V7", f'blocks/{b["id"]}', f'리셋 없는 도메인 {b["domain"]}에는 fsm을 둘 수 없음 (리셋 상태가 없음). seq로 씀'))
+                out.append(Issue("V7", f'blocks/{b["id"]}', f'an fsm cannot be put in domain {b["domain"]} without reset (there is no reset state). Write it as seq'))
             elif any(storage[w].reset is not None for w in b["writes"] if w in storage):
-                out.append(Issue("V7", f'blocks/{b["id"]}', f'리셋 없는 도메인 {b["domain"]}의 레지스터에 리셋값이 있음'))
+                out.append(Issue("V7", f'blocks/{b["id"]}', f'a register of domain {b["domain"]} without reset has a reset value'))
     for b in m.blocks:   # if the receiving side of a synchronizer cell has no reset the cell reset is tied to 1 (values right after reset are undefined)
         if b["kind"] in ("cdc_sync", "cdc_fifo") and b.get("dst_domain") in m.domains and not m.reset_of(b["dst_domain"]):
-            out.append(Issue("V7", f'blocks/{b["id"]}', f'동기화 셀의 받는 쪽 도메인 {b["dst_domain"]}에 리셋이 없음', severity="warning"))
+            out.append(Issue("V7", f'blocks/{b["id"]}', f'the receiving domain {b["dst_domain"]} of the synchronizer cell has no reset', severity="warning"))
     return out
 
 
@@ -324,7 +324,7 @@ def v8_domain(m: Module, library: dict[str, Module]) -> list[Issue]:
     for name, ds in sorted(dom.items()):
         s = storage.get(name)
         if s and s.kind != "reg" and len(ds - {None}) > 1 and not _one_group(m, ds):
-            out.append(Issue("V8", f"signals/{name}", f"wire에 클럭 그룹이 다른 도메인이 섞임: {sorted(ds)}"))
+            out.append(Issue("V8", f"signals/{name}", f"a wire mixes domains of different clock groups: {sorted(ds)}"))
     mems = m.memories()
     resets = m.all_reset_ports()
     wired = {n for i in m.instances if i["module"] in library for n in _inst_nets(m, i["name"], library).values()}
@@ -333,27 +333,27 @@ def v8_domain(m: Module, library: dict[str, Module]) -> list[Issue]:
     for b in m.blocks:
         node = f'blocks/{b["id"]}'
         if b["kind"] in ("cdc_sync", "cdc_fifo") and b["src_domain"] and m.same_clock(b["src_domain"], b["dst_domain"]):
-            out.append(Issue("V8", node, f'같은 클럭 그룹({b["src_domain"]}, {b["dst_domain"]}) 사이에는 동기화 셀이 필요 없음',
+            out.append(Issue("V8", node, f'no synchronizer cell is needed within the same clock group ({b["src_domain"]}, {b["dst_domain"]})',
                              severity="warning"))
         if b["kind"] == "tristate":
             for k in ("o", "oe"):
                 ds = dom.get(b.get(k), set())
                 if k in b and (ASYNC in ds or not all(m.same_clock(b["domain"], d) for d in ds - {None})):
-                    out.append(Issue("V8", node, f'{k}({b[k]}, {sorted(ds)})는 {b["domain"]} 도메인 신호여야 함'))
+                    out.append(Issue("V8", node, f'{k}({b[k]}, {sorted(ds)}) must be a signal of domain {b["domain"]}'))
         if b["kind"] == "cdc_fifo":
             for side, k in (("src", "valid"), ("src", "data"), ("dst", "ready")):
                 want = b[f"{side}_domain"]
                 ds = dom.get(b[side][k], set())
                 if ASYNC in ds or not all(m.same_clock(want, d) for d in ds - {None}):
-                    out.append(Issue("V8", node, f'{side}.{k}({b[side][k]}, {sorted(ds)})는 {want} 도메인 신호여야 함'))
+                    out.append(Issue("V8", node, f'{side}.{k}({b[side][k]}, {sorted(ds)}) must be a signal of domain {want}'))
         reads = list(b.get("reads", []))
         for r in [r for r in reads if r in resets]:
             if b["kind"] != "comb":
-                out.append(Issue("V8", node, f"리셋 포트는 comb 블록에서만 읽음 (seq와 fsm은 Emitter가 리셋 분기를 씌움): {r}"))
+                out.append(Issue("V8", node, f"a reset port is read only in comb blocks (the Emitter adds the reset branch to seq and fsm): {r}"))
         reads = [r for r in reads if r not in resets]
         for r in [r for r in reads if r in mems]:
             if b["kind"] != "comb" and (b["kind"] != "seq" or b["domain"] not in m.memory_domains(r, "read")):
-                out.append(Issue("V8", node, f'메모리는 읽기 포트 도메인({sorted(m.memory_domains(r, "read"))})의 seq 블록이나 comb 블록에서 읽음: {r}'))
+                out.append(Issue("V8", node, f'a memory is read from seq blocks of the read port domain ({sorted(m.memory_domains(r, "read"))}) or from comb blocks: {r}'))
         reads = [r for r in reads if r not in mems]
         if b["kind"] in ("seq", "fsm"):
             for r in reads:
@@ -363,15 +363,15 @@ def v8_domain(m: Module, library: dict[str, Module]) -> list[Issue]:
                 if (b["id"], r) in refused:
                     out.append(Issue("V8", node, refused[b["id"], r]))
                 elif ASYNC in ds:
-                    out.append(Issue("V8", node, f"비동기 신호는 cdc_sync의 src로만 읽을 수 있음: {r}"))
+                    out.append(Issue("V8", node, f"an asynchronous signal can be read only as src of cdc_sync: {r}"))
                 elif ds and not all(m.same_clock(d, b["domain"]) for d in ds - {None}):
-                    out.append(Issue("V8", node, f'다른 클럭 그룹의 신호를 읽음: {r} ({sorted(ds)}), 블록 도메인 {b["domain"]}'))
+                    out.append(Issue("V8", node, f'reads a signal of another clock group: {r} ({sorted(ds)}), block domain {b["domain"]}'))
                 else:
                     out += _rdc(m, node, r, ds, b["domain"], storage)
         elif b["kind"] == "comb":
             for r in reads:
                 if ASYNC in dom.get(r, set()):
-                    out.append(Issue("V8", node, f"비동기 신호는 cdc_sync의 src로만 읽을 수 있음: {r}"))
+                    out.append(Issue("V8", node, f"an asynchronous signal can be read only as src of cdc_sync: {r}"))
     for a in m.assertions:   # SVA samples with the domain clock, so it reads only signals of the same clock group (reset ports excepted)
         node = f'assertions/{a["id"]}'
         for r in a["reads"]:
@@ -379,7 +379,7 @@ def v8_domain(m: Module, library: dict[str, Module]) -> list[Issue]:
             if r in resets or r in mems:
                 continue
             if ASYNC in ds or (ds and not all(m.same_clock(d, a["domain"]) for d in ds - {None})):
-                out.append(Issue("V8", node, f'다른 클럭 그룹이나 비동기 신호를 읽음: {r} ({sorted(map(str, ds))}), 속성 도메인 {a["domain"]}'))
+                out.append(Issue("V8", node, f'reads a signal of another clock group or asynchronous: {r} ({sorted(map(str, ds))}), property domain {a["domain"]}'))
     return out
 
 
@@ -391,8 +391,8 @@ def _rdc(m: Module, node: str, r: str, ds: set, here: str, storage: dict) -> lis
     for d in sorted(ds - {None, here}):
         rd, rh = m.domains[d].get("reset"), m.domains[here].get("reset") or {}
         if s is not None and s.kind == "reg" and rd and rd["async"] and rd["port"] != rh.get("port"):
-            out.append(Issue("V8", node, f'리셋 도메인 교차: {r}는 비동기 리셋 {rd["port"]}로 바뀌는 {d}의 레지스터 '
-                                         f'({here}의 리셋은 {rh.get("port", "없음")})', severity="warning"))
+            out.append(Issue("V8", node, f'reset domain crossing: {r} is a register of {d} changed by asynchronous reset {rd["port"]} '
+                                         f'(the reset of {here} is {rh.get("port", "none")})', severity="warning"))
     return out
 
 
@@ -415,9 +415,9 @@ def v9_fsm(m: Module) -> list[Issue]:
                     stack.append(s)
         for s in members:
             if s not in seen:
-                out.append(Issue("V9", node, f"리셋 상태에서 도달할 수 없는 상태: {s}"))
+                out.append(Issue("V9", node, f"state unreachable from the reset state: {s}"))
             if s in seen and s not in nxt:
-                out.append(Issue("V9", node, f"나가는 전이가 없는 상태: {s}", severity="warning"))
+                out.append(Issue("V9", node, f"state with no outgoing transition: {s}", severity="warning"))
     return out
 
 
@@ -441,13 +441,13 @@ def v10_hierarchy(m: Module, library: dict[str, Module]) -> list[Issue]:
         if all(bundles):
             ba, bb = bundles
             if ba["protocol"] != bb["protocol"]:
-                out.append(Issue("V10", node, f'번들 프로토콜이 다름: {ba["protocol"]} vs {bb["protocol"]}'))
+                out.append(Issue("V10", node, f'bundle protocols differ: {ba["protocol"]} vs {bb["protocol"]}'))
             same_role = "self" in owners
             if (ba["role"] == bb["role"]) != same_role:
-                want = "같아야" if same_role else "반대여야"
-                out.append(Issue("V10", node, f'번들 역할이 {want} 함: {ba["role"]} vs {bb["role"]}'))
+                want = "be equal" if same_role else "be opposite"
+                out.append(Issue("V10", node, f'bundle roles must {want}: {ba["role"]} vs {bb["role"]}'))
         elif any(bundles):
-            out.append(Issue("V10", node, "번들과 단독 포트를 연결함"))
+            out.append(Issue("V10", node, "a bundle is connected to a lone port"))
         # instance inputs are connected exactly once
         for o, e in zip(owners, ends):
             if o != "self":
@@ -467,7 +467,7 @@ def v10_hierarchy(m: Module, library: dict[str, Module]) -> list[Issue]:
                 return inst["domain_map"].get(cp.domain) if cp.domain else ASYNC
             pa, pb = port_dom(owners[0], da, na), port_dom(owners[1], db, nb)
             if ASYNC not in (pa, pb) and None not in (pa, pb) and not m.same_clock(pa, pb):
-                out.append(Issue("V10", node, f"도메인이 다른 연결({na}: {pa}, {nb}: {pb})은 동기화 셀을 거치거나 수신 측이 비동기 포트여야 함"))
+                out.append(Issue("V10", node, f"a connection across domains ({na}: {pa}, {nb}: {pb}) must go through a synchronizer cell or the receiver must be an asynchronous port"))
     for inst in m.instances:
         child = library.get(inst["module"])
         if not child:
@@ -476,7 +476,7 @@ def v10_hierarchy(m: Module, library: dict[str, Module]) -> list[Issue]:
             if p.dir == "input" and not p.derived:
                 n = driven.get((inst["name"], p.name), 0)
                 if n != 1:
-                    out.append(Issue("V10", f'instances/{inst["name"]}', f"입력 {p.name}의 연결 수가 {n} (정확히 1이어야 함)"))
+                    out.append(Issue("V10", f'instances/{inst["name"]}', f"input {p.name} has {n} connections (must be exactly 1)"))
     return out
 
 
@@ -513,5 +513,5 @@ def frozen_scope(library: dict[str, Module]) -> dict[str, str]:
 
 def v11_frozen(library: dict[str, Module], baseline: dict[str, str]) -> list[Issue]:
     now = frozen_scope(library)
-    out = [Issue("V11", k, "동결 범위가 바뀜") for k in sorted(set(now) | set(baseline)) if now.get(k) != baseline.get(k)]
+    out = [Issue("V11", k, "the frozen range changed") for k in sorted(set(now) | set(baseline)) if now.get(k) != baseline.get(k)]
     return out

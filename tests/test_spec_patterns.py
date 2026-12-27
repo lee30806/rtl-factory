@@ -1,5 +1,7 @@
 """The text patterns of the English SPEC checks (each fires and stays quiet), and Korean wording in *input* documents."""
+import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -9,6 +11,7 @@ from pipeline.spec import check, ko_input
 from pipeline.spec.parse import mentions, parse
 from pipeline.spec.regmap import _REGWORD
 
+HANGUL = "[\uac00-\ud7a3]"
 SYNC = {"domains": [{"name": "sys", "clock": "clk", "reset": {"port": "rst", "active": "high", "async": False}}], "ports": []}
 NORESET = {"domains": [{"name": "sys", "clock": "clk"}],
            "ports": [{"name": "full", "dir": "output", "domain": "sys"}]}
@@ -108,22 +111,26 @@ def test_register_word(text, regs):
     assert _REGWORD.findall(text) == regs
 
 
+KO = json.loads((Path(__file__).parent / "fixtures" / "korean_input" / "input.json").read_text(encoding="utf-8"))
+
+
 def test_korean_input_wording_is_still_read():
     """Prompts and datasheets may be Korean; only what the harness writes is English."""
-    assert ts.infer_reset_and_clock_traits("비동기 리셋 rst_n (저활성)을 사용한다.", "clk", "rst_n") == ("pos", "low", True)
-    assert ts.infer_reset_and_clock_traits("동기 리셋 rst (고활성). 하강 에지에서 동작한다.", "clk", "rst") == ("neg", "high", False)
-    assert ts.prompt_stage_depth("3단 파이프라인 곱셈기") [0] == 3
-    assert ts.edge_detection_hint("입력의 에지 검출 회로") is not None
-    assert re.search(ko_input.FIGURE, "그림 3") and re.search(ko_input.TABLE, "표 2")
+    assert ts.infer_reset_and_clock_traits(KO["reset_async_low"], "clk", "rst_n") == ("pos", "low", True)
+    assert ts.infer_reset_and_clock_traits(KO["reset_sync_high_negedge"], "clk", "rst") == ("neg", "high", False)
+    assert ts.prompt_stage_depth(KO["pipeline"])[0] == 3
+    assert ts.edge_detection_hint(KO["edge_detect"]) is not None
+    assert re.search(ko_input.FIGURE, KO["figure"]) and re.search(ko_input.TABLE, KO["table"])
+
 
 
 def test_korean_port_table_adds_the_missing_port():
-    """A port table of a Korean original (이름/방향/폭) is read like an English one; the header text stays English."""
+    """A port table of a Korean original (name, direction and width columns) is read like an English one; the header text stays English."""
     header = "module t (\n    input clk,\n    input rst,\n    input [7:0] d,\n    output [7:0] q\n);\nendmodule\n"
-    prompt = "| 이름 | 방향 | 폭 |\n| --- | --- | --- |\n| clk | input | 1 |\n| rst | input | 1 |\n| d | input | 8 |\n| q | output | 8 |\n| valid | output | 1 |\n"
+    prompt = KO["port_table"]
     lessons: list[str] = []
     out = ts.add_table_ports(header, header, prompt, "t", lessons)
-    assert "output valid" in out and len(lessons) == 1 and not re.search("[가-힣]", out + lessons[0])
+    assert "output valid" in out and len(lessons) == 1 and not re.search(HANGUL, out + lessons[0])
 
 
 @pytest.mark.parametrize("line, hit", [

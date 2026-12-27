@@ -69,7 +69,7 @@ def ir_hash(raw: dict) -> str:
 def _parse(target: str) -> list[str]:
     parts = target.split("/")
     if not parts[0] or any(not p for p in parts):
-        raise PatchError(f"target 형식이 틀림: {target!r}")
+        raise PatchError(f"bad target format: {target!r}")
     return parts
 
 
@@ -80,16 +80,16 @@ def _find(coll: list, section: str, key: str) -> dict | None:
 def _resolve(raw: dict, parts: list[str]) -> tuple[list, str, str | None]:
     """Resolve a target path into (collection, section name, key inside it or None)."""
     if parts[0] not in KEY or parts[0] == "transitions":
-        raise PatchError(f"알 수 없는 섹션: {parts[0]}")
+        raise PatchError(f"unknown section: {parts[0]}")
     coll, section = raw.setdefault(parts[0], []), parts[0]
     rest = parts[1:]
     if len(rest) >= 2 and section == "blocks" and rest[1] == "transitions":
         blk = _find(coll, "blocks", rest[0])
         if blk is None or blk.get("kind") != "fsm":
-            raise PatchError(f"fsm 블록이 없음: blocks/{rest[0]}")
+            raise PatchError(f"no such fsm block: blocks/{rest[0]}")
         coll, section, rest = blk.setdefault("transitions", []), "transitions", rest[2:]
     if len(rest) > 1:
-        raise PatchError(f"target이 너무 깊음: {'/'.join(parts)}")
+        raise PatchError(f"target is too deep: {'/'.join(parts)}")
     return coll, section, (rest[0] if rest else None)
 
 
@@ -115,42 +115,42 @@ def _has_directive(v) -> bool:
 
 def _apply_one(raw: dict, p: dict) -> None:
     if not isinstance(p, dict) or p.get("op") not in ("set", "add", "remove") or not isinstance(p.get("target"), str):
-        raise PatchError("patch는 {op: set|add|remove, target, field, value} 형식이어야 함")
+        raise PatchError("a patch must have the form {op: set|add|remove, target, field, value}")
     role = edit_role(raw.get("role", ""), raw.get("instances", []))
     if not writable(role, p["target"]):
-        raise PatchError(f"쓰기 범위 밖: {p['target']} (role {role}에서 고칠 수 있는 곳: "
-                         f"{', '.join(sorted(WRITABLE.get(role, ()))) or '없음'})")
+        raise PatchError(f"outside the write scope: {p['target']} (role {role} can change: "
+                         f"{', '.join(sorted(WRITABLE.get(role, ()))) or 'nothing'})")
     if _has_waiver(p.get("value")) or "waive" in str(p.get("field", "")).lower():
-        raise PatchError("lint waiver나 검사를 끄는 내용은 추가할 수 없음")
+        raise PatchError("a lint waiver or anything that turns checks off cannot be added")
     if _has_directive(p.get("value")):
-        raise PatchError("전처리 지시어(`ifdef, `line, `define 등)는 쓸 수 없음")
+        raise PatchError("preprocessor directives (`ifdef, `line, `define, etc.) cannot be used")
     coll, section, key = _resolve(raw, _parse(p["target"]))
     op = p["op"]
     if op == "add":
         if key is not None:
-            raise PatchError("add의 target은 컬렉션이어야 함 (예: signals, blocks/<id>/transitions)")
+            raise PatchError("the target of add must be a collection (e.g. signals, blocks/<id>/transitions)")
         v = p.get("value")
         if not isinstance(v, dict) or not isinstance(v.get(KEY[section]), str):
-            raise PatchError(f"add할 노드에 {KEY[section]}가 없음")
+            raise PatchError(f"the node to add has no {KEY[section]}")
         if _find(coll, section, v[KEY[section]]) is not None:
-            raise PatchError(f"이미 있음: {p['target']}/{v[KEY[section]]}")
+            raise PatchError(f"already exists: {p['target']}/{v[KEY[section]]}")
         coll.append(copy.deepcopy(v))
         return
     if key is None:
-        raise PatchError(f"{op}의 target은 노드여야 함 (예: {section}/<{KEY[section]}>)")
+        raise PatchError(f"the target of {op} must be a node (e.g. {section}/<{KEY[section]}>)")
     node = _find(coll, section, key)
     if node is None:
-        raise PatchError(f"노드가 없음: {p['target']}")
+        raise PatchError(f"no such node: {p['target']}")
     if op == "remove":
         coll.remove(node)
         return
     f = p.get("field")
     if not isinstance(f, str) or not f:
-        raise PatchError("set에는 field가 필요함")
+        raise PatchError("set requires field")
     if f == KEY[section]:
-        raise PatchError(f"{f}는 노드의 이름이라 바꿀 수 없음. remove 후 add로 바꿈")
+        raise PatchError(f"{f} is the node's name and cannot be changed. Use remove and then add")
     if section == "blocks" and f == "transitions":
-        raise PatchError("전이는 blocks/<id>/transitions/<id> 단위로 고침")
+        raise PatchError("transitions are edited per blocks/<id>/transitions/<id>")
     node[f] = copy.deepcopy(p.get("value"))
 
 
@@ -161,7 +161,7 @@ def apply(raw: dict, patches: list[dict]) -> PatchResult:
     new = copy.deepcopy(raw)
     rejected = []
     if not isinstance(patches, list):
-        return PatchResult(False, raw, [{"index": None, "patch": patches, "reason": "patch 목록은 배열이어야 함"}])
+        return PatchResult(False, raw, [{"index": None, "patch": patches, "reason": "the patch list must be an array"}])
     for i, p in enumerate(patches):
         try:
             _apply_one(new, p)
@@ -175,7 +175,7 @@ def apply(raw: dict, patches: list[dict]) -> PatchResult:
             before = after = None  # a malformed IR is caught by Validator V1
         if before != after:
             changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
-            rejected.append({"index": None, "patch": None, "reason": f"동결 범위가 바뀜: {', '.join(changed)}"})
+            rejected.append({"index": None, "patch": None, "reason": f"the frozen range changed: {', '.join(changed)}"})
     if rejected:
         return PatchResult(False, raw, rejected)
     return PatchResult(True, new)
@@ -184,11 +184,11 @@ def apply(raw: dict, patches: list[dict]) -> PatchResult:
 def main(argv: list[str] | None = None) -> int:
     from pipeline.validator.checks import errors, validate
 
-    ap = argparse.ArgumentParser(description="IR patch 적용")
+    ap = argparse.ArgumentParser(description="apply an IR patch")
     ap.add_argument("ir")
     ap.add_argument("patches")
-    ap.add_argument("--library", nargs="*", default=[], help="인스턴스가 참조하는 모듈의 IR")
-    ap.add_argument("-o", "--out", help="결과 IR을 쓸 파일. 없으면 검사만 함")
+    ap.add_argument("--library", nargs="*", default=[], help="IR of modules referenced by instances")
+    ap.add_argument("-o", "--out", help="file for the resulting IR. Without it only check")
     args = ap.parse_args(argv)
     raw = json.loads(Path(args.ir).read_text(encoding="utf-8"))
     res = apply(raw, json.loads(Path(args.patches).read_text(encoding="utf-8")))

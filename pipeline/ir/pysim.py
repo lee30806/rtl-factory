@@ -78,12 +78,12 @@ class _Scope:
     def __init__(self, sim: "PySim", m: Module, prefix: str, params: dict[str, str]):
         self.sim, self.m, self.prefix = sim, m, prefix
         if m.lang != "py" and any(b["kind"] not in ("memory", "tristate", *CELLS) for b in m.blocks):
-            raise SimError(f"{m.name}: SV 조각 모듈은 실행할 수 없음 (lang: py만)")
+            raise SimError(f"{m.name}: SV fragment modules cannot be executed (only lang: py)")
         for b in m.blocks:
             if b["kind"] not in ("comb", "seq", "fsm", "memory", "tristate", *CELLS):
-                raise SimError(f'{m.name}: 실행기가 아직 모르는 블록 {b["kind"]}')
+                raise SimError(f'{m.name}: block the executor does not know yet {b["kind"]}')
             if b["kind"] == "tristate" and prefix:
-                raise SimError(f'{m.name}: tristate는 최상위 모듈에서만 실행함 (inout은 top과 block_top 경계)')
+                raise SimError(f'{m.name}: tristate is executed only in the top module (inout is the top and block_top boundary)')
         try:
             self.wd = Widths.of(m.source_raw, params)
             self.consts, self.width = self.wd.consts, self.wd.width
@@ -228,7 +228,7 @@ class _Scope:
             v = self.ev(a[0], env, w)
             r = {"any_bits": int(v != 0), "all_bits": int(v == mask(w)), "parity": bin(v).count("1") & 1}[f]
             return r & m
-        raise SimError(f"식을 실행할 수 없음: {ast.dump(n)[:80]}")
+        raise SimError(f"cannot execute the expression: {ast.dump(n)[:80]}")
 
     def truth(self, n: ast.expr, env: dict[str, int]) -> bool:
         return bool(self.ev(n, env, operand_w(self._w(n, env))))
@@ -599,7 +599,7 @@ class PySim:
                 sc.comb()
             if self.val == before:
                 return
-        raise SimError("조합 논리가 수렴하지 않음 (조합 루프)")
+        raise SimError("combinational logic does not converge (combinational loop)")
 
     def step(self, rising: set[str] | None = None) -> None:
         """One rising edge. rising is the set of top domains with an edge at this time (all if None).

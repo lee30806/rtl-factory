@@ -113,7 +113,7 @@ def test_parse_verilator_messages():
         ("WIDTHTRUNC", 53, "warning"), ("ERROR", 12, "error"), ("NEEDTIMINGOPT", 4, "error")]
 
 
-@pytest.mark.skipif(not shutil.which("verilator"), reason="verilator 없음")
+@pytest.mark.skipif(not shutil.which("verilator"), reason="no verilator")
 def test_e1_lint_bug_is_traced_to_fragment_and_fixed_by_patch(tmp_path):
     # E1 catches a width bug that did not go through the Validator, the Classifier maps it back to the fragment node, and a patch fixes it.
     bad = copy.deepcopy(RAW)

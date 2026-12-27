@@ -85,16 +85,16 @@ def domain_cross(r):
 
 
 CASES = [
-    ("pkt_parser", latch, "[V6] blocks/k_hit: 래치 위험: sync_hit"),
-    ("pkt_parser", loop, "[V6] signals/a: 조합 루프: a → b → a"),
-    ("pkt_parser", mixed_reset, "[V7] blocks/k_cnt: 리셋 유무가 섞임"),
-    ("pkt_parser", cross_read, "[V8] blocks/k_cnt: 다른 클럭 그룹의 신호를 읽음: f_reg"),
-    ("pkt_parser", async_read, "[V8] blocks/k_hit: 비동기 신호는 cdc_sync의 src로만"),
-    ("pkt_parser", unreachable, "[V9] blocks/k_fsm: 리셋 상태에서 도달할 수 없는 상태: ERR"),
-    ("pkt_parser", dead_end, "[V9 경고] blocks/k_fsm: 나가는 전이가 없는 상태: PAYLOAD"),
-    ("pkt_rx_top", double_input, "[V10] instances/u_parser: 입력 s_valid의 연결 수가 2"),
-    ("pkt_rx_top", bundle_role, "[V10] connections/c1: 번들 역할이 같아야 함"),
-    ("pkt_rx_top", domain_cross, "[V10] connections/c1: 도메인이 다른 연결"),
+    ("pkt_parser", latch, "[V6] blocks/k_hit: latch risk: sync_hit"),
+    ("pkt_parser", loop, "[V6] signals/a: combinational loop: a → b → a"),
+    ("pkt_parser", mixed_reset, "[V7] blocks/k_cnt: registers with and without reset are mixed"),
+    ("pkt_parser", cross_read, "[V8] blocks/k_cnt: reads a signal of another clock group: f_reg"),
+    ("pkt_parser", async_read, "[V8] blocks/k_hit: an asynchronous signal can be read only as src of cdc_sync"),
+    ("pkt_parser", unreachable, "[V9] blocks/k_fsm: state unreachable from the reset state: ERR"),
+    ("pkt_parser", dead_end, "[V9 warning] blocks/k_fsm: state with no outgoing transition: PAYLOAD"),
+    ("pkt_rx_top", double_input, "[V10] instances/u_parser: input s_valid has 2 connections"),
+    ("pkt_rx_top", bundle_role, "[V10] connections/c1: bundle roles must be equal"),
+    ("pkt_rx_top", domain_cross, "[V10] connections/c1: a connection across domains"),
 ]
 
 
@@ -133,7 +133,7 @@ def test_v11_frozen_detects_l1_change_but_not_body_change():
     assert v11_frozen(lib, base) == []
     raw["ports"][1]["type"] = "logic [1:0]"
     lib["pkt_parser"] = Module(raw)
-    assert [str(i) for i in v11_frozen(lib, base)] == ["[V11] pkt_parser/l1: 동결 범위가 바뀜"]
+    assert [str(i) for i in v11_frozen(lib, base)] == ["[V11] pkt_parser/l1: the frozen range changed"]
 
 
 def test_feedthrough_rule_and_paths():
@@ -168,7 +168,7 @@ def test_combinational_loop_across_instances():
                   "connections": [{"id": "c1", "from": "u_a.o", "to": "u_b.i"}, {"id": "c2", "from": "u_b.o", "to": "u_a.i"},
                                   {"id": "c3", "from": "u_b.o", "to": "self.y"}]})
     issues = [str(i) for i in validate(top, lib)]
-    assert any("[V6]" in i and "조합 루프" in i for i in issues), issues
+    assert any("[V6]" in i and "combinational loop" in i for i in issues), issues
 
 
 def _cdc_module(blocks, signals, extra_ports=()):
@@ -214,7 +214,7 @@ def test_gray_crossing_is_allowed_with_warning():
     out = _bseq("out", ["q2"], ["y"], "y <= q2;")
     m = _cdc_module([sync, out], [_breg("q1", "logic [3:0]"), _breg("q2", "logic [3:0]")])
     assert _v8_errors(m) == []
-    assert any("그레이" in i.message for i in v8_domain(m, {}) if i.severity == "warning")
+    assert any("Gray" in i.message for i in v8_domain(m, {}) if i.severity == "warning")
 
 
 @pytest.mark.parametrize("name,sync_body,out_body,enable", [

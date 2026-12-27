@@ -35,10 +35,10 @@ def test_neg_domain_fixture_passes_and_harness_marks_neg_edge():
 def test_neg_domain_relation_errors():
     raw = _ne()
     raw["domains"][1]["sync_to"]["div"] = 2   # division relations only between rising edges
-    assert any("분주 관계는 상승 에지 도메인끼리만" in e for e in _msgs(raw))
+    assert any("a division relation is only used between rising edge domains" in e for e in _msgs(raw))
     raw = _ne()
     raw["domains"][1]["reset"]["synchronize"] = True
-    assert any("reset.synchronize는 상승 에지 도메인에만" in e for e in _msgs(raw))
+    assert any("reset.synchronize is used only in rising edge domains" in e for e in _msgs(raw))
 
 
 def test_neg_domain_rejects_cells_and_edge_mismatch_in_domain_map():
@@ -46,12 +46,12 @@ def test_neg_domain_rejects_cells_and_edge_mismatch_in_domain_map():
     raw["signals"].append({"name": "x_s", "kind": "wire", "type": "logic"})
     raw["blocks"].append({"id": "s_x", "kind": "cdc_sync", "src": "m_ready", "src_domain": None, "dst": "x_s",
                           "dst_domain": "clk_neg", "style": "2ff"})
-    assert any("동기화 셀은 상승 에지 도메인 사이에만" in e for e in _msgs(raw))
+    assert any("synchronizer cells go only between rising edge domains" in e for e in _msgs(raw))
     child = _ne()
     parent = {"module": "p", "role": "module", "params": [],
               "domains": [{"name": "sys", "clock": "clk", "edge": "pos", "reset": {"port": "rst_n", "active": "low", "async": True}}],
               "ports": [], "instances": [{"name": "u", "module": "ne_top", "domain_map": {"clk": "sys", "clk_neg": "sys"}}]}
-    assert any("에지가 다른 도메인" in e for e in _msgs(parent, {"ne_top": child}))
+    assert any("with a different edge" in e for e in _msgs(parent, {"ne_top": child}))
 
 
 def test_schedule_neg_domain_on_falling_edge():
@@ -127,12 +127,12 @@ def test_function_fixture_passes_and_emits_functions_with_sourcemap():
 
 
 @pytest.mark.parametrize("edit, want", [
-    (lambda r: r["functions"][0].update(body="t = x + y;\nreturn t;"), "모듈 신호를 직접 읽거나 씀"),
-    (lambda r: r["functions"][0].update(body="t <= x;\nreturn t;"), "blocking(=)만"),
-    (lambda r: r["functions"][0].update(body="x = 8'd0;\nreturn x;"), "입력 인자에 씀"),
-    (lambda r: r["functions"][0].update(body="t = rot(x, 3'd1);\nreturn t;"), "앞에 정의한 function만"),
-    (lambda r: r["functions"][0].update(body="t = x;\n@(posedge t[0]);\nreturn t;"), "타이밍 제어"),
-    (lambda r: r["functions"][0]["vars"].append({"name": "a", "type": "logic"}), "모듈의 이름과 겹침"),
+    (lambda r: r["functions"][0].update(body="t = x + y;\nreturn t;"), "reads or writes module signals directly"),
+    (lambda r: r["functions"][0].update(body="t <= x;\nreturn t;"), "only blocking (=)"),
+    (lambda r: r["functions"][0].update(body="x = 8'd0;\nreturn x;"), "writes to an input argument"),
+    (lambda r: r["functions"][0].update(body="t = rot(x, 3'd1);\nreturn t;"), "only previously defined functions"),
+    (lambda r: r["functions"][0].update(body="t = x;\n@(posedge t[0]);\nreturn t;"), "timing control"),
+    (lambda r: r["functions"][0]["vars"].append({"name": "a", "type": "logic"}), "clashes with another name in the module"),
 ])
 def test_function_errors(edit, want):
     raw = _fn()
@@ -151,24 +151,24 @@ def test_task_and_unsynthesizable_system_calls_are_rejected():
     Constant functions ($clog2, $bits, $signed, etc.) are used. SVA is moved outside SYNTHESIS by the Emitter, so not looked at."""
     raw = _fn()
     raw["functions"].append(TASK)
-    assert any("task를 쓰지 않음" in x for x in _msgs(raw))
+    assert any("tasks are not used" in x for x in _msgs(raw))
     for body, bad in [("y = mix(a, b);\n$display(\"%d\", y);", "$display"), ("y = 8'($random);", "$random"),
                       ("y = 8'($time);", "$time")]:
         raw = _fn()
         raw["blocks"][0]["body"] = body
-        assert any("합성되지 않는 시스템 함수" in x and bad in x for x in _msgs(raw)), (body, _msgs(raw))
+        assert any("unsynthesizable system function" in x and bad in x for x in _msgs(raw)), (body, _msgs(raw))
     raw = _fn()
     raw["blocks"][0]["body"] = "y = mix(a, b) ^ 8'($clog2(16)) ^ 8'($bits(a));"
     assert _msgs(raw) == []
     raw = _fn()
     raw["functions"][0]["body"] = "t = x + w;\n$display(t);\nreturn t;"
-    assert any("합성되지 않는 시스템 함수" in x for x in _msgs(raw))
+    assert any("unsynthesizable system function" in x for x in _msgs(raw))
 
 
 def test_python_fragment_function_errors():
     raw = _fn("fn_mod_py")
     raw["functions"][0]["body"] = "t = x + a\nreturn t"          # module signal inside a function
-    assert "모르는 이름 a" in Module(raw).lower_errors[0][1]
+    assert "unknown name a" in Module(raw).lower_errors[0][1]
 
 
 def test_repair_can_patch_functions_and_assertions():
@@ -183,10 +183,10 @@ def test_repair_can_patch_functions_and_assertions():
 
 # ---------------------------------------------------------------- SVA
 @pytest.mark.parametrize("edit, want", [
-    (lambda r: r["assertions"][0].update(reads=["y"]), "reads에 없는 신호를 읽음"),
+    (lambda r: r["assertions"][0].update(reads=["y"]), "reads signals not in reads"),
     (lambda r: r["assertions"][0].update(expr="y = 8'd0"), "SVA"),
-    (lambda r: r["assertions"][0].update(domain="nope"), "정의되지 않은 도메인"),
-    (lambda r: r["assertions"][1].update(id="p_y"), "id 중복"),
+    (lambda r: r["assertions"][0].update(domain="nope"), "undefined domain"),
+    (lambda r: r["assertions"][1].update(id="p_y"), "duplicate id"),
 ])
 def test_assertion_errors(edit, want):
     raw = _fn()
@@ -219,8 +219,8 @@ def test_sva_log_parsing_and_classification():
            "[SVA] FAIL module=core id=m_in kind=assume at top.u_core.m_in\n")
     fs = parse_sva(log)
     assert [(f.test, f.rule, f.file, f.message) for f in fs] == [
-        ("t_a", "SVA_ASSERT", "core.sv", "assertions/p_hold (core, top.u_core.p_hold) assert 실패 2회"),
-        ("t_b", "SVA_ASSUME", "core.sv", "assertions/m_in (core, top.u_core.m_in) assume 실패 1회")]
+        ("t_a", "SVA_ASSERT", "core.sv", "assertions/p_hold (core, top.u_core.p_hold) assert failed 2 time(s)"),
+        ("t_b", "SVA_ASSUME", "core.sv", "assertions/m_in (core, top.u_core.m_in) assume failed 1 time(s)")]
     c = classify_findings(fs, {}, {})
     assert [(x.type, x.route, x.module, x.node) for x in c] == [
         ("sim_mismatch", "repair", "core", "assertions/p_hold"), ("tb_error", "verifier", "core", "assertions/m_in")]
@@ -241,8 +241,8 @@ def test_valid_ready_checker_allow_overwrite():
             dut.m_valid.value, dut.m_data.value = v, d
             c.sample(cyc)
         return [x["rule"] for x in c.violations]
-    assert run(False) == ["ready 전에 data가 바뀜", "valid가 ready 전에 내려감"]
-    assert run(True) == ["valid가 ready 전에 내려감"]   # even with overwrite allowed, holding valid is still checked
+    assert run(False) == ["data changed before ready", "valid dropped before ready"]
+    assert run(True) == ["valid dropped before ready"]   # even with overwrite allowed, holding valid is still checked
 
 
 def test_mismatch_report_without_failure_cycle():

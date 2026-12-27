@@ -152,7 +152,7 @@ def _extract_header_from_desc(desc: str, fallback_file: Path | None = None, fall
                 p_clause = " #(\n" + ",\n".join(p_lines) + "\n)"
             hdr = f"module {top}{p_clause} (\n" + ",\n".join(ports) + "\n);\nendmodule\n"
             return top, hdr
-    raise ValueError("모듈 헤더 선언(module ... (...);)을 찾을 수 없음")
+    raise ValueError("cannot find a module header declaration (module ... (...);)")
 
 
 def is_sequential_header(header_sv: str, top: str) -> bool:

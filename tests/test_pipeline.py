@@ -33,22 +33,22 @@ def _blk(raw, bid):
 MUTATIONS = [
     ("V1", "signals/wire", lambda r: r["signals"][1].__setitem__("name", "wire")),
     ("V1", "blocks/1", lambda r: _blk(r, "k_fsm").__setitem__("writes", [])),
-    ("V1", "이름 중복", lambda r: r["signals"].append({"name": "byte_cnt", "kind": "wire", "type": "logic"})),
-    ("V2", "signals/byte_cnt: 정의되지 않은 도메인", lambda r: r["signals"][0].__setitem__("domain", "fast")),
-    ("V2", "reads의 신호가 없음", lambda r: _blk(r, "k_hit")["reads"].append("nope")),
-    ("V2", "상태 타입에 없는 상태", lambda r: _blk(r, "k_fsm").__setitem__("reset_state", "BOOT")),
+    ("V1", "duplicate name", lambda r: r["signals"].append({"name": "byte_cnt", "kind": "wire", "type": "logic"})),
+    ("V2", "signals/byte_cnt: undefined domain", lambda r: r["signals"][0].__setitem__("domain", "fast")),
+    ("V2", "signal in reads does not exist", lambda r: _blk(r, "k_hit")["reads"].append("nope")),
+    ("V2", "state not in the state type", lambda r: _blk(r, "k_fsm").__setitem__("reset_state", "BOOT")),
     ("V3", "signals/byte_cnt/reset", lambda r: r["signals"][0].__setitem__("reset", "9'h1FF")),
     ("V3", "params/SYNC_BYTE", lambda r: r["params"][0].__setitem__("default", "8'hA5 +")),
-    ("V4", "blocking 대입", lambda r: _blk(r, "k_cnt").__setitem__("body", _blk(r, "k_cnt")["body"].replace("pkt_valid <= 1'b0", "pkt_valid = 1'b0"))),
-    ("V4", "non-blocking 대입", lambda r: _blk(r, "k_hit").__setitem__("body", "s_ready <= 1'b1; sync_hit <= s_valid && (s_data == SYNC_BYTE);")),
-    ("V4", "reads에 없는 신호를 읽음: ['s_data']", lambda r: _blk(r, "k_hit")["reads"].remove("s_data")),
-    ("V4", "쓰지 않은 선언: ['pkt_valid']", lambda r: _blk(r, "k_hit")["writes"].append("pkt_valid")),
-    ("V4", "금지 구문: 지연(#)", lambda r: _blk(r, "k_hit").__setitem__("body", "s_ready = #1 1'b1; sync_hit = s_valid && (s_data == SYNC_BYTE);")),
-    ("V4", "금지 구문: procedural assign", lambda r: _blk(r, "k_hit").__setitem__("body", "assign s_ready = 1'b1; sync_hit = s_valid && (s_data == SYNC_BYTE);")),
+    ("V4", "has a blocking assignment", lambda r: _blk(r, "k_cnt").__setitem__("body", _blk(r, "k_cnt")["body"].replace("pkt_valid <= 1'b0", "pkt_valid = 1'b0"))),
+    ("V4", "non-blocking assignment", lambda r: _blk(r, "k_hit").__setitem__("body", "s_ready <= 1'b1; sync_hit <= s_valid && (s_data == SYNC_BYTE);")),
+    ("V4", "reads signals not in reads: ['s_data']", lambda r: _blk(r, "k_hit")["reads"].remove("s_data")),
+    ("V4", "declared but not written: ['pkt_valid']", lambda r: _blk(r, "k_hit")["writes"].append("pkt_valid")),
+    ("V4", "prohibited construct: delay(#)", lambda r: _blk(r, "k_hit").__setitem__("body", "s_ready = #1 1'b1; sync_hit = s_valid && (s_data == SYNC_BYTE);")),
+    ("V4", "prohibited construct: procedural assign", lambda r: _blk(r, "k_hit").__setitem__("body", "assign s_ready = 1'b1; sync_hit = s_valid && (s_data == SYNC_BYTE);")),
     ("V4", "transitions/tr3", lambda r: _blk(r, "k_fsm")["reads"].remove("byte_cnt")),
-    ("V5", "구동하는 곳이 여러 개", lambda r: r["blocks"].append({"id": "k_dup", "kind": "comb", "reads": [], "writes": ["sync_hit"], "body": "sync_hit = 1'b0;"})),
-    ("V5", "구동하는 곳이 없음: dangling", lambda r: r["signals"].append({"name": "dangling", "kind": "wire", "type": "logic"})),
-    ("V5", "reg는 seq 블록 하나만", lambda r: (_blk(r, "k_cnt")["writes"].remove("byte_cnt"),
+    ("V5", "several drivers", lambda r: r["blocks"].append({"id": "k_dup", "kind": "comb", "reads": [], "writes": ["sync_hit"], "body": "sync_hit = 1'b0;"})),
+    ("V5", "nothing drives: dangling", lambda r: r["signals"].append({"name": "dangling", "kind": "wire", "type": "logic"})),
+    ("V5", "a reg can be written by only one seq block", lambda r: (_blk(r, "k_cnt")["writes"].remove("byte_cnt"),
                                          _blk(r, "k_cnt").__setitem__("body", "pkt_valid <= 1'b0;"),
                                          _blk(r, "k_hit")["writes"].append("byte_cnt"),
                                          _blk(r, "k_hit").__setitem__("body", "s_ready = 1'b1; byte_cnt = '0; sync_hit = s_valid && (s_data == SYNC_BYTE);"),
@@ -60,14 +60,14 @@ MUTATIONS = [
 @pytest.mark.parametrize("stage,expect,f", MUTATIONS, ids=[f"{s}-{e[:20]}" for s, e, _ in MUTATIONS])
 def test_validator_catches(stage, expect, f):
     issues = mutate(f)
-    assert issues, "오류를 잡지 못함"
+    assert issues, "the error was not caught"
     assert any(i.startswith(f"[{stage}]") and expect in i for i in issues), issues
 
 
 def test_block_top_requires_known_child():
     raw = copy.deepcopy(LIB["pkt_rx_top"].raw)
     raw["instances"][0]["module"] = "missing_mod"
-    assert any("라이브러리에 없는 모듈" in str(i) for i in validate(Module(raw), LIB))
+    assert any("module not in the library" in str(i) for i in validate(Module(raw), LIB))
 
 
 def test_emitted_rtl_elaborates_cleanly():

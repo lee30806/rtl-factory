@@ -15,6 +15,6 @@ async def pad_conflict_is_reported(dut):
     try:
         h.finish()
     except AssertionError as e:
-        assert "패드 동시 구동 충돌" in str(e), e
+        assert "pad drive contention" in str(e), e
     else:
-        raise AssertionError("충돌을 보고하지 않음")
+        raise AssertionError("the contention was not reported")

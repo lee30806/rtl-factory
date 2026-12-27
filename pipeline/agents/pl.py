@@ -50,14 +50,14 @@ def cmd_validate(a) -> dict:
     try:
         raw = _load_ir(a.ir)
     except (OSError, json.JSONDecodeError) as e:
-        return {"ok": False, "errors": [f"IR을 읽을 수 없음: {e}"]}
+        return {"ok": False, "errors": [f"cannot read the IR: {e}"]}
     issues = validate(Module(raw), _lib(a.lib))
     errs = [str(i) for i in errors(issues)]
     if a.l1:
         from pipeline.ir.model import frozen_l1
 
         mine, frozen = frozen_l1(raw), frozen_l1(_load_ir(a.l1))
-        errs += [f"[동결] {k}: 동결된 L1과 다름 (출력 포트의 kind와 reset, local 파라미터만 정할 수 있음)"
+        errs += [f"[frozen] {k}: differs from the frozen L1 (only kind and reset of output ports and local parameters can be decided)"
                  for k in frozen if mine.get(k) != frozen.get(k)]
     return {"ok": not errs, "errors": errs[:20], "warnings": [str(i) for i in issues if i.severity != "error"][:10]}
 
@@ -135,7 +135,7 @@ def cmd_model(a) -> dict:
     ins = [b for b in cfg["bundles"] if not b["dut_drives"]]
     if not ins:   # blocks without input bundles (lone ports only): nothing to feed as transactions, so only generation is checked
         return {"ok": True, "inputs": 0, "skipped": 0, "expected_outputs": {},
-                "note": "입력 번들이 없어 Model 생성만 확인함 (사이클 값은 테스트에서 확인)"}
+                "note": "there is no input bundle, so only Model creation was checked (cycle values are checked in the test)"}
     widths = signal_widths(raw)
 
     out_counts: dict[str, int] = {}
@@ -224,7 +224,7 @@ def cmd_porteq(a) -> dict:
     try:
         raw = _load_ir(a.ir)
     except (OSError, json.JSONDecodeError) as e:
-        return {"ok": False, "errors": [f"IR을 읽을 수 없음: {e}"]}
+        return {"ok": False, "errors": [f"cannot read the IR: {e}"]}
     r1 = _ref_r1(a.ref)
     lib = {n: json.loads(p.read_text(encoding="utf-8")) for n, p in
            ((p.name.removesuffix(".ir.json"), p) for p in sorted(Path(a.lib).glob("*.ir.json")))} if a.lib else {}
@@ -235,8 +235,8 @@ def cmd_porteq(a) -> dict:
         if res.get(k) is not None:
             out[k] = res[k]
     if res["status"] == "differ":
-        out["hint"] = ("first: 원본(ref)과 IR(ir)의 값이 처음 다른 도메인, 사이클(그 도메인 클럭 기준, 0부터), 포트. "
-                       "mode=reset이면 중간에 리셋을 넣는 자극. 리셋 직후 차이는 in_window=true")
+        out["hint"] = ("first: the domain, cycle (by that domain's clock, from 0) and port where the values of the original (ref) and the IR (ir) first differ. "
+                       "mode=reset is a stimulus that inserts a reset midway. A difference right after reset has in_window=true")
     return out
 
 
@@ -279,13 +279,13 @@ def cmd_refsim(a) -> dict:
         top_ir = _load_ir(a.ir)
         stim = json.loads(Path(a.stim).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as e:
-        return {"ok": False, "errors": [f"입력을 읽을 수 없음: {e}"]}
+        return {"ok": False, "errors": [f"cannot read the input: {e}"]}
     h = harness_config(Module(pad_view(top_ir)))
     known = {b["name"] for b in h["bundles"]} | set(h["inputs"])
     unknown = [n for k in ("inputs", "valid", "ready", "single") for n in stim.get(k, {}) if n not in known] \
         + [d for d in stim.get("reset", {}) if d not in h["resets"]]
     if unknown:
-        return {"ok": False, "errors": [f"모르는 번들이나 포트: {', '.join(unknown)}"],
+        return {"ok": False, "errors": [f"unknown bundle or port: {', '.join(unknown)}"],
                 "bundles": {b["name"]: {"in": not b["dut_drives"], "fields": b["data"]} for b in h["bundles"]}}
     work = Path(".refsim").resolve()
     files, top, args = r6._ref(_ref_r1(a.ref), top_ir, work)
@@ -305,9 +305,9 @@ def cmd_refsim(a) -> dict:
                 ch.append([c - INIT_RESET, prev])
         singles[o["name"]] = ch
     return {"ok": True, "inputs_accepted": rec["inputs"], "outputs": outs, "singles": singles,
-            "note": "cycle은 리셋이 풀린 뒤 0부터, 출력 valid와 ready가 함께 1인 사이클. "
-                    "singles는 단독 출력마다 [사이클, 값] (사이클 0의 값과 값이 바뀐 사이클). 자극의 사이클별 값(valid, ready, "
-                    "single, reset)의 순번도 같은 번호다"}
+            "note": "cycle counts from 0 after reset is released, cycles where output valid and ready are both 1. "
+                    "singles is [cycle, value] per lone output (value at cycle 0 and the cycles where it changed). The order numbers of per-cycle "
+                    "stimulus values (valid, ready, single, reset) use the same numbering"}
 
 
 def cmd_spec_gate(a) -> dict:
@@ -324,7 +324,7 @@ def cmd_spec_gate(a) -> dict:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="에이전트 도구")
+    ap = argparse.ArgumentParser(description="agent tools")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("validate"); p.add_argument("ir"); p.add_argument("--l1"); p.add_argument("--lib")
     p = sub.add_parser("patch"); p.add_argument("ir"); p.add_argument("patches"); p.add_argument("--lib")

@@ -114,7 +114,7 @@ class Design:
         self.files = [Path(f).resolve() for f in inp.files]
         missing = [f for f in self.files if not f.is_file()]
         if missing:
-            raise SourceError([{"kind": "missing_file", "message": f"파일이 없음: {f}"} for f in missing])
+            raise SourceError([{"kind": "missing_file", "message": f"no such file: {f}"} for f in missing])
         self.incdirs = [Path(d).resolve() for d in inp.incdirs]
         self.headers, self.units = self._classify()
         self.macros: dict[str, Macro] = {}
@@ -128,7 +128,7 @@ class Design:
         self._check_errors()
         tops = [t for t in self.comp.getRoot().topInstances if t.name == inp.top]
         if not tops:
-            raise SourceError([{"kind": "no_top", "message": f"top 모듈이 없음: {inp.top}"}])
+            raise SourceError([{"kind": "no_top", "message": f"no top module: {inp.top}"}])
         self.top = tops[0]
 
     def _compile(self, wrap: bool) -> None:
@@ -239,10 +239,10 @@ class Design:
                 name = self._directive_name(d.location)
                 if name and name in self.macros and self.macros[name].file != "-D":
                     item = {"kind": "macro_order", "code": code, "file": file, "line": line, "macro": name,
-                            "message": f"{file}:{line} 매크로 `{name} 사용이 정의({self.macros[name].file}:{self.macros[name].line})보다 앞섬. "
-                                       f"파일 목록에서 {Path(self.macros[name].file).name} 파일을 {Path(file).name} 앞으로 옮기세요"}
+                            "message": f"{file}:{line} use of macro `{name} comes before its definition ({self.macros[name].file}:{self.macros[name].line}). "
+                                       f"Move {Path(self.macros[name].file).name} before {Path(file).name} in the file list"}
                 elif name:
-                    item["message"] = f"{file}:{line} 정의되지 않은 매크로 `{name}"
+                    item["message"] = f"{file}:{line} undefined macro `{name}"
             if item not in items:
                 items.append(item)
         if items:

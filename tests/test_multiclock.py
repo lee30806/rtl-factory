@@ -57,17 +57,17 @@ def test_fixture_passes_validator_with_rdc_warning_only():
     assert validate(lib["mc_top"], lib) == []
     issues = validate(lib["mc_src"], lib)
     assert errors(issues) == []
-    assert [i.message for i in issues] == ["리셋 도메인 교차: fire_q는 비동기 리셋 rst_n로 바뀌는 sys의 레지스터 (slow의 리셋은 rst_slow_n)"]
+    assert [i.message for i in issues] == ["reset domain crossing: fire_q is a register of sys changed by asynchronous reset rst_n (the reset of slow is rst_slow_n)"]
 
 
 @pytest.mark.parametrize("edit, want", [
     (lambda d: d[1].update(sync_to={"domain": "b", "div": 2}, freq_mhz=37.5) or d[2].update(sync_to={"domain": "a", "div": 1}),
-     "분주의 사슬"),
-    (lambda d: d[1].update(freq_mhz=40), "freq_mhz(40)가 a(100) / 2와 다름"),
-    (lambda d: d[2].update(clock="a_clk"), "클럭 포트 a_clk를 함께 쓰는 도메인"),
-    (lambda d: d[1].update(async_to=["a"]), "같은 클럭 그룹의 도메인을 async_to에 넣음: a"),
-    (lambda d: d[2]["reset"].update(synchronize=True, **{"async": False}), "비동기 리셋(async: true)에만"),
-    (lambda d: d[2]["reset"].update(synchronize=False, **{"async": False}), "모두 비동기이거나 모두 동기여야 함"),
+     "chains of division"),
+    (lambda d: d[1].update(freq_mhz=40), "freq_mhz(40) differs from a(100) / 2"),
+    (lambda d: d[2].update(clock="a_clk"), "sharing clock port a_clk"),
+    (lambda d: d[1].update(async_to=["a"]), "a domain of the same clock group is in async_to: a"),
+    (lambda d: d[2]["reset"].update(synchronize=True, **{"async": False}), "only with an asynchronous reset (async: true)"),
+    (lambda d: d[2]["reset"].update(synchronize=False, **{"async": False}), "must be asynchronous or all synchronous"),
     (lambda d: d[0]["reset"].update(extra=[{"port": "a_soft_rst", "active": "high"}]), "False schema does not allow"),
 ])
 def test_domain_relation_errors(edit, want):
@@ -82,32 +82,32 @@ def test_sync_design_extra_reset_checks():
     lib = _lib(top, src)
     assert errors(validate(lib["mc_src"], lib)) == [] and validate(lib["mc_top"], lib) == []
     top["domains"][0]["reset"]["extra"] = [{"port": "a_rst_n", "active": "low"}]
-    assert any("추가 리셋에 주 리셋 포트를 다시 씀" in s for s in _msgs(Module(top), _lib(top, src)))
+    assert any("the main reset port is used again as an extra reset" in s for s in _msgs(Module(top), _lib(top, src)))
     top, src = _sync_lib()
     del top["domains"][0]["reset"]["extra"]
     msgs = _msgs(Module(top), _lib(top, src))
-    assert any("추가 리셋(['high'])이 연결한 a의 추가 리셋([])과 맞지 않음" in s for s in msgs), msgs
+    assert any("extra resets (['high']) of child domain" in s and "extra resets ([]) of the connected a" in s for s in msgs), msgs
 
 
 def test_single_reset_style_across_hierarchy():
     """One reset style per design: connecting a synchronous-reset child to an asynchronous-reset parent domain is V2."""
     _, src = _sync_lib()
     msgs = _msgs(Module(_raw("mc_top")), _lib(src=src))
-    assert any("자식 도메인 sys(동기 리셋)를 비동기 리셋 도메인 a에 연결함" in s for s in msgs), msgs
+    assert any("child domain sys (synchronous reset) is connected to asynchronous reset domain a" in s for s in msgs), msgs
 
 
 def test_synchronize_only_in_tops_and_domain_map_keeps_relations():
     src = _raw("mc_src")
     src["domains"][0]["reset"]["synchronize"] = True
-    assert any("top과 block_top에만" in s for s in _msgs(Module(src)))
+    assert any("only allowed in top and block_top" in s for s in _msgs(Module(src)))
     top = _raw("mc_top")
     top["instances"][0]["domain_map"] = {"sys": "a", "slow": "a"}   # connect the divided domain to the base domain
     msgs = _msgs(Module(top), _lib(top))
-    assert any("자식 도메인 slow는 sys에서 2분주인데" in s for s in msgs), msgs
+    assert any("child domain slow is divided by 2 from sys" in s for s in msgs), msgs
     src = _raw("mc_src")
     src["domains"][1]["reset"]["port"] = "rst_n"   # two child domains share one reset port → the parent must give one net
     msgs = _msgs(Module(_raw("mc_top")), _lib(src=src))
-    assert any("자식 포트 rst_n를 함께 쓰는 도메인들에 서로 다른 넷(a_rst_sync_n, a2_rst_sync_n)" in s for s in msgs), msgs
+    assert any("different nets (a_rst_sync_n, a2_rst_sync_n) are connected to the domains sharing child port rst_n" in s for s in msgs), msgs
 
 
 def test_same_group_reads_and_reset_port_reads():
@@ -116,28 +116,28 @@ def test_same_group_reads_and_reset_port_reads():
     assert "rst_n" in m.readable() and m.same_clock("sys", "slow") and m.clock_root("slow") == ("sys", 2)
     k_cnt = next(b for b in src["blocks"] if b["id"] == "k_cnt")
     k_cnt["body"] = "if fire_q and rst_n:\n    cnt = cnt + 1"   # seq does not read reset ports
-    assert any("리셋 포트는 comb 블록에서만 읽음" in s for s in _msgs(Module(src)))
+    assert any("a reset port is read only in comb blocks" in s for s in _msgs(Module(src)))
     src = _raw("mc_src")
     del src["domains"][1]["sync_to"]   # different groups cannot be read without synchronization
-    assert any("다른 클럭 그룹의 신호를 읽음: fire_q" in s for s in _msgs(Module(src)))
+    assert any("reads a signal of another clock group: fire_q" in s for s in _msgs(Module(src)))
 
 
 def test_cell_checks():
     top = _raw("mc_top")
     p = next(b for b in top["blocks"] if b["id"] == "p_x")
     p["src_domain"] = None
-    assert any("pulse는 보내는 쪽 클럭으로" in s for s in _msgs(Module(top), _lib(top)))
+    assert any("pulse makes a toggle with the sending clock" in s for s in _msgs(Module(top), _lib(top)))
     top = _raw("mc_top")
     next(b for b in top["blocks"] if b["id"] == "p_x").update(src="in_data")
-    assert any("pulse는 1비트만 동기화함" in s for s in _msgs(Module(top), _lib(top)))
+    assert any("pulse synchronizes 1 bit only" in s for s in _msgs(Module(top), _lib(top)))
     top = _raw("mc_top")
     next(s for s in top["signals"] if s["name"] == "x_data")["type"] = "logic [6:0]"
-    assert any("src.data와 dst.data의 타입이 다름" in s for s in _msgs(Module(top), _lib(top)))
+    assert any("src.data and dst.data types differ" in s for s in _msgs(Module(top), _lib(top)))
     top = _raw("mc_top")
     next(b for b in top["blocks"] if b["id"] == "f_x")["src_domain"] = "b"   # the src signal is in domain a
     msgs = _msgs(Module(top), _lib(top))
-    assert any("src.valid(x_valid, ['a'])는 b 도메인 신호여야 함" in s for s in msgs), msgs
-    assert any("같은 클럭 그룹(b, b) 사이에는 동기화 셀이 필요 없음" in s for s in msgs)
+    assert any("src.valid(x_valid, ['a']) must be a signal of domain b" in s for s in msgs), msgs
+    assert any("no synchronizer cell is needed within the same clock group (b, b)" in s for s in msgs)
     top = _raw("mc_top")
     next(b for b in top["blocks"] if b["id"] == "f_x")["depth"] = 3
     assert any(s.startswith("[V1]") for s in _msgs(Module(top), _lib(top)))
@@ -193,16 +193,16 @@ def test_emitter_shared_child_ports_once():
     inst = text[text.index("mc_src u_src"):]
     assert inst.count(".clk(a_clk)") == 1 and inst.count(".rst_n(") == 1
     sdc = emit_sdc(lib["mc_top"], lib)
-    assert sdc.count("[get_ports a_clk]") == 1 and "# domains/a2: 클럭 포트 a_clk를 a와 함께 씀 (같은 클럭)" in sdc
+    assert sdc.count("[get_ports a_clk]") == 1 and "# domains/a2: shares clock port a_clk with a (same clock)" in sdc
 
 
 def test_sdc_divided_clock_groups_and_rst_sync():
     lib = load_library([FIX / "mc_src.ir.json", FIX / "mc_top.ir.json"])
     sdc = emit_sdc(lib["mc_top"], lib)
-    assert "# domains/a2: a에서 2분주 (같은 원천, 상승 에지 정렬)\ncreate_clock -name a2 -period 20.0 [get_ports a2_clk]" in sdc
+    assert "# domains/a2: divided by 2 from a (same source, rising edge aligned)\ncreate_clock -name a2 -period 20.0 [get_ports a2_clk]" in sdc
     assert "set_clock_groups -asynchronous -group [get_clocks {a a2}] -group [get_clocks {b}]" in sdc
-    assert "# a -> b: 비동기 클럭 그룹이 덮음 (u_f_x/wq1/D)" in sdc and "# b -> a: 비동기 클럭 그룹이 덮음 (u_f_x/rq1/D)" in sdc
-    assert "# a2 -> b: 비동기 클럭 그룹이 덮음 (u_p_x/s1/D)" in sdc
+    assert "# a -> b: covered by the asynchronous clock group (u_f_x/wq1/D)" in sdc and "# b -> a: covered by the asynchronous clock group (u_f_x/rq1/D)" in sdc
+    assert "# a2 -> b: covered by the asynchronous clock group (u_p_x/s1/D)" in sdc
     assert "set_false_path -from [get_ports a_rst_n] -through [get_pins u_rst_sync_a/rst_n]" in sdc
     # without asynchronous groups, limit up to the synchronizer pin of the cell to one destination period (both directions for FIFO)
     top = _raw("mc_top")

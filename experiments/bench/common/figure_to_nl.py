@@ -473,7 +473,7 @@ def inject_figure_descriptions(
     consolidated_section = ""
     if consolidated_items:
         consolidated_section = (
-            "#### 6. Visual Figure & Diagram Specifications (자연어 변환된 그림/다이어그램 명세)\n"
+            "#### 6. Visual Figure & Diagram Specifications (figures and diagrams converted to natural language)\n"
             + "\n\n".join(consolidated_items)
         )
 

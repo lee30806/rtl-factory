@@ -29,27 +29,27 @@ def make_request(r1: dict, irs: dict[str, dict]) -> dict:
         if d["name"] in base:
             continue
         items.append({"id": f"freq.{d['name']}", "kind": "freq", "domain": d["name"], "clock": d["clock"],
-                      "question": f"{d['name']} 도메인(클럭 {d['clock']})의 주파수는 몇 MHz입니까? 다른 도메인의 N분주면 비워 두세요",
+                      "question": f"What is the frequency in MHz of domain {d['name']} (clock {d['clock']})? Leave empty if it is another domain divided by N",
                       "answer": None})
     roots = [d for d in doms if d["name"] not in base]
     for i, a in enumerate(roots):
         for b in roots[i + 1:]:
             items.append({"id": f"rel.{a['name']}.{b['name']}", "kind": "relation", "a": a["name"], "b": b["name"],
-                          "question": f"{a['name']}({a['clock']})와 {b['name']}({b['clock']})의 관계는? "
-                                      f"async / {a['name']}/N ({b['name']}가 {a['name']}의 N분주) / {b['name']}/N",
+                          "question": f"What is the relation between {a['name']}({a['clock']}) and {b['name']}({b['clock']})? "
+                                      f"async / {a['name']}/N ({b['name']} is {a['name']} divided by N) / {b['name']}/N",
                           "options": ["async", f"{a['name']}/N", f"{b['name']}/N"], "answer": None})
     for name in r1["order"]:
         for p in irs[name]["ports"]:
             if "bundle" in p:
                 items.append({"id": f"proto.{name}.{p['bundle']}", "kind": "protocol", "module": name, "bundle": p["bundle"],
                               "signals": [s["name"] for s in p["signals"]], "role": p["role"],
-                              "question": f"{name}의 {p['bundle']}({', '.join(s['name'] for s in p['signals'])})를 "
-                                          f"valid_ready 번들({p['role']})로 볼까요? valid_ready / none",
+                              "question": f"Treat {p['bundle']}({', '.join(s['name'] for s in p['signals'])}) of {name} "
+                                          f"as a valid_ready bundle ({p['role']})? valid_ready / none",
                               "options": ["valid_ready", "none"], "answer": None})
     for n, r in enumerate(r1.get("reviews", []), 1):
         item = {"id": f"review.{n}", "kind": "review", "review_kind": r["kind"], "module": r.get("module"),
                 "file": r.get("file"), "line": r.get("line"), "question": r["message"], "options": ["ok", "stop"], "answer": None}
-        m = re.match(r"포트 (\S+)", r["message"]) if r["kind"] == "port_domain" else None
+        m = re.match(r"port (\S+)", r["message"]) if r["kind"] == "port_domain" else None
         if m and r.get("module") in irs:
             item["port"] = m.group(1)
             item["options"] = [d["name"] for d in irs[r["module"]]["domains"]] + ["async", "stop"]
@@ -80,7 +80,7 @@ def set_answers(req: dict, answers: dict[str, str]) -> list[str]:
     for k, v in answers.items():
         it = byid.get(k)
         if it is None:
-            errs.append(f"없는 항목: {k}")
+            errs.append(f"no such item: {k}")
             continue
         v = str(v).strip()
         if it["kind"] == "freq":
@@ -89,15 +89,15 @@ def set_answers(req: dict, answers: dict[str, str]) -> list[str]:
                     if float(v) <= 0:
                         raise ValueError
                 except ValueError:
-                    errs.append(f"{k}: 주파수는 양수(MHz)")
+                    errs.append(f"{k}: the frequency is a positive number (MHz)")
                     continue
         elif it["kind"] == "relation":
             ok = v == "async" or re.fullmatch(rf"({re.escape(it['a'])}|{re.escape(it['b'])})/[1-9]\d*", v)
             if not ok:
-                errs.append(f"{k}: async, {it['a']}/N, {it['b']}/N 중 하나 (N은 1 이상 정수)")
+                errs.append(f"{k}: one of async, {it['a']}/N, {it['b']}/N (N is an integer of at least 1)")
                 continue
         elif v not in it.get("options", [v]):
-            errs.append(f"{k}: {it['options']} 중 하나")
+            errs.append(f"{k}: one of {it['options']}")
             continue
         it["answer"] = v
     return errs
@@ -108,7 +108,7 @@ def apply(req: dict, r1: dict, irs: dict[str, dict]) -> tuple[dict[str, dict], l
     errs = []
     stops = [i["id"] for i in req["items"] if i["answer"] == "stop"]
     if stops:
-        return irs, [f"사용자가 멈춤: {', '.join(stops)}"]
+        return irs, [f"stopped by the user: {', '.join(stops)}"]
     missing = [i["id"] for i in req["items"] if i["answer"] in (None, "") and i["kind"] != "freq"]
     out = copy.deepcopy(irs)
     top = out[req["top"]]
@@ -128,7 +128,7 @@ def apply(req: dict, r1: dict, irs: dict[str, dict]) -> tuple[dict[str, dict], l
             src, n = v.split("/")
             dst = b if src == a else a
             if "sync_to" in doms[dst]:
-                errs.append(f"{dst}가 이미 {doms[dst]['sync_to']['domain']}의 분주 도메인 (사슬 금지)")
+                errs.append(f"{dst} is already a divided domain of {doms[dst]['sync_to']['domain']} (no chains)")
                 continue
             doms[dst]["sync_to"] = {"domain": src, "div": int(n)}
     # domains with the same clock port follow the base domain's asynchronous relations
@@ -143,7 +143,7 @@ def apply(req: dict, r1: dict, irs: dict[str, dict]) -> tuple[dict[str, dict], l
         if root in freq:
             want = freq[root] / (s["div"] if s else 1)
             if name in freq and abs(freq[name] - want) > 1e-6 * want:
-                errs.append(f"{name}의 주파수 {freq[name]}MHz가 {root}의 {s['div']}분주({want:g}MHz)와 다름")
+                errs.append(f"frequency {freq[name]}MHz of {name} differs from {root} divided by {s['div']} ({want:g}MHz)")
             d["freq_mhz"] = round(want, 6)
         elif name in freq:
             d["freq_mhz"] = freq[name]
@@ -163,7 +163,7 @@ def apply(req: dict, r1: dict, irs: dict[str, dict]) -> tuple[dict[str, dict], l
     for name in r1["order"]:
         bundle_connections(out[name], out)
     if missing:
-        errs.append(f"답이 없는 항목: {', '.join(sorted(set(missing)))}")
+        errs.append(f"items without an answer: {', '.join(sorted(set(missing)))}")
     if not errs:
         lib = {n: Module(r) for n, r in out.items()}
         for n in r1["order"]:

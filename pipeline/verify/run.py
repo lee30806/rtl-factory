@@ -165,7 +165,7 @@ def parse_sva(log: str) -> list[Finding]:
             if seen[key] == 1:
                 out.append([test, mod, aid, kind, where])
     return [Finding("sva", "SVA_ASSUME" if kind == "assume" else "SVA_ASSERT", f"{mod}.sv", None,
-                    f"assertions/{aid} ({mod}, {where}) {kind} 실패 {seen[(test, mod, aid)]}회", test=test)
+                    f"assertions/{aid} ({mod}, {where}) {kind} failed {seen[(test, mod, aid)]} time(s)", test=test)
             for test, mod, aid, kind, where in out]
 
 
@@ -248,30 +248,30 @@ def sim(files: list[Path], top: str, test_module: str, test_dir: Path, build_dir
             last = running[-1] if running else None
             # if simulation time is stuck at 0, the likely cause is not slow RTL but a combinational path (loop) that does not converge
             stamps = [float(x) for x in re.findall(r"^\s*(\d+\.\d+)ns\s", logs[-1], re.M)]
-            hint = (" 시뮬레이션 시각이 0ns에서 진행하지 않음: 조합 루프나 수렴하지 않는 always_comb를 먼저 의심할 것."
+            hint = (" Simulation time does not advance from 0ns: first suspect a combinational loop or a non-converging always_comb."
                     if stamps and max(stamps) == 0.0 else "")
             per_seed[s] = [Finding("cocotb", "SIM_TIMEOUT", None, None,
-                                   f"{timeout_s:.0f}초 안에 끝나지 않아 중단 (마지막 테스트 {last}, seed {tag}).{hint}", test=last)]
+                                   f"stopped because it did not finish within {timeout_s:.0f} seconds (last test {last}, seed {tag}).{hint}", test=last)]
             continue
         if not results.exists():
-            per_seed[s] = [Finding("cocotb", "NO_RESULTS", None, None, f"결과 파일이 없음 (시뮬레이터 비정상 종료, seed {tag})")]
+            per_seed[s] = [Finding("cocotb", "NO_RESULTS", None, None, f"no result file (abnormal simulator exit, seed {tag})")]
             continue
         total, findings = parse_cocotb_results(results)
         if total == 0:
-            findings = [Finding("cocotb", "NO_TESTS", None, None, f"{test_module}에서 실행된 테스트가 없음")]
+            findings = [Finding("cocotb", "NO_TESTS", None, None, f"no test ran in {test_module}")]
         per_seed[s] = findings + (parse_sva(full_log) if sva else [])
     findings = list(dict.fromkeys(f for fs in per_seed.values() for f in fs))
     failed_sets = {frozenset(f.test for f in fs) for fs in per_seed.values()}
     if len(failed_sets) > 1:
-        detail = ", ".join(f"seed {s}: {sorted(f.test for f in fs) or '통과'}" for s, fs in per_seed.items())
-        findings.insert(0, Finding("cocotb", "T1_INIT", None, None, f"초기값에 따라 결과가 달라짐 ({detail})"))
+        detail = ", ".join(f"seed {s}: {sorted(f.test for f in fs) or 'pass'}" for s, fs in per_seed.items())
+        findings.insert(0, Finding("cocotb", "T1_INIT", None, None, f"the result depends on initial values ({detail})"))
     elif seeds and trace and len(seeds) > 1 and len(json.loads(Path(trace).read_text()).get("domains", [None])) == 1:
         # with several clocks, initial value randomization also changes the clock inputs' initial values, so the phase between domains differs per seed.
         # then when outputs appear differs normally because of CDC latency, so only the failure list comparison (above) is used.
         tcfg = json.loads(Path(trace).read_text())
         diff = _compare_outputs(build_dir / "tb_out", [str(s) for s in seeds], tcfg["outputs"], tcfg.get("qualifiers", {}))
         if diff:
-            findings.insert(0, Finding("cocotb", "T1_INIT", None, None, f"초기값에 따라 출력이 달라짐 ({diff})", test=diff.split(":")[0]))
+            findings.insert(0, Finding("cocotb", "T1_INIT", None, None, f"the outputs depend on initial values ({diff})", test=diff.split(":")[0]))
     cov = parse_coverage(sorted(build_dir.glob("coverage.*.dat"))) if coverage else None
     return StageResult("E2", not findings, findings, "\n".join(logs)[-20000:], cov)
 
@@ -286,7 +286,7 @@ def sim_sv(files: list[Path], top: str, tb_file: Path, build_dir: Path,
     tb_file = Path(tb_file).resolve()
     test_name = tb_file.stem
     if not shutil.which("iverilog") or not shutil.which("vvp"):
-        return StageResult("E2", False, [Finding("sv_tb", "TOOL", tb_file.name, None, "iverilog/vvp가 설치되어 있지 않음", test=test_name)])
+        return StageResult("E2", False, [Finding("sv_tb", "TOOL", tb_file.name, None, "iverilog/vvp is not installed", test=test_name)])
     tb_text = tb_file.read_text(encoding="utf-8", errors="replace")
     tb_mods = re.findall(r"^\s*module\s+([A-Za-z_]\w*)", tb_text, re.M)
     tb_top = f"test_{top}" if f"test_{top}" in tb_mods else (tb_mods[0] if tb_mods else f"test_{top}")
@@ -304,7 +304,7 @@ def sim_sv(files: list[Path], top: str, tb_file: Path, build_dir: Path,
         p = subprocess.run(["vvp", str(vvp_bin)], cwd=build_dir, capture_output=True, text=True, timeout=timeout_s)
     except subprocess.TimeoutExpired:
         return StageResult("E2", False, [Finding("sv_tb", "SIM_TIMEOUT", tb_file.name, None,
-                                                 f"{timeout_s:.0f}초 안에 끝나지 않아 중단 ({test_name})", test=test_name)], "SIM_TIMEOUT")
+                                                 f"stopped because it did not finish within {timeout_s:.0f} seconds ({test_name})", test=test_name)], "SIM_TIMEOUT")
     full_log = p.stdout + p.stderr
     (build_dir / "test.default.log").write_text(full_log, encoding="utf-8")
     sva_findings = parse_sva(full_log) if sva else []
@@ -313,7 +313,7 @@ def sim_sv(files: list[Path], top: str, tb_file: Path, build_dir: Path,
     fail_lines = [ln.strip() for ln in full_log.splitlines() if "TEST FAILED" in ln]
     if not fail_lines:
         tail = [ln.strip() for ln in full_log.splitlines() if ln.strip()][-3:]
-        fail_msg = "; ".join(tail) if tail else f"시뮬레이션 실패 (returncode={p.returncode})"
+        fail_msg = "; ".join(tail) if tail else f"simulation failed (returncode={p.returncode})"
     else:
         fail_msg = "; ".join(fail_lines[:3])
     rule = "SIM_TIMEOUT" if "SIM_TIMEOUT" in fail_msg else "AssertionError"
@@ -337,8 +337,8 @@ def _compare_outputs(tb_out: Path, tags: list[str], outputs: list[str], qualifie
             for a in ref:
                 b = oth.get((a["domain"], a["cycle"]))
                 if b is None:
-                    return (f'{f.name.removesuffix(".trace.json")}: 실행 길이가 다름 '
-                            f'({a["domain"]} cycle {a["cycle"]}이 seed {tag}에 없음)')
+                    return (f'{f.name.removesuffix(".trace.json")}: run lengths differ '
+                            f'({a["domain"]} cycle {a["cycle"]} is not in seed {tag})')
                 for o in outputs:
                     if o not in a["values"] and o not in b["values"]:
                         continue  # output not read in this domain
@@ -349,7 +349,7 @@ def _compare_outputs(tb_out: Path, tags: list[str], outputs: list[str], qualifie
                         return (f'{f.name.removesuffix(".trace.json")}: {a["domain"]} cycle {a["cycle"]} {o} = '
                                 f'{a["values"].get(o)} (seed {tags[0]}) / {b["values"].get(o)} (seed {tag})')
             if len(ref) != len(oth):
-                return (f'{f.name.removesuffix(".trace.json")}: 실행 길이가 다름 '
+                return (f'{f.name.removesuffix(".trace.json")}: run lengths differ '
                         f'({len(ref)} (seed {tags[0]}) / {len(oth)} (seed {tag}))')
     return None
 
@@ -362,7 +362,7 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("files", nargs="+")
     b = sub.add_parser("sim")
     b.add_argument("--top", required=True)
-    b.add_argument("--tests", required=True, help="cocotb 테스트 모듈 이름")
+    b.add_argument("--tests", required=True, help="cocotb test module name")
     b.add_argument("--test-dir", required=True)
     b.add_argument("--build-dir", default="build/sim")
     b.add_argument("--seed", type=int)

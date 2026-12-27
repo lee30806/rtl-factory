@@ -240,7 +240,7 @@ def run_all(order: list[str], lib: dict[str, dict], r1: dict, work: Path, cells:
     for name in order:
         deps = set(_sub_lib(name, lib)) - {name}
         if deps & bad:
-            out[name] = {"module": name, "status": "skipped", "reason": f"하위 모듈 불일치: {sorted(deps & bad)}"}
+            out[name] = {"module": name, "status": "skipped", "reason": f"submodule mismatch: {sorted(deps & bad)}"}
             bad.add(name)
             continue
         res = run_module(name, lib, r1, work, cells, **kw)

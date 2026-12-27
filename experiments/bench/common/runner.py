@@ -85,7 +85,7 @@ def auto_decide(
                     [pid],
                     "rejected",
                     by=by,
-                    note="외부 TB 우선 원칙: 외부 TB 기댓값 수정 거절 → Repair가 외부 TB 기준에 맞게 RTL 수정",
+                    note="external TB first: change to the external TB expected values rejected → Repair changes the RTL to meet the external TB",
                 )
                 made.extend(decs)
                 continue
@@ -97,9 +97,9 @@ def auto_decide(
                     [pid],
                     "approved",
                     by=by,
-                    note=f"무인 자동 승인 ({cnt + 1}/{max_auto_approves}): "
-                         + ("테스트 실행 오류 수정" if p.get("tb_error") else
-                            "Arbiter spec_ambiguous 판정 (테스트 완화)" if p.get("spec_ambiguous") else "Arbiter test_wrong 판정 반영"),
+                    note=f"unattended auto approval ({cnt + 1}/{max_auto_approves}): "
+                         + ("fix of a test execution error" if p.get("tb_error") else
+                            "Arbiter spec_ambiguous verdict (test relaxed)" if p.get("spec_ambiguous") else "Arbiter test_wrong verdict applied"),
                 )
                 exp_approvals_per_cand[c] = cnt + 1
             else:
@@ -108,7 +108,7 @@ def auto_decide(
                     [pid],
                     "rejected",
                     by=by,
-                    note=f"무인 승인 상한({max_auto_approves}회) 도달로 거절 → Repair 전환",
+                    note=f"rejected because the unattended approval limit ({max_auto_approves}) was reached → switched to Repair",
                 )
             made.extend(decs)
         elif kind == "repair_conflict":
@@ -118,7 +118,7 @@ def auto_decide(
                     [pid],
                     "architect",
                     by=by,
-                    note=f"무인 자동 결정: 첫 Repair 충돌로 Architect 모듈 트리 재구성 요청 ({arch_revisions + 1}/{max_arch_revisions})",
+                    note=f"unattended automatic decision: requested Architect module tree restructuring on the first Repair conflict ({arch_revisions + 1}/{max_arch_revisions})",
                 )
                 made.extend(decs)
                 arch_revisions += 1
@@ -136,7 +136,7 @@ def auto_decide(
                     [pid],
                     "repair",
                     by=by,
-                    note=f"무인 자동 결정: Architect 재구성 상한 후 남은 Repair 예산이 가장 많은 모듈({chosen_mod}) 지정",
+                    note=f"unattended automatic decision: after the Architect restructuring limit, named the module with the most Repair budget left ({chosen_mod})",
                     module=chosen_mod,
                 )
                 made.extend(decs)
@@ -295,7 +295,7 @@ def _evaluate_rtl(item: BenchItem, sv_files: list[Path], eval_dir: Path) -> dict
 
     if kind == "iverilog":
         if not shutil.which("iverilog") or not shutil.which("vvp"):
-            return {"ok": False, "kind": kind, "error": "iverilog/vvp가 설치되어 있지 않음"}
+            return {"ok": False, "kind": kind, "error": "iverilog/vvp is not installed"}
         tb_src_files = [Path(p).resolve() for p in item.eval.tb_files]
         tb_files = _prepare_iverilog_tb(item, tb_src_files, eval_dir)
         vvp_bin = eval_dir / "sim.vvp"
@@ -365,7 +365,7 @@ def _evaluate_rtl(item: BenchItem, sv_files: list[Path], eval_dir: Path) -> dict
         return yosys_lec([Path(p) for p in item.reference_rtl], sv_files, item.top, eval_dir,
                          resets=item.eval.lec_resets, depth=item.eval.lec_depth)
 
-    return {"ok": False, "kind": kind, "error": f"지원하지 않는 채점 방식: {kind}"}
+    return {"ok": False, "kind": kind, "error": f"unsupported grading method: {kind}"}
 
 
 def evaluate_ppa(sv_files: list[Path], top: str, ppa_dir: Path) -> dict[str, Any]:
@@ -373,7 +373,7 @@ def evaluate_ppa(sv_files: list[Path], top: str, ppa_dir: Path) -> dict[str, Any
     ppa_dir = Path(ppa_dir).resolve()
     ppa_dir.mkdir(parents=True, exist_ok=True)
     if not shutil.which("yosys"):
-        return {"synth_ok": False, "error": "yosys 없음"}
+        return {"synth_ok": False, "error": "yosys not found"}
 
     sv_str = " ".join(str(Path(p).resolve()) for p in sv_files if Path(p).suffix in (".sv", ".v"))
     stat_file = ppa_dir / "stat.txt"
@@ -383,7 +383,7 @@ def evaluate_ppa(sv_files: list[Path], top: str, ppa_dir: Path) -> dict[str, Any
     try:
         p = subprocess.run(["yosys", "-q", "-l", str(log_file), "-p", script], capture_output=True, text=True, timeout=120)
     except subprocess.TimeoutExpired:   # an area measurement failure is unrelated to grading. Raising it would stop the whole bench
-        return {"synth_ok": False, "error": "yosys 시간 초과"}
+        return {"synth_ok": False, "error": "yosys timeout"}
     if p.returncode != 0 or not stat_file.exists():
         return {"synth_ok": False, "returncode": p.returncode}
 
@@ -540,7 +540,7 @@ def run_bench_item(
             ensure_header(item, out_dir / "spec", roles, isolate=isolate)
             top_l1, _, _ = extract_header_l1(item, out_dir / "spec" / "l1_extract")
             if stale := spec_writer.gate(spec_path, top_l1):
-                print(f"[{item.id}] --spec-dir SPEC이 지금의 헤더 추출과 맞지 않아 새로 씀: {stale[:2]}", flush=True)
+                print(f"[{item.id}] the --spec-dir SPEC does not match the current header extraction, so written anew: {stale[:2]}", flush=True)
                 spec_path.unlink()
     spec_agent_runs, spec_tokens = 0, {}
     if not spec_path.exists():
@@ -563,7 +563,7 @@ def run_bench_item(
             return res
         except (RuntimeError, SourceError) as exc:
             # header extraction (R1/R2) failure: only this problem stays as a SPEC failure. Raising it would stop result aggregation of the parallel run
-            spec_out, spec_errs, spec_agent_runs = None, [f"헤더 추출 실패: {exc}"[:1000]], 0
+            spec_out, spec_errs, spec_agent_runs = None, [f"header extraction failed: {exc}"[:1000]], 0
         if spec_out is None or spec_errs:
             res = BenchResult(
                 benchmark=item.benchmark,
@@ -682,8 +682,8 @@ def _grading_defects(scored: dict[str, Any]) -> list[str]:
     or1200_sb_fifo: the original is missing from the dataset, so a 1-stage stub replaces a 4-stage FIFO). The reference differs from the original, so a person must exclude it from totals.
     Putting the restored original from experiments/bench/patches/ into the dataset grades without stubs."""
     stubs = sorted({m for c in scored["candidates"].values() for m in (c["bench_eval"].get("stub_modules") or [])})
-    return [f"채점 결함: 공식 도구가 정답의 하위 모듈 {stubs}을(를) 데이터셋에 원본이 없어 자체 스텁으로 대체해 채점함. "
-            "정답이 원본 설계와 다르다. 집계에서 가리거나 experiments/bench/patches의 원본을 데이터셋에 복원할 것"] if stubs else []
+    return [f"grading defect: the official tool graded with its own stub in place of submodule {stubs} of the answer, whose source is not in the dataset. "
+            "The answer differs from the original design. Exclude it from the totals or restore the source from experiments/bench/patches into the dataset"] if stubs else []
 
 
 def _round_fields(scored: dict[str, Any]) -> dict[str, Any]:
@@ -798,7 +798,7 @@ def run_and_score(item: BenchItem, run_dir: Path, eval_root: Path, spec_path: Pa
 
         cand_rtl_dir = eval_root / ckey / "rtl"
         sv_files = extract_candidate_rtl(run_dir, k, cand_rtl_dir, cells=cells, directives=header_directives(item))
-        bench_eval: dict[str, Any] = {"ok": False, "skipped": "IR 미생성"}
+        bench_eval: dict[str, Any] = {"ok": False, "skipped": "no IR generated"}
         ppa_info: dict[str, Any] | None = None
         if sv_files:
             bench_eval = env_fix.graded(item, sv_files, eval_root / ckey / "tb", run_dir, evaluate_rtl, roles, isolate)
@@ -996,7 +996,7 @@ def run_standalone_item(
     rtl_dir.mkdir(parents=True, exist_ok=True)
     sv_path = rtl_dir / f"{item.top}.sv"
 
-    bench_eval: dict[str, Any] = {"ok": False, "skipped": "RTL 미생성"}
+    bench_eval: dict[str, Any] = {"ok": False, "skipped": "no RTL generated"}
     ppa_info: dict[str, Any] | None = None
     raw_out = Path(task_res.outputs[out_rel]) if out_rel in task_res.outputs else (agent_work / out_rel)
     has_out = raw_out.exists() and raw_out.stat().st_size > 0

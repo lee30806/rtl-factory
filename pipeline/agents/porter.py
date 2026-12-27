@@ -105,19 +105,19 @@ def check(draft: dict, lib: dict[str, dict], lang: str = "sv"):
         try:
             raw = json.loads((work / out_rel(draft["module"])).read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as e:
-            return [f"IR을 읽을 수 없음: {e}"]
+            return [f"cannot read the IR: {e}"]
         mods = {n: Module(c) for n, c in lib.items()}
         errs = [str(i) for i in errors(validate(Module(raw), mods))]
         mine, frozen = frozen_l1(raw), frozen_l1(draft)
-        errs += [f"[동결] {k}: 초안 L1과 다름" for k in frozen if mine.get(k) != frozen.get(k)]
+        errs += [f"[frozen] {k}: differs from the draft L1" for k in frozen if mine.get(k) != frozen.get(k)]
         if raw.get("instances", []) != draft.get("instances", []):
-            errs.append("[동결] instances: 초안과 다름 (인스턴스 이름, 모듈, 파라미터, domain_map은 원본 그대로)")
+            errs.append("[frozen] instances: differs from the draft (instance names, modules, parameters and domain_map stay as in the original)")
         have = {(c["from"], c["to"]) for c in raw.get("connections", [])}
         lost = [c["id"] for c in draft.get("connections", []) if (c["from"], c["to"]) not in have]
         if lost:
-            errs.append(f"[동결] 초안의 연결이 빠지거나 바뀜: {', '.join(lost[:10])}")
+            errs.append(f"[frozen] connections of the draft were lost or changed: {', '.join(lost[:10])}")
         if raw.get("lang", "sv") != lang:
-            errs.append(f'[lang] 조각 언어는 "{lang}"임 (IR의 lang: "{raw.get("lang", "sv")}")')
+            errs.append(f'[lang] the fragment language is "{lang}" (lang of the IR: "{raw.get("lang", "sv")}")')
         return errs
     return _check
 

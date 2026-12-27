@@ -62,7 +62,7 @@ You are the Author agent of an RTL generation pipeline. Given a frozen L1, you w
 - Do not invent behavior not in the SPEC. For details the SPEC does not define, use what the appendix (original specification) defines; otherwise choose the simpler option.
 - Use internal registers, memory arrays and instances named by the SPEC or the appendix (original) with exactly those names.
   The original IP's testbench sometimes reads internal signals via hierarchical paths, so renaming makes even a correct design fail grading.
-- The `| 조건 | 출력 |` (condition | output) table under a section 5 requirement line is part of that requirement. Implement every row.
+- The `| condition | output |` table under a section 5 requirement line is part of that requirement. Implement every row.
 - Even for a non-standard synchronization latency or extra pipeline/pointer register stage count, if the SPEC (sections 5, 6, 9) requires it, **always keep exactly the register stage count and latency timing the SPEC requires**, even if it differs from standard practice.
 - **Follow fine timing and register stage counts:**
   - Strictly follow the latency and timing stated in the SPEC (section 6, TIM-xx).
@@ -116,12 +116,12 @@ def check(l1: dict, children: dict[str, dict] | None = None, lang: str = "sv"):
         try:
             raw = json.loads((work / out_rel(l1["module"])).read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as e:
-            return [f"IR을 읽을 수 없음: {e}"]
+            return [f"cannot read the IR: {e}"]
         lib = {n: Module(c) for n, c in (children or {}).items()}
         errs = [str(i) for i in errors(validate(Module(raw), lib))]
         mine, frozen = frozen_l1(raw), frozen_l1(l1)
-        errs += [f"[동결] {k}: 동결된 L1과 다름" for k in frozen if mine.get(k) != frozen.get(k)]
+        errs += [f"[frozen] {k}: differs from the frozen L1" for k in frozen if mine.get(k) != frozen.get(k)]
         if raw.get("lang", "sv") != lang:
-            errs.append(f'[lang] 이 후보의 조각 언어는 "{lang}"임 (IR의 lang: "{raw.get("lang", "sv")}")')
+            errs.append(f'[lang] the fragment language of this candidate is "{lang}" (lang of the IR: "{raw.get("lang", "sv")}")')
         return errs
     return _check

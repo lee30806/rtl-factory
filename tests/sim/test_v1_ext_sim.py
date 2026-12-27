@@ -11,7 +11,7 @@ import pytest
 
 pytest.importorskip("cocotb_tools.runner")
 if not shutil.which("verilator"):
-    pytest.skip("verilator 없음", allow_module_level=True)
+    pytest.skip("no verilator", allow_module_level=True)
 
 from pipeline.emitter.sv import emit  # noqa: E402
 from pipeline.importer import r1 as r1_mod, r4  # noqa: E402

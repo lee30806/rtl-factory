@@ -49,14 +49,14 @@ def _walk(m: Module, library: dict[str, Module], path: str, dmap: dict[str, str]
     for inst in m.instances:
         child = library.get(inst["module"])
         if child is None:
-            raise EmitError(f'instances/{inst["name"]}: 라이브러리에 없는 모듈 {inst["module"]}')
+            raise EmitError(f'instances/{inst["name"]}: module not in the library {inst["module"]}')
         cmap = {cd: dmap[pd] for cd, pd in inst.get("domain_map", {}).items() if pd in dmap}
         yield from _walk(child, library, f'{path}{inst["name"]}/', cmap)
 
 
 def emit_sdc(m: Module, library: dict[str, Module] | None = None) -> str:
     if m.role not in ("top", "block_top"):
-        raise EmitError(f"SDC 골격은 top과 block_top에만 방출함 ({m.name}은 {m.role})")
+        raise EmitError(f"the SDC skeleton is emitted only for top and block_top ({m.name} is {m.role})")
     library = {**(library or {}), m.name: m}
     out = [f"# SDC skeleton for '{m.name}', generated from IR L1. Do not edit; IO delays and exceptions go in the",
            "# hand-written constraints.", ""]
@@ -65,14 +65,14 @@ def emit_sdc(m: Module, library: dict[str, Module] | None = None) -> str:
     cname = clock_names(m)
     for d in m.domains.values():
         if cname[d["name"]] != d["name"]:
-            out.append(f'# domains/{d["name"]}: 클럭 포트 {d["clock"]}를 {cname[d["name"]]}와 함께 씀 (같은 클럭)')
+            out.append(f'# domains/{d["name"]}: shares clock port {d["clock"]} with {cname[d["name"]]} (same clock)')
             continue
         per = _period(d, m)
         if per is None:
-            out.append(f'# domains/{d["name"]}: freq_mhz 없음. 클럭 정의를 방출하지 않음')
+            out.append(f'# domains/{d["name"]}: no freq_mhz. The clock definition is not emitted')
             continue
         if d.get("sync_to"):
-            out.append(f'# domains/{d["name"]}: {d["sync_to"]["domain"]}에서 {d["sync_to"]["div"]}분주 (같은 원천, 상승 에지 정렬)')
+            out.append(f'# domains/{d["name"]}: divided by {d["sync_to"]["div"]} from {d["sync_to"]["domain"]} (same source, rising edge aligned)')
         out.append(f'create_clock -name {d["name"]} -period {per} [get_ports {d["clock"]}]')
 
     def group(dom: str) -> str:
@@ -112,11 +112,11 @@ def emit_sdc(m: Module, library: dict[str, Module] | None = None) -> str:
             if way == "back":
                 src, dst = dst, src
             if tuple(sorted((src, dst))) in async_pairs:
-                out.append(f"# {src} -> {dst}: 비동기 클럭 그룹이 덮음 ({pin})")
+                out.append(f"# {src} -> {dst}: covered by the asynchronous clock group ({pin})")
                 continue
             per = _period(m.domains[dst], m) if dst in m.domains else None
             if per is None:
-                out.append(f"# 목적지 도메인의 주기를 알 수 없음: {pin}")
+                out.append(f"# the period of the destination domain is unknown: {pin}")
                 continue
             out.append(f"set_max_delay {per} -from [get_clocks {cname.get(src, src)}] -to [get_pins {pin}]")
     if rsts:

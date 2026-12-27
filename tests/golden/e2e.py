@@ -51,7 +51,7 @@ def main(argv=None) -> int:
         rec = e2e(b)
         print(json.dumps(rec, ensure_ascii=False)[:2500], flush=True)
         if rec["status"] == "paused_quota":
-            print("사용량 한도로 멈춤. 한도가 풀린 뒤 같은 명령으로 이어서 실행", flush=True)
+            print("stopped at the usage limit. Run the same command after the limit resets to continue", flush=True)
             return 2
     return 0
 

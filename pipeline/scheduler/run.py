@@ -98,7 +98,7 @@ class Run:
         if self.state_path.exists():
             self.state = json.loads(self.state_path.read_text(encoding="utf-8"))
             self.tb_lang = tb_lang or self.state.get("tb_lang") or self.tb_lang
-            self.event("resume", "저장된 상태에서 이어서 실행")
+            self.event("resume", "resuming from the saved state")
         else:
             self.state = {"spec": str(self.spec_path), "status": "running", "steps": {}, "review": [], "events": [],
                           "agent_runs": 0, "tb_lang": self.tb_lang}
@@ -140,7 +140,7 @@ class Run:
         except (OSError, json.JSONDecodeError):
             seen = []
         if fp in seen:
-            self.event("roles", f"역할 설정 {fp}는 전에 본 것이라 MODEL_FAMILY 검토 항목을 올리지 않음")
+            self.event("roles", f"role configuration {fp} has been seen before, so no MODEL_FAMILY review item is raised")
             return False
         seen_path.parent.mkdir(parents=True, exist_ok=True)
         seen_path.write_text(json.dumps(seen + [fp]), encoding="utf-8")
@@ -154,7 +154,7 @@ class Run:
         with self.lock:
             for r in self.state["review"]:
                 if r.get("pending") == p["id"] and "decided" not in r:
-                    r["message"] = r["message"].replace(" (사람 승인 대기)", "").replace(f" {p['id']} 대기", f" {p['id']}") + tag
+                    r["message"] = r["message"].replace(" (awaiting human approval)", "").replace(f" awaiting {p['id']}", f" {p['id']}") + tag
                     r["decided"] = {"decision": res, "by": d.get("by"), "at": d.get("at") or p.get("applied")}
 
     def mod_state(self, key: str) -> dict:
@@ -221,7 +221,7 @@ class Run:
                 if done[i] is not None and won(i, done[i]):
                     rest = [j for j in items if j not in done]
                     if rest:
-                        self.event("first_pass", f"{i} 통과: 나머지 {rest}를 기다리지 않고 멈춤")
+                        self.event("first_pass", f"{i} passed: stopping without waiting for the remaining {rest}")
                     break
         finally:
             for e in cancels.values():
@@ -245,7 +245,7 @@ class Run:
         self._check_cancel()
         with self.lock:
             if self.state["agent_runs"] >= self.roles.limits.get("budget_agent_runs", 10**9):
-                raise BudgetExceeded(f"에이전트 실행 예산 {self.roles.limits['budget_agent_runs']}회를 다 씀")
+                raise BudgetExceeded(f"the agent run budget of {self.roles.limits['budget_agent_runs']} runs is used up")
         task.isolate = self.isolate
         work = self.work_dir(task.name)
         res = run_task(self.roles.agents[role], task, work, check=check, retries=self.roles.limits.get("agent_retries", 1),
@@ -254,7 +254,7 @@ class Run:
             self.state["agent_runs"] += res.attempts
         self._check_cancel()   # stopped tasks are not recorded (they run again on resume)
         self._write(rec, res.to_dict())
-        self.event("agent", f"{task.name}: {'통과' if res.ok else '실패'} ({res.duration_s}s, {res.attempts}회)")
+        self.event("agent", f"{task.name}: {'passed' if res.ok else 'failed'} ({res.duration_s}s, {res.attempts} attempt(s))")
         self.save()
         return res
 
@@ -296,7 +296,7 @@ class Run:
         for p in todo:
             if p["decision"]["decision"] == "approved" and not isinstance(p["verifier"], int):
                 # external TB expectation proposal (left by an earlier run): the official TB cannot be changed, so treat it as rejected
-                p["decision"] = {**p["decision"], "decision": "rejected", "note": "공식 외부 TB는 수정할 수 없음"}
+                p["decision"] = {**p["decision"], "decision": "rejected", "note": "the official external TB cannot be modified"}
             if p["decision"]["decision"] == "approved":
                 v_idx = p["verifier"]
                 if isinstance(v_idx, int) and 0 <= v_idx < len(tbs):
@@ -311,24 +311,24 @@ class Run:
                 [{x: p.get(x) for x in ("id", "reqs", "reason", "proposal", "first_failure")} | {"note": p["decision"].get("note")}
                  for p in items], tb_lang=self.tb_lang, cells=self.cells), verifier.check(l1, before, tb_lang=self.tb_lang, cells=self.cells))
             if not res.ok:
-                self.review("VERIFIER_REVISE_FAILED", f"Verifier {k}가 승인된 수정안({[p['id'] for p in items]})을 반영하지 못함: "
+                self.review("VERIFIER_REVISE_FAILED", f"Verifier {k} could not apply the approved proposals ({[p['id'] for p in items]}): "
                                                       f"{res.errors[:3]}", "verifier")
                 for p in items:
                     p["decision"] = {**p["decision"], "result": "revise_failed"}
                 continue
             new = res.outputs[verifier.out_rel(l1["module"], self.tb_lang)]
             self.state.setdefault("tb_history", []).append({"verifier": k, "from": tbs[k], "to": new, "items": [p["id"] for p in items]})
-            self.event("tb_revise", f"Verifier {k} 테스트 수정 ({[p['id'] for p in items]})")
+            self.event("tb_revise", f"Verifier {k} revised its test ({[p['id'] for p in items]})")
             tbs[k] = new
             self.state["tb_rev"] = rev
             self.state["steps"]["verifiers"] = tbs
             # other items that waited for the same Verifier are rerun because the test changed
             for p in self.state.get("pending", []):
                 if p.get("verifier") == k and not p.get("applied") and p not in todo:
-                    p["decision"] = {"decision": "superseded", "by": f"Verifier {k} 수정 {[x['id'] for x in items]}"}
+                    p["decision"] = {"decision": "superseded", "by": f"Verifier {k} revision {[x['id'] for x in items]}"}
                     todo.append(p)
         if approved:
-            self.verifier_diff_review(tbs, l1, "수정 후 ")
+            self.verifier_diff_review(tbs, l1, "after revision: ")
             self.refund_repairs([p["id"] for ps in approved.values() for p in ps])
         for p in todo:
             if p["decision"].get("result") == "revise_failed":
@@ -364,18 +364,18 @@ class Run:
                 st["repairs"] = max(0, st["repairs"] - back)
                 st.setdefault("refunds", []).append({"items": ids, "repairs": back})
             st["repairs_since_tb"] = 0
-            if st["status"] == "failed" and "Repair 상한" in (st.get("reason") or ""):
+            if st["status"] == "failed" and "Repair limit" in (st.get("reason") or ""):
                 revive.add(key.rsplit("/c", 1)[1])
             self.save_mod(key, st)
         for f in sorted((self.dir / "modules").glob("*.json")):
             key = f.stem.replace("__", "/")
             st = self.mod_state(key)
-            if key.rsplit("/c", 1)[1] in revive and st["status"] == "failed" and "Repair 상한" in (st.get("reason") or ""):
+            if key.rsplit("/c", 1)[1] in revive and st["status"] == "failed" and "Repair limit" in (st.get("reason") or ""):
                 st["status"] = "running"
                 st.pop("reason", None)
                 self.save_mod(key, st)
         if revive:
-            self.event("refund", f"테스트 수정 {ids}: Repair 횟수를 돌려주고 상한으로 멈춘 후보 {sorted(revive)}를 다시 돌림")
+            self.event("refund", f"test revision {ids}: returned the Repair count and reran candidates {sorted(revive)} that had stopped at the limit")
 
     def apply_lead_decisions(self, tree: dict) -> dict:
         """Apply the Design-lead decision on a Repair conflict (repair_conflict) and return the module tree (which may have changed).
@@ -396,7 +396,7 @@ class Run:
             for p in self.state.get("pending", []):   # remaining conflict items (decided or not) are meaningless once the tree changes
                 if p["kind"] == "repair_conflict" and not p.get("applied") and p not in arch:
                     p["decision"] = {**(p.get("decision") or {"decision": "superseded"}), "result": "superseded",
-                                     "superseded_by": f"Architect 재구성 {[x['id'] for x in arch]}"}
+                                     "superseded_by": f"Architect restructuring {[x['id'] for x in arch]}"}
                     p["applied"] = now
                     self.close_review(p)
             tree = new
@@ -406,7 +406,7 @@ class Run:
                 for m in p["mods"]:
                     st = self.mod_state(f"{m}/c{p['c']}")
                     if st["status"] == "waiting_approval" and st.get("pending") == p["id"]:
-                        st.update(status="failed", reason="Architect 재구성 실패")
+                        st.update(status="failed", reason="Architect restructuring failed")
                         self.save_mod(f"{m}/c{p['c']}", st)
             for p in todo:
                 d = p["decision"]
@@ -440,7 +440,7 @@ class Run:
         res = self.agent("architect", architect.make_revise_task(f"architect/rev{rev}", top_l1, self.spec_path, tree, conflicts, mx, cells=self.cells),
                          architect.check(top_l1, mx, architect.spec_latency(self.spec_path), cells=self.cells))
         if not res.ok:
-            self.review("ARCHITECT_REVISE_FAILED", f"Architect가 모듈 트리를 다시 정하지 못함 ({[p['id'] for p in items]}): "
+            self.review("ARCHITECT_REVISE_FAILED", f"the Architect could not decide the module tree again ({[p['id'] for p in items]}): "
                                                    f"{res.errors[:3]}", str(res.workdir), "architect")
             return None
         top_ir, children, assumptions = architect.read_tree(Path(res.workdir), top_l1["module"])
@@ -448,7 +448,7 @@ class Run:
         children = authored_children(top_ir, children)
         for a in assumptions:
             if architect.needs_review(a):
-                self.review("ASSUMPTION", f"[재구성 {rev}] {_assumption(a)}", "architect", "architect")
+                self.review("ASSUMPTION", f"[restructure {rev}] {_assumption(a)}", "architect", "architect")
         lib = {n: Module(c) for n, c in children.items()} | {top_ir["module"]: Module(top_ir)}
         new = {"top": top_ir, "children": children, "frozen": frozen_scope(lib), "assumptions": assumptions,
                "contracts": architect.read_contracts(Path(res.workdir))}
@@ -466,8 +466,8 @@ class Run:
         self.state["arch_rev"] = rev
         self.state["steps"]["architect"] = new
         self.state.pop("chosen", None)
-        self.review("ARCHITECTURE_REVISED", f"Design-lead 요청({[p['id'] for p in items]})으로 모듈 트리를 다시 정함 (재구성 {rev}): "
-                                            f"{sorted(tree['children'])} → {sorted(children)}. 모든 후보를 Author부터 다시 돌림",
+        self.review("ARCHITECTURE_REVISED", f"the module tree was decided again on Design-lead request ({[p['id'] for p in items]}) (restructure {rev}): "
+                                            f"{sorted(tree['children'])} → {sorted(children)}. All candidates rerun from the Author",
                     str(res.workdir), "architect")
         self.save()
         return new
@@ -494,7 +494,7 @@ class Run:
             if n in children and not (children[n].get("role") == "external" and rfiles and all(Path(f).is_file() for f in rfiles)):
                 children[n] = {**{k: v for k, v in children[n].items() if k in ("module", "params", "domains", "ports")},
                                "role": "external", "rtl_files": [str(path)]}
-                self.event("architect", f"{n}: 제공 셀({path.name})과 이름이 같아 셀을 쓰는 external로 바꿈")
+                self.event("architect", f"{n}: has the same name as a provided cell ({path.name}), so changed to an external that uses the cell")
 
     def step_architect(self) -> dict | None:
         if (s := self.done("architect")) is not None:
@@ -538,7 +538,7 @@ class Run:
         if self.external_tb is not None and not self.co_verify:
             if (ps := self.parent_state()) is not None:
                 self.seed_modules(ps)
-            self.event("verifiers", "외부 테스트벤치(external_tb) 사용으로 Verifier 에이전트 생략")
+            self.event("verifiers", "the external testbench (external_tb) is used, so the Verifier agent is skipped")
             self.finish_step("verifiers", ["external_tb"])
             return ["external_tb"]
         l1 = {k: top_ir[k] for k in ("module", "role", "params", "domains", "ports") if k in top_ir}
@@ -553,16 +553,16 @@ class Run:
                         tb_lang=self.tb_lang, cells=self.cells),
                         verifier.check_spec_update(l1, before, tb_lang=self.tb_lang, cells=self.cells))
                     if not res.ok:
-                        self.review("VERIFIER_SPEC_UPDATE_FAILED", f"Verifier {k}가 개정된 SPEC에 테스트를 맞추지 못함: {res.errors[:3]}",
+                        self.review("VERIFIER_SPEC_UPDATE_FAILED", f"Verifier {k} could not adapt its test to the revised SPEC: {res.errors[:3]}",
                                     "verifier")
                         continue
                     if (why := verifier.no_change(Path(res.workdir))) is not None:
-                        self.event("spec_update", f"Verifier {k}: 고칠 것 없음 ({why[:200]})")
+                        self.event("spec_update", f"Verifier {k}: nothing to change ({why[:200]})")
                         continue
                     new = res.outputs[verifier.out_rel(l1["module"], self.tb_lang)]
                     self.state.setdefault("tb_history", []).append({"verifier": k, "from": tbs[k], "to": new, "spec_update": True})
                     tbs[k] = new
-                self.verifier_diff_review(tbs, l1, "SPEC 개정 후 ")
+                self.verifier_diff_review(tbs, l1, "after SPEC revision: ")
             self.seed_modules(ps)
             self.finish_step("verifiers", tbs)
             return tbs
@@ -606,21 +606,21 @@ class Run:
             key = f"{m}/c0"
             st = self.mod_state(key)
             if "ir" not in st:
-                self.review("EXTERNAL_UNKNOWN_MODULE", f"외부 리포트의 모듈 {m}이 이번 실행에 없음", m)
+                self.review("EXTERNAL_UNKNOWN_MODULE", f"module {m} of the external report is not in this run", m)
                 continue
             failure = {"classified": items, "report": None,
-                       "source": "외부 검사 리포트. 파이프라인 안의 테스트는 통과했지만 외부 툴이 이 줄을 지적함"}
+                       "source": "external check report. The tests inside the pipeline passed but an external tool flagged this line"}
             res = self.agent("repair", repair.make_task(f"repair/{m}/c0/external", st["ir"], self.spec_path, failure, []),
                              repair.check(st["ir"]))
             st["repairs"] += 1
             if not res.ok:
-                st.update(status="failed", reason=f"외부 리포트 Repair 실패: {res.errors[:3]}")
+                st.update(status="failed", reason=f"Repair for the external report failed: {res.errors[:3]}")
                 self.save_mod(key, st)
                 done[m] = "failed"
                 continue
             patches = json.loads(Path(res.outputs[repair.OUT]).read_text())
             if (reason := repair.interface_change(patches)) is not None:
-                self.review("INTERFACE_CHANGE", f"{m}: 외부 리포트를 고치려면 L1 변경이 필요함: {reason}", res.workdir, "repair")
+                self.review("INTERFACE_CHANGE", f"{m}: fixing the external report needs an L1 change: {reason}", res.workdir, "repair")
                 st.update(status="interface_change")
                 self.save_mod(key, st)
                 done[m] = "interface_change"
@@ -643,9 +643,9 @@ class Run:
             diff = verifier_diff(tbs, l1, harness_dir=hdir)
         except ImportError as e:
             diff = None
-            self.review("VERIFIER_DIFF_SKIPPED", f"{when}참조 모델을 불러올 수 없어 Verifier 간 차분 검사를 못 함: {e}", "verifier")
+            self.review("VERIFIER_DIFF_SKIPPED", f"{when}cannot load a reference model, so the differential check between Verifiers was not run: {e}", "verifier")
         if diff:
-            self.review("VERIFIER_DIFF", f"{when}참조 모델끼리 같은 입력에 다른 출력을 냄: {diff}. SPEC 모호함 또는 한쪽 모델 오류",
+            self.review("VERIFIER_DIFF", f"{when}the reference models give different outputs for the same input: {diff}. The SPEC is ambiguous or one model is wrong",
                         "verifier")
 
     # -- verification --
@@ -707,7 +707,7 @@ class Run:
                 if not ext_ok:
                     stage = ext_r.get("stage", "sim")
                     rule = "SIM_TIMEOUT" if stage == "sim_timeout" else "AssertionError"
-                    msg = ext_r.get("log_tail") or ext_r.get("error") or "외부 테스트벤치 실패"
+                    msg = ext_r.get("log_tail") or ext_r.get("error") or "external testbench failed"
                     findings = [{"test": "external_tb", "rule": rule, "message": str(msg)[:800], **self.external_evidence(ext_r)}]
                 e2.append({"verifier": "ext", "ok": ext_ok, "cause": ext_r.get("cause"), "findings": findings, "out": str(ext_dir),
                            "is_external": True,
@@ -740,14 +740,14 @@ class Run:
         tree = self.state.get("steps", {}).get("architect") or {}
         for a in tree.get("assumptions") or []:
             if "spec_gap" in (a.get("affects") or []):
-                gaps.append("Architect 가정: " + _assumption(a))
+                gaps.append("Architect assumption: " + _assumption(a))
         return list(dict.fromkeys(gaps))
 
     def external_evidence(self, ext_r: dict) -> dict:
         """Evidence attached to an external TB (grading) failure: undefined behaviors, one-line diagnosis, test source and expected value files."""
         out: dict = {"spec_gaps": self.spec_gaps(), "external_tb": {k: ext_r[k] for k in ("stage", "diagnosis", "tb_files") if ext_r.get(k)}}
-        out["external_tb"]["note"] = ("외부 테스트벤치는 채점 기준이다. 실패한 검사의 입력이 spec_gaps의 미정의 동작에 해당하면 "
-                                      "tb_files의 기대값이 맞는 동작이므로 그 동작을 IR에 넣는다. SPEC이 정한 동작은 TB에 맞추려고 바꾸지 않는다")
+        out["external_tb"]["note"] = ("The external testbench is the grading criterion. If the input of a failed check falls under undefined behavior in spec_gaps, "
+                                      "the expected value in tb_files is the correct behavior, so put that behavior into the IR. Do not change behavior the SPEC defines to fit the TB")
         return out
 
     def failure_report(self, lib: dict, top: str, v: dict) -> dict:
@@ -758,7 +758,7 @@ class Run:
             # (otherwise Repair and the lead judge without knowing the first mismatch. P8a async_fifo E1)
             named = [f for f in v["findings"] if f["test"]]
             report = {"first_failure": {"check": "assertion", "test": named[0]["test"], "message": named[0]["message"]},
-                      "note": "하니스 결과 파일이 없는 실패 (테스트 안의 assert). 트레이스 없음"} if named else None
+                      "note": "failure without a harness result file (assert inside the test). No trace"} if named else None
             return {"classified": [{"type": _sim_type(f["rule"]), **f} for f in v["findings"]], "report": report}
         mods = {n: Module(r) for n, r in lib.items()}
         rep = mismatch_report(mods[top], json.loads((out / f"{test}.result.json").read_text()),
@@ -788,7 +788,7 @@ class Run:
                                                     contracts=contracts),
                          author.check(l1, lang=lang))
         if not res.ok:
-            st.update(status="failed", reason=f"Author 실패: {res.errors[:3]}")
+            st.update(status="failed", reason=f"Author failed: {res.errors[:3]}")
         else:
             st["ir"] = json.loads(Path(res.outputs[author.out_rel(mod)]).read_text(encoding="utf-8"))
         self.save_mod(key, st)
@@ -832,8 +832,8 @@ class Run:
         verdict = vj["verdict"]
         if verdict != "rtl_wrong" and (v.get("is_external") or v.get("verifier") == "ext"):
             # the official external TB cannot be changed: send to Repair instead of proposing a new expectation (SPEC correction belongs to the external revision round)
-            self.review("EXTERNAL_TB_FIXED", f"{gname} 후보 {c}: Arbiter가 외부 TB를 {verdict}로 판정했으나 공식 채점 기준은 "
-                        f"고칠 수 없어 Repair로 보냄 ({str(vj.get('reason', ''))[:200]})", str(ares.workdir), "arbiter")
+            self.review("EXTERNAL_TB_FIXED", f"{gname} candidate {c}: the Arbiter judged the external TB {verdict}, but the official grading criterion "
+                        f"cannot be changed, so sent to Repair ({str(vj.get('reason', ''))[:200]})", str(ares.workdir), "arbiter")
             verdict = vj["verdict"] = "rtl_wrong"
         keys = {m: f"{m}/c{c}" for m in mods}
 
@@ -865,14 +865,14 @@ class Run:
             joined = self.join_pending(item, key)
             if joined:
                 ids = sts[mods[0]].get("pending_ids", []) if sts[mods[0]]["status"] == "waiting_approval" else []
-                self.review("EXPECTATION_CHANGE", f"{gname} 후보 {c}: Verifier {v['verifier']}의 같은 실패라 기댓값 수정 제안 "
-                            f"{joined}에 묶음 (사람 승인 대기)", str(ares.workdir), "arbiter", pending=joined)
+                self.review("EXPECTATION_CHANGE", f"{gname} candidate {c}: same failure of Verifier {v['verifier']}, so added to expected-value change proposal "
+                            f"{joined} (awaiting human approval)", str(ares.workdir), "arbiter", pending=joined)
                 save_all(status="waiting_approval", pending=joined, pending_ids=ids + [joined])
                 return verdict
             pid = self.add_pending(item)
-            self.review("EXPECTATION_CHANGE", f"{gname} 후보 {c}: Verifier {v['verifier']}의 기댓값 수정 제안 {pid} (사람 승인 대기)"
-                        + (" (Repair의 L1 변경 요청을 Arbiter가 테스트 쪽 문제로 판정)" if claim else "")
-                        + (f" (Repair {repeated['repairs']}번 뒤에도 같은 테스트가 실패해 Arbiter가 판정)" if repeated else ""),
+            self.review("EXPECTATION_CHANGE", f"{gname} candidate {c}: expected-value change proposal {pid} for Verifier {v['verifier']} (awaiting human approval)"
+                        + (" (the Arbiter judged Repair's L1 change request to be a test-side problem)" if claim else "")
+                        + (f" (the same test still failed after {repeated['repairs']} Repair(s), so the Arbiter judged it)" if repeated else ""),
                         str(ares.workdir), "arbiter", pending=pid)
             # L1 change requests are ruled per failed Verifier, so one candidate may wait on several items
             ids = sts[mods[0]].get("pending_ids", []) if sts[mods[0]]["status"] == "waiting_approval" else []
@@ -882,8 +882,8 @@ class Run:
                 ff = (rep["report"] or {}).get("first_failure") or {}
                 key = json.dumps(["spec_ambiguous", v["verifier"], (rep["report"] or {}).get("test") or ff.get("test"), ff.get("check"),
                                   ff.get("property") or ff.get("stream") or ff.get("bundle") or ff.get("message")], ensure_ascii=False)
-                amb_reason = f"[SPEC 모호성/충돌 수정 사유] {vj.get('reason')}"
-                amb_prop = f"SPEC이 모호하거나 정하지 않은 사항이므로 이 RTL 후보의 동작도 허용하도록 참조 모델/테스트를 완화·수정하세요: {vj.get('proposal')}"
+                amb_reason = f"[fix reason: SPEC ambiguity/conflict] {vj.get('reason')}"
+                amb_prop = f"The SPEC is ambiguous or silent here, so relax/fix the reference model and test to also allow the behavior of this RTL candidate: {vj.get('proposal')}"
                 item = {"kind": "expectation_change", "spec_ambiguous": True, "verifier": v["verifier"], "group": gname, "mods": mods,
                         "c": c, "reqs": vj.get("reqs"), "reason": amb_reason, "proposal": amb_prop,
                         "first_failure": (rep["report"] or {}).get("first_failure"), "group_key": key,
@@ -891,13 +891,13 @@ class Run:
                         **({"repeated_failure": repeated} if repeated else {})}
                 joined = self.join_pending(item, key)
                 pid = joined or self.add_pending(item)
-                self.review("SPEC_AMBIGUOUS", f"{gname} 후보 {c}: SPEC 모호성 판정 (수정 사유: {str(vj.get('reason', ''))[:200]}) → 테스트 완화 제안 {pid}",
+                self.review("SPEC_AMBIGUOUS", f"{gname} candidate {c}: judged SPEC ambiguity (reason: {str(vj.get('reason', ''))[:200]}) → test relaxation proposal {pid}",
                             str(ares.workdir), "arbiter", pending=pid)
                 ids = sts[mods[0]].get("pending_ids", []) if sts[mods[0]]["status"] == "waiting_approval" else []
                 save_all(status="waiting_approval", pending=pid, pending_ids=ids + ([pid] if pid not in ids else []))
             else:
-                self.review("SPEC_AMBIGUOUS", f"{gname} 후보 {c}: Verifier 사이 해석이 갈림" if not claim else
-                            f"{gname} 후보 {c}: Repair의 L1 변경 요청에 대해 SPEC이 모호함", str(ares.workdir), "arbiter")
+                self.review("SPEC_AMBIGUOUS", f"{gname} candidate {c}: interpretations differ between Verifiers" if not claim else
+                            f"{gname} candidate {c}: the SPEC is ambiguous on Repair's L1 change request", str(ares.workdir), "arbiter")
                 save_all(status="waiting_approval")
         return verdict
 
@@ -917,7 +917,7 @@ class Run:
         if bad := [m for m in mods if "ir" not in sts[m]]:
             for m in mods:
                 if m not in bad:
-                    sts[m].update(status="failed", reason=f"같은 묶음의 Author 실패: {bad}")
+                    sts[m].update(status="failed", reason=f"an Author of the same bundle failed: {bad}")
                 self.save_mod(keys[m], sts[m])
             return sts
         top_ir, children = tree["top"], tree["children"]
@@ -928,7 +928,7 @@ class Run:
             lib = {top_ir["module"]: top_ir, **{n: (sts[n]["ir"] if n in sts else ch) for n, ch in children.items()}}
             v11 = v11_frozen({n: Module(r) for n, r in lib.items()}, tree["frozen"])
             if v11:
-                save_all(status="failed", reason=f"동결 위반: {[str(i) for i in v11]}")
+                save_all(status="failed", reason=f"frozen violation: {[str(i) for i in v11]}")
                 break
             vtag = f"{gname}_c{c}_r{total}{self.arch_tag('_')}"
             vres = self.verify(lib, top_ir["module"], tbs, vtag)
@@ -938,25 +938,25 @@ class Run:
             if bad := [x for x in vres.get("py_equiv", []) if not x["ok"]]:
                 # design model and RTL differ: a bug in the translator or executor. Repair cannot fix it, so hand it to a person
                 for x in bad:
-                    self.review("PY_EQUIV", f'{x["module"]} 후보 {c}: 번역기 검사 실패 (생성기 버그): '
+                    self.review("PY_EQUIV", f'{x["module"]} candidate {c}: translator check failed (generator bug): '
                                 f'{json.dumps(x.get("mismatch") or x.get("error"), ensure_ascii=False)[:300]}',
                                 str(self.dir / "verify" / vtag / f'pyequiv_{x["module"]}'))
-                save_all(status="failed", reason=f'번역기 검사 실패: {[x["module"] for x in bad]}')
+                save_all(status="failed", reason=f'translator check failed: {[x["module"] for x in bad]}')
                 break
             # a signal with no driver or two drivers in the skeleton is a generator bug even as a warning (P8a async_fifo: m_pause_ack undriven because an instance output got a different net name)
             if skel := [x for x in vres["e1"] if x["type"] == "lint_skeleton" and (
                     x.get("severity") == "error" or any(f" {r}]" in x["message"] for r in ("UNDRIVEN", "MULTIDRIVEN")))]:
                 # lint error in the emitter-made skeleton: a generator bug. Neither Repair nor the Verifier can fix it, so hand it to a person
-                self.review("GENERATOR_BUG", f"{gname} 후보 {c}: 골격 lint 에러 (생성기 버그): "
+                self.review("GENERATOR_BUG", f"{gname} candidate {c}: skeleton lint error (generator bug): "
                             f'{"; ".join(x["message"] for x in skel[:3])[:400]}', str(self.dir / "verify" / vtag / "rtl"))
-                save_all(status="failed", reason=f'생성기 버그 (골격 lint 에러 {len(skel)}건)')
+                save_all(status="failed", reason=f'generator bug ({len(skel)} skeleton lint errors)')
                 break
             if vres["ok"]:
                 # if SPEC section 9 forbids an input-to-output combinational path, report the paths of the passing candidate as a review item (P8 retrospective: pi.lead found it by reading RTL)
                 rule = feedthrough_rule(self.spec_path.read_text(encoding="utf-8"))
                 if rule and (paths := feedthrough_paths(Module(top_ir), {n: Module(r) for n, r in lib.items()}, rule)):
-                    self.review("COMB_PATH", f"{gname} 후보 {c}: SPEC 9절이 입력→출력 조합 경로를 막는데 경로가 있음 "
-                                f"({len(paths)}개): {', '.join(f'{i}→{o}' for i, o in paths[:8])}",
+                    self.review("COMB_PATH", f"{gname} candidate {c}: SPEC section 9 prohibits input→output combinational paths but paths exist "
+                                f"({len(paths)}): {', '.join(f'{i}→{o}' for i, o in paths[:8])}",
                                 str(self.dir / "verify" / vtag / "rtl"))
                 save_all(status="pass", lint=len(vres["e1"]), outputs=[x["out"] for x in vres["e2"]],
                          comb_paths=len(paths) if rule else None)
@@ -971,8 +971,8 @@ class Run:
             # Case 2: the external TB passed and only internal Verifiers failed (a gap caused by a defective internal Verifier)
             # the official golden grading is already satisfied, so accept early and avoid useless Repair or approval-limit failures caused by the internal Verifier
             if ext_ok is True and internal_failed:
-                self.review("CO_VERIFY_PASS", f"{gname} 후보 {c}: 외부 TB(공식 채점 기준)가 통과(PASS)하여 "
-                            f"내부 Verifier 결함({len(internal_failed)}건)에도 불구하고 RTL을 승인·합격 처리함",
+                self.review("CO_VERIFY_PASS", f"{gname} candidate {c}: the external TB (official grading criterion) passed, "
+                            f"so the RTL is approved as passing despite {len(internal_failed)} internal Verifier defect(s)",
                             ext_entry.get("out", ""))
                 rule = feedthrough_rule(self.spec_path.read_text(encoding="utf-8"))
                 save_all(status="pass", lint=len(vres["e1"]), outputs=[x["out"] for x in vres["e2"]],
@@ -987,8 +987,8 @@ class Run:
             if failed and all(x.get("grader_defect") for x in failed):
                 # external grading gave no verdict (grading tool error): there is no ground to change the candidate, so no Repair; leave it to a person
                 why = failed[0]["grader_defect"]
-                self.review("GRADER_DEFECT", f"{gname} 후보 {c}: 외부 채점이 판정하지 못해 Repair하지 않음: {why[:300]}", failed[0].get("out", ""))
-                save_all(status="failed", reason=f"채점 환경 결함: {why[:200]}", grader_defect=why)
+                self.review("GRADER_DEFECT", f"{gname} candidate {c}: the external grader could not judge, so no Repair: {why[:300]}", failed[0].get("out", ""))
+                save_all(status="failed", reason=f"grading environment defect: {why[:200]}", grader_defect=why)
                 break
             nfail = sum(len({f["test"] for f in x["findings"] if f["test"]}) or 1 for x in failed)
             # revision with the fewest failed tests: if it never passes, leave it as the candidate for a person to review (Repair can break
@@ -1020,15 +1020,15 @@ class Run:
                 for x in mods:
                     sts[x].pop("lead_repair", None)
                 rp = (self.failure_report(lib, top_ir["module"], failed[0]).get("report") or {}) if failed else {}
-                msg = f"lead가 지정한 {m}의 Repair 뒤 실패한 테스트가 {u['fail_count']}개 → {nfail}개로 늘어 그 Repair를 되돌림"
+                msg = f"after the Repair of {m} chosen by the lead, failed tests went from {u['fail_count']} to {nfail}, so that Repair was reverted"
                 pid = self.add_pending({"kind": "repair_conflict", "group": gname, "mods": mods, "c": c, "chain": [m],
                                         "remaining": {x: max(0, limit - sts[x]["repairs"]) for x in mods},
                                         "claims": [{"module": m, "suspects": None, "reason": msg, "workdir": u["workdir"]}],
                                         "reqs": [r] if (r := (rp.get("first_failure") or {}).get("req")) else [],
                                         "first_failure": rp.get("first_failure"), "spec": rp.get("spec"), "verify": vtag,
                                         "regressed": True})
-                self.review("LEAD_REPAIR_REGRESSED", f"{gname} 후보 {c}: {msg}. Design-lead 결정 {pid} 대기 "
-                            "(다른 모듈 지정 또는 Architect 재구성)", u["workdir"], "repair", pending=pid)
+                self.review("LEAD_REPAIR_REGRESSED", f"{gname} candidate {c}: {msg}. Design-lead decision awaiting {pid} "
+                            "(name another module or restructure with the Architect)", u["workdir"], "repair", pending=pid)
                 save_all(status="waiting_approval", pending=pid)
                 break
             skip = sts[mods[0]].get("skip_arbiter", [])   # Verifiers whose expectation change a person rejected: the test is right, so go to Repair
@@ -1048,7 +1048,7 @@ class Run:
             if failed and not single and n > after and sig not in first.get("repeat_arbitrated", []):
                 save_all(repeat_arbitrated=first.get("repeat_arbitrated", []) + [sig])
                 repeated = {"repairs": n - 1, "modules": mods,
-                            "note": f"Repair {n - 1}번 뒤에도 같은 테스트가 같은 이유로 실패함"}
+                            "note": f"the same test still fails for the same reason after {n - 1} Repair(s)"}
                 verdicts = [self.arbitrate(lib, top_ir["module"], tbs, gname, mods, c, sts, v, f"r{total}/repeat", repeated=repeated,
                                            other_passed=passed_vs, external_tb_status=ext_status)
                             for v in failed if v["verifier"] not in skip]
@@ -1058,15 +1058,15 @@ class Run:
             failure = self.failure_report(lib, top_ir["module"], fail_v) if failed else {"classified": vres["e1"], "report": None}
             if any(x.get("type") == "tb_error" for x in failure["classified"]) and not any(
                     x.get("type") in ("sim_mismatch", "sim_hang") for x in failure["classified"]):
-                tb_msg = fail_v["findings"][0]["message"] if fail_v.get("findings") else "TB 실행 오류"
-                self.review("TB_ERROR", f"{gname} 후보 {c}: 테스트 실행 오류 (Verifier가 고쳐야 함: {tb_msg[:200]})", fail_v.get("out", ""))
+                tb_msg = fail_v["findings"][0]["message"] if fail_v.get("findings") else "TB execution error"
+                self.review("TB_ERROR", f"{gname} candidate {c}: test execution error (the Verifier must fix it: {tb_msg[:200]})", fail_v.get("out", ""))
                 if failed and fail_v.get("verifier") is not None and fail_v["verifier"] not in skip and self.state.get("tb_rev", 0) < 3:
                     key = json.dumps(["tb_error", fail_v["verifier"], tb_msg[:120]], ensure_ascii=False)
                     # a runtime error is not a SPEC interpretation issue, so there is no supporting requirement
                     item = {"kind": "expectation_change", "tb_error": True, "verifier": fail_v["verifier"], "group": gname,
                             "mods": mods, "c": c, "reqs": [],
-                            "reason": f"[TB 실행 오류 수정 사유] 테스트벤치 실행 중 예외가 발생함: {tb_msg}",
-                            "proposal": "테스트 코드(test.py)에서 발생한 실행 오류(예: Block Top L1에 없는 내부 신호 직접 참조, 잘못된 핸들/인자 접근 등)를 제거하고 동결된 L1 포트와 하니스만 사용하도록 수정하세요.",
+                            "reason": f"[fix reason: TB execution error] an exception occurred while running the testbench: {tb_msg}",
+                            "proposal": "Remove the execution error in the test code (test.py), such as direct references to internal signals not in the Block Top L1 or wrong handle/argument access, and use only the frozen L1 ports and the harness.",
                             "first_failure": (failure.get("report") or {}).get("first_failure") or {"check": "tb_error", "message": tb_msg},
                             "group_key": key}
                     joined = self.join_pending(item, key)
@@ -1074,7 +1074,7 @@ class Run:
                     ids = sts[mods[0]].get("pending_ids", []) if sts[mods[0]]["status"] == "waiting_approval" else []
                     save_all(status="waiting_approval", pending=pid, pending_ids=ids + ([pid] if pid not in ids else []))
                     break
-                save_all(status="failed", reason="TB 실행 오류")
+                save_all(status="failed", reason="TB execution error")
                 break
             pin = sts[mods[0]].get("lead_repair")   # the lead named the module to fix: only its Repair, no sibling hand-over
             mod, tried, claims, stop = pin["module"] if pin else self.culprit(tree, mods, failure, vres["e1"]), [], [], None
@@ -1082,11 +1082,11 @@ class Run:
                 st = sts[mod]
                 tried.append(mod)
                 if st["repairs"] >= limit:
-                    stop = dict(status="failed", reason=f"{mod}: Repair 상한 {limit}회")
+                    stop = dict(status="failed", reason=f"{mod}: Repair limit of {limit} reached")
                     break
                 if cause := env_cause(vres):   # an environment problem, not the design: no Repair count is used
-                    self.review("ENV_FAILURE", f"{gname} 후보 {c}: 외부 채점 실패 원인이 {cause} 환경 (설계는 고치지 않음)", vres.get("dir", ""))
-                    stop = dict(status="failed", reason=f"{mod}: {cause} 환경 문제")
+                    self.review("ENV_FAILURE", f"{gname} candidate {c}: the external grading failure is caused by the {cause} environment (the design is not changed)", vres.get("dir", ""))
+                    stop = dict(status="failed", reason=f"{mod}: {cause} environment problem")
                     break
                 block = None if len(mods) == 1 else {
                     "top": top_ir["module"], "instances": top_ir.get("instances", []), "connections": top_ir.get("connections", []),
@@ -1102,7 +1102,7 @@ class Run:
                 st["repairs_since_tb"] = st.get("repairs_since_tb", 0) + 1
                 self.save_mod(keys[mod], st)
                 if not rres.ok:
-                    stop = dict(status="failed", reason=f"{mod}: Repair 실패: {rres.errors[:3]}")
+                    stop = dict(status="failed", reason=f"{mod}: Repair failed: {rres.errors[:3]}")
                     break
                 patches = json.loads(Path(rres.outputs[repair.OUT]).read_text())
                 if (reason := repair.interface_change(patches)) is not None:
@@ -1114,7 +1114,7 @@ class Run:
                         if any(x in ("test_wrong", "spec_ambiguous") for x in verdicts):
                             stop = {}   # arbitrate already switched to waiting for approval
                             break
-                    self.review("INTERFACE_CHANGE", f"{mod} 후보 {c}: Repair가 L1 변경을 요청함: {reason}", rres.workdir, "repair")
+                    self.review("INTERFACE_CHANGE", f"{mod} candidate {c}: Repair requested an L1 change: {reason}", rres.workdir, "repair")
                     stop = dict(status="interface_change")
                     break
                 if (sus := repair.suspect(patches)) is not None:
@@ -1127,7 +1127,7 @@ class Run:
                         if self.external_tb is None and failed and sig not in sts[mods[0]].get("repeat_arbitrated", []):
                             save_all(repeat_arbitrated=sts[mods[0]].get("repeat_arbitrated", []) + [sig])
                             conflict = {"repairs": total, "modules": tried + [sus[0]],
-                                        "note": f"형제 모듈의 Repair들이 서로 원인을 넘김 ({' → '.join(tried + [sus[0]])}). 각 모듈은 자기 쪽이 SPEC대로라고 함"}
+                                        "note": f"the Repairs of sibling modules pass the cause to each other ({' → '.join(tried + [sus[0]])}). Each module says its side follows the SPEC"}
                             verdicts = [self.arbitrate(lib, top_ir["module"], tbs, gname, mods, c, sts, v, f"r{total}/conflict",
                                                        repeated=conflict) for v in failed if v["verifier"] not in skip]
                             if any(x in ("test_wrong", "spec_ambiguous") for x in verdicts):
@@ -1139,8 +1139,8 @@ class Run:
                                                 "chain": tried + [sus[0]], "claims": claims,
                                                 "reqs": [r] if (r := (rp.get("first_failure") or {}).get("req")) else [],
                                                 "first_failure": rp.get("first_failure"), "spec": rp.get("spec"), "verify": vtag})
-                        self.review("REPAIR_CONFLICT", f"{gname} 후보 {c}: Repair들이 서로 원인을 넘김 ({' → '.join(tried + [sus[0]])}). "
-                                    f"Design-lead 결정 {pid} 대기 (고칠 모듈 지정 또는 Architect 재구성)", rres.workdir, "repair",
+                        self.review("REPAIR_CONFLICT", f"{gname} candidate {c}: the Repairs pass the cause to each other ({' → '.join(tried + [sus[0]])}). "
+                                    f"Design-lead decision awaiting {pid} (name the module to fix or restructure with the Architect)", rres.workdir, "repair",
                                     pending=pid)
                         stop = dict(status="waiting_approval", pending=pid)
                         break
@@ -1152,7 +1152,7 @@ class Run:
                     if self.external_tb is None and failed and sig not in sts[mods[0]].get("repeat_arbitrated", []):
                         save_all(repeat_arbitrated=sts[mods[0]].get("repeat_arbitrated", []) + [sig])
                         repeated = {"repairs": st["repairs"], "modules": mods,
-                                    "note": f"Repair가 같은 IR로 되돌아와(진동) 중단하기 전에 Arbiter가 테스트/SPEC을 판정함"}
+                                    "note": f"Repair returned to the same IR (oscillation), so the Arbiter judges the test/SPEC before stopping"}
                         verdicts = [self.arbitrate(lib, top_ir["module"], tbs, gname, mods, c, sts, v, f"r{total}/osc", repeated=repeated,
                                                    other_passed=passed_vs)
                                     for v in failed if v["verifier"] not in skip]
@@ -1168,12 +1168,12 @@ class Run:
                                           passed_verifiers=mpp.get("passed_verifiers", []))
                             self.save_mod(keys[m], sts[m])
                         self.review("OSCILLATION_PARTIAL_PASS",
-                                    f"{mod} 후보 {c}: 독립 Verifier {pp.get('passed_verifiers')}를 통과한 원래 IR로 진동 복귀해 통과 처리",
+                                    f"{mod} candidate {c}: oscillated back to the original IR that passed independent Verifier {pp.get('passed_verifiers')}, treated as passing",
                                     rres.workdir)
                         stop = {}
                         break
-                    self.review("OSCILLATION", f"{mod} 후보 {c}: 같은 IR로 돌아옴 (진동). 사람에게 넘김", rres.workdir)
-                    stop = dict(status="failed", reason=f"{mod}: 진동")
+                    self.review("OSCILLATION", f"{mod} candidate {c}: returned to the same IR (oscillation). Handed to a human", rres.workdir)
+                    stop = dict(status="failed", reason=f"{mod}: oscillation")
                     break
                 if pin:   # revert if failures increase at the next verification
                     st["undo"] = {"ir": st["ir"], "hist_len": len(st["history"]), "fail_count": nfail, "workdir": str(rres.workdir)}
@@ -1215,20 +1215,20 @@ class Run:
         chosen = {}
         if not ok:
             for m in mods:
-                self.review("MODULE_FAILED", f"{m}: 통과한 후보가 없음 "
+                self.review("MODULE_FAILED", f"{m}: no candidate passed "
                                              f"({[allst[f'{m}/c{c}'].get('reason') or allst[f'{m}/c{c}']['status'] for c in range(n)]})", m)
             for c in range(n):
                 if (b := allst[f"{mods[0]}/c{c}"].get("best")) and allst[f"{mods[0]}/c{c}"]["status"] != "waiting_approval":
-                    self.review("BEST_REVISION", f"{', '.join(mods)} 후보 {c}: 실패한 테스트가 가장 적었던 리비전 {b['verify']} "
-                                                 f"({b['fail']}개)", str(self.dir / "verify" / b["verify"] / "rtl"))
+                    self.review("BEST_REVISION", f"{', '.join(mods)} candidate {c}: revision with the fewest failed tests is {b['verify']} "
+                                                 f"({b['fail']})", str(self.dir / "verify" / b["verify"] / "rtl"))
         else:
             chosen = {m: ok[0][2] for m in mods}
             passed = [c for _, _, c in ok]
             if len(passed) >= 2 and self.external_tb is None:
                 diff = candidate_diff([allst[f"{mods[0]}/c{c}"]["outputs"] for c in passed])
                 if diff:
-                    self.review("CANDIDATE_DIFF", f"{', '.join(mods)}: 통과한 후보들이 같은 테스트에서 다른 출력을 냄 ({diff}). "
-                                                  "테스트에 구멍이 있음. Verifier에게 돌려 보강", ", ".join(mods))
+                    self.review("CANDIDATE_DIFF", f"{', '.join(mods)}: passing candidates give different outputs on the same test ({diff}). "
+                                                  "The test has a gap. Sent to the Verifier to strengthen", ", ".join(mods))
                 elif self.diff_and_augment(tree, mods, passed, tbs):
                     return self.step_modules(tree, tbs)   # verify every bundle again with the augmented tests
         self.state["chosen"] = chosen
@@ -1273,11 +1273,11 @@ class Run:
                 break
         self.finish_step(f"candidate_diffsim_r{rnd}", {"groups": passed, "difference": found})
         if found is None:
-            self.event("diffsim", f"후보 간 차분 시뮬레이션: 차이 없음 (묶음 {passed})")
+            self.event("diffsim", f"differential simulation between candidates: no difference (bundle {passed})")
             return False
-        msg = f"{', '.join(mods)}: 묶음 {found['a']}, {found['b']}가 같은 자극({found['mode']}, seed {found['seed']})에 다른 출력을 냄"
+        msg = f"{', '.join(mods)}: bundles {found['a']} and {found['b']} give different outputs for the same stimulus ({found['mode']}, seed {found['seed']})"
         if rnd >= limit:
-            self.review("CANDIDATE_DIFF", f"{msg}. 보강 상한 {limit}회", ", ".join(mods))
+            self.review("CANDIDATE_DIFF", f"{msg}. Strengthening limit of {limit} reached", ", ".join(mods))
             return False
         k = rnd % len(tbs)
         l1 = {x: top[x] for x in ("module", "role", "params", "domains", "ports") if x in top}
@@ -1293,13 +1293,13 @@ class Run:
                 ins = ", ".join(b["name"] for b in h["bundles"] if not b["dut_drives"])
                 diff_in = {"mode": found["mode"], "difference": mini["difference"], "inputs_accepted": mini["inputs_accepted"],
                            "scenario": {"total_cycles": mini["total_cycles"],
-                                        "background": f"처음 {INIT_RESET_CYCLES}사이클 리셋 뒤, 입력 번들({ins})에 무작위 트랜잭션을 "
-                                                      "사이클의 약 70%에 보냄(SPEC이 허용하는 값만). 아래 사건 외에는 출력 ready=1, "
-                                                      "단독 입력=0, 리셋 없음",
+                                        "background": f"after {INIT_RESET_CYCLES} initial reset cycles, random transactions are sent on the input bundles ({ins}) "
+                                                      "in about 70% of the cycles (only values the SPEC allows). Apart from the events below, output ready=1, "
+                                                      "lone inputs=0, no reset",
                                         "events": describe(mini["plan"], h)}}
                 self.finish_step(f"candidate_diffsim_r{rnd}_min", {k2: mini[k2] for k2 in ("difference", "episodes", "total_cycles", "runs")}
                                  | {"events": describe(mini["plan"], h)})
-                self.event("diffsim_min", f"자극 축소: 사건 {mini['episodes']}개, {mini['total_cycles']}사이클 ({mini['runs']}회 실행)")
+                self.event("diffsim_min", f"stimulus reduced: {mini['episodes']} events, {mini['total_cycles']} cycles ({mini['runs']} runs)")
         attempts = self.roles.limits.get("augment_attempts", 2)
         feedback, new = None, None
         for a in range(attempts):
@@ -1308,12 +1308,12 @@ class Run:
                 diff_in | ({"previous_attempt": feedback} if feedback else {})), verifier.check_augment(l1, before))
             if not res.ok:
                 self.state["diff_rounds"] = rnd + 1
-                self.review("CANDIDATE_DIFF", f"{msg}. Verifier {k}가 테스트를 보강하지 못함: {res.errors[:3]}", ", ".join(mods))
+                self.review("CANDIDATE_DIFF", f"{msg}. Verifier {k} could not strengthen the test: {res.errors[:3]}", ", ".join(mods))
                 self.save()
                 return False
             if (reason := verifier.spec_undefined(Path(res.workdir))) is not None:
                 self.state["diff_rounds"] = rnd + 1
-                self.review("CANDIDATE_DIFF_UNDEFINED", f"{msg}. Verifier {k}: SPEC이 정하지 않은 동작 ({reason[:300]})",
+                self.review("CANDIDATE_DIFF_UNDEFINED", f"{msg}. Verifier {k}: behavior the SPEC does not define ({reason[:300]})",
                             ", ".join(mods), "verifier")
                 self.save()
                 return False
@@ -1323,25 +1323,25 @@ class Run:
                                     py_check=False)["e2"][0]
                     for c in passed}
             ok = [c for c in passed if runs[c]["ok"]]
-            self.event("augment_check", f"보강 테스트 시도 {a}: 통과 묶음 {ok} / {passed}")
+            self.event("augment_check", f"strengthened test attempt {a}: passing bundles {ok} / {passed}")
             if 0 < len(ok) < len(passed):
                 new = cand
                 break
-            feedback = {"result": "통과했던 후보가 모두 실패함. 테스트 자체의 결함(기댓값 관리, 시나리오 구성)을 먼저 의심할 것"
-                        if not ok else "통과했던 후보가 모두 통과함. 차이가 난 상황을 재현하지 못함",
-                        "failures": {f"후보 {i}": [f["message"][:400] for f in runs[c]["findings"][:2]] for i, c in enumerate(passed)}}
+            feedback = {"result": "every candidate that had passed fails. Suspect a defect of the test itself (expected value handling, scenario setup) first"
+                        if not ok else "every candidate that had passed still passes. The differing situation was not reproduced",
+                        "failures": {f"candidate {i}": [f["message"][:400] for f in runs[c]["findings"][:2]] for i, c in enumerate(passed)}}
             if not ok and a == attempts - 1:
                 new = cand   # still all failing: all candidates may be wrong, so adopt it and let the Arbiter and a person judge
         self.state["diff_rounds"] = rnd + 1
         if new is None:
-            self.review("CANDIDATE_DIFF", f"{msg}. Verifier {k}의 보강 테스트가 후보를 가르지 못함", ", ".join(mods))
+            self.review("CANDIDATE_DIFF", f"{msg}. The strengthened test of Verifier {k} did not separate the candidates", ", ".join(mods))
             self.save()
             return False
         self.state.setdefault("tb_history", []).append({"verifier": k, "from": tbs[k], "to": new, "diff_round": rnd})
         tbs[k] = new
         self.state["tb_rev"] = self.state.get("tb_rev", 0) + 1
         self.state["steps"]["verifiers"] = tbs
-        self.event("tb_augment", f"{msg} → Verifier {k} 테스트 보강")
+        self.event("tb_augment", f"{msg} → strengthening the test of Verifier {k}")
         for c in passed:
             for m in mods:
                 key = f"{m}/c{c}"
@@ -1365,7 +1365,7 @@ class Run:
         final = self.verify(lib, tree["top"]["module"], active_tbs, "integration")
         for n, r in lib.items():   # hand-written synchronization that checks cannot confirm (Gray code) is left as a review item
             for i in v8_domain(Module(r), {k: Module(v) for k, v in lib.items()}):
-                if i.severity == "warning" and i.message.startswith("그레이 코드"):
+                if i.severity == "warning" and i.message.startswith("Gray code"):
                     self.review("CDC_REVIEW", i.message, f"{n}/{i.node}", "validator")
         rtl = self.dir / "rtl"
         rtl.mkdir(exist_ok=True)
@@ -1397,7 +1397,7 @@ class Run:
         spec = load_spec(self.spec_path)
         top_l1, _ = block_top_l1(spec)
         top, l1_json = top_l1["module"], json.dumps(top_l1, ensure_ascii=False, indent=1)
-        self.review("SIM_MODEL", f"{top}은 시뮬레이션 모델이라 합성과 PPA 대상이 아님 (합성 RTL로 쓸 수 없음)", "9. Implementation constraints")
+        self.review("SIM_MODEL", f"{top} is a simulation model, so it is not a target of synthesis and PPA (not usable as synthesis RTL)", "9. Implementation constraints")
         tbs = []
         if self.external_tb is None:
             for v in range(self.roles.counts.get("verifier", 1)):
@@ -1407,7 +1407,7 @@ class Run:
                     tbs.append(Path(res.outputs[sim_model.tb_rel(top)]))
             if not tbs:
                 self.state["status"] = "failed"
-                self.review("VERIFIER_FAILED", "쓸 수 있는 테스트벤치가 없음")
+                self.review("VERIFIER_FAILED", "there is no usable testbench")
                 return
         limit = self.roles.limits.get("repair_per_candidate", 3)
         for c in range(self.roles.counts.get("author", 1)):
@@ -1440,7 +1440,7 @@ class Run:
         passed = sorted((v["repairs"], k) for k, v in self.modules().items() if v["status"] == "pass")
         if not passed:
             self.state["status"] = "failed"
-            self.review("MODULE_FAILED", f"{top} 시뮬레이션 모델이 테스트벤치를 통과하지 못함", "sim_model")
+            self.review("MODULE_FAILED", f"the {top} simulation model did not pass the testbench", "sim_model")
             return
         c = int(passed[0][1].rsplit("/c", 1)[1])
         (self.dir / "rtl").mkdir(exist_ok=True)
@@ -1459,7 +1459,7 @@ class Run:
             tree = self.step_architect()
             if tree is None:
                 self.state["status"] = "failed"
-                self.review("ARCHITECT_FAILED", "Architect가 모듈 트리를 만들지 못함")
+                self.review("ARCHITECT_FAILED", "the Architect could not build the module tree")
                 return self.report()
             tbs = self.step_verifiers(tree["top"])
             if tbs:
@@ -1468,7 +1468,7 @@ class Run:
                 tree = self.apply_lead_decisions(tree)
             if not tbs:
                 self.state["status"] = "failed"
-                self.review("VERIFIER_FAILED", "쓸 수 있는 Verifier 테스트가 없음")
+                self.review("VERIFIER_FAILED", "there is no usable Verifier test")
                 return self.report()
             self.step_external_repair(tree)
             chosen = self.step_modules(tree, tbs)
@@ -1480,7 +1480,7 @@ class Run:
             final = self.step_integrate(tree, chosen, tbs)
             self.state["status"] = "pass" if final["ok"] else "failed"
             if (self.state.get("seed") or {}).get("kind") == "external_repair" and final["ok"]:
-                self.review("EXTERNAL_RECHECK", "외부 리포트 항목을 고쳤고 파이프라인 검증은 통과함. 외부 툴로 다시 확인해야 함", "integration")
+                self.review("EXTERNAL_RECHECK", "external report items were fixed and pipeline verification passes. Recheck with the external tool", "integration")
         except BudgetExceeded as e:
             self.state["status"] = "budget_exceeded"
             self.review("BUDGET", str(e))
@@ -1546,7 +1546,7 @@ def with_directives(text: str, is_top: bool, directives: str) -> str:
     (they are expanded to values). The testbench compiled afterwards sees the macros."""
     if not (is_top and directives.strip()):
         return text
-    return text.rstrip("\n") + "\n\n// 설계 헤더가 준 컴파일러 지시문 (외부 테스트벤치가 같은 매크로를 쓴다)\n" + directives.strip() + "\n"
+    return text.rstrip("\n") + "\n\n// compiler directives given by the design header (the external testbench uses the same macros)\n" + directives.strip() + "\n"
 
 
 def emit_lib(lib: dict[str, dict], rtl: Path, cells: list[Path], directives: str = "", top: str | None = None) -> tuple[list[Path], dict]:
@@ -1727,10 +1727,10 @@ def verifier_diff(tbs: list[str], l1: dict, n: int = 300, seed: int = 7, harness
             try:
                 outs.append([(o[0], o[1]) for o in (m.on_input(b["name"], dict(txn)) or [])])
             except Exception as e:
-                outs.append(f"예외 {type(e).__name__}")
+                outs.append(f"exception {type(e).__name__}")
         real = [o for o in outs if o is not None]
         if len({json.dumps(o, sort_keys=True, default=str) for o in real}) > 1:
-            return f"입력 {i}번째 {b['name']} {txn}: {real}"
+            return f"input #{i} {b['name']} {txn}: {real}"
     return None
 
 
@@ -1750,14 +1750,14 @@ def candidate_diff(outputs: list[list[str]]) -> str | None:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="파이프라인 실행 (SPEC → RTL)")
+    ap = argparse.ArgumentParser(description="run the pipeline (SPEC → RTL)")
     ap.add_argument("spec")
     ap.add_argument("--run-dir", required=True)
     ap.add_argument("--roles", default=str(ROOT / "config" / "roles.json"))
     ap.add_argument("--cells", nargs="*")
-    ap.add_argument("--seed", type=Path, help="재실행 정보(JSON). 처음 실행할 때만 읽는다")
-    ap.add_argument("--tb-lang", choices=["cocotb", "sv"], help="내부 Verifier 테스트벤치 언어 (기본: roles.json 또는 cocotb)")
-    ap.add_argument("--no-isolate", action="store_true", help="격리하지 않음 (가짜 agent를 쓰는 시험 전용)")
+    ap.add_argument("--seed", type=Path, help="rerun information (JSON). Read only on the first run")
+    ap.add_argument("--tb-lang", choices=["cocotb", "sv"], help="internal Verifier testbench language (default: roles.json or cocotb)")
+    ap.add_argument("--no-isolate", action="store_true", help="do not isolate (only for tests using fake agents)")
     args = ap.parse_args(argv)
     seed = json.loads(args.seed.read_text(encoding="utf-8")) if args.seed else None
     run = Run(Path(args.run_dir), Path(args.spec), roles_mod.load(args.roles), [Path(c) for c in args.cells] if args.cells else None,

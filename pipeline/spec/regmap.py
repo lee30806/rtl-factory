@@ -71,25 +71,25 @@ def parse(path: str | Path) -> tuple[list[Field], list[SpecIssue]]:
     issues: list[SpecIssue] = []
     missing = [c for c in COLUMNS if rows and c not in rows[0]]
     if missing:
-        return [], [SpecIssue("REG_COLUMNS", "error", path.name, f"필요한 열이 없음: {missing}")]
+        return [], [SpecIssue("REG_COLUMNS", "error", path.name, f"required columns are missing: {missing}")]
     out = []
     for n, r in enumerate(rows, start=2):
         where = f"{path.name}:{n}"
         m = re.fullmatch(r"(\d+)(?::(\d+))?", r["bits"])
         if not m:
-            issues.append(SpecIssue("REG_BITS", "error", where, f"bits 형식이 틀림: {r['bits']!r} (예: 7:0, 3)"))
+            issues.append(SpecIssue("REG_BITS", "error", where, f"bad bits format: {r['bits']!r} (e.g. 7:0, 3)"))
             continue
         hi, lo = int(m.group(1)), int(m.group(2) if m.group(2) is not None else m.group(1))
         if hi < lo or hi >= WORD_BITS:
-            issues.append(SpecIssue("REG_BITS", "error", where, f"bits 범위가 틀림: {r['bits']} (0~{WORD_BITS - 1}, 높은 쪽이 앞)"))
+            issues.append(SpecIssue("REG_BITS", "error", where, f"bad bits range: {r['bits']} (0~{WORD_BITS - 1}, high first)"))
             continue
         if r["access"].upper() not in ACCESS:
-            issues.append(SpecIssue("REG_ACCESS", "error", where, f"알 수 없는 access: {r['access']} (허용: {sorted(ACCESS)})"))
+            issues.append(SpecIssue("REG_ACCESS", "error", where, f"unknown access: {r['access']} (allowed: {sorted(ACCESS)})"))
         reset = _int(r["reset"]) if r["reset"] else None
         if r["reset"] and reset is None:
-            issues.append(SpecIssue("REG_RESET", "error", where, f"리셋값을 읽을 수 없음: {r['reset']}"))
+            issues.append(SpecIssue("REG_RESET", "error", where, f"cannot read the reset value: {r['reset']}"))
         elif reset is not None and reset >= (1 << (hi - lo + 1)):
-            issues.append(SpecIssue("REG_RESET", "error", where, f"리셋값 {r['reset']}이 필드 폭 {hi - lo + 1}비트를 넘음"))
+            issues.append(SpecIssue("REG_RESET", "error", where, f"reset value {r['reset']} exceeds the field width of {hi - lo + 1} bits"))
         name = r["register"]
         array = name.endswith("[i]")
         out.append(Field(name[:-3] if array else name, array, r["offset"], r["field"], hi, lo, r["access"].upper(),
@@ -124,27 +124,27 @@ def check(fields: list[Field], params: dict[str, int] | None = None, array_depth
             for b in range(a + 1, len(fs)):
                 x, y = fs[a], fs[b]
                 if x.lo <= y.hi and y.lo <= x.hi:
-                    issues.append(SpecIssue("REG_FIELD_OVERLAP", "error", w, f"{reg}의 {x.name}[{x.hi}:{x.lo}]와 {y.name}[{y.hi}:{y.lo}]가 겹침"))
+                    issues.append(SpecIssue("REG_FIELD_OVERLAP", "error", w, f"{x.name}[{x.hi}:{x.lo}] and {y.name}[{y.hi}:{y.lo}] of {reg} overlap"))
         names = [f.name for f in fs]
         for dup in sorted({n for n in names if names.count(n) > 1}):
-            issues.append(SpecIssue("REG_FIELD_DUP", "error", w, f"{reg}에 필드 {dup}가 두 번 있음"))
+            issues.append(SpecIssue("REG_FIELD_DUP", "error", w, f"{reg} has field {dup} twice"))
         depth = None
         if fs[0].array:
             pname = array_depth.get(reg, f"{reg}_DEPTH")
             depth = params.get(pname)
             if depth is None:
-                issues.append(SpecIssue("REG_ARRAY_DEPTH", "warning", w, f"배열 {reg}의 크기를 모름 (파라미터 {pname} 없음). 첫 항목만 검사함"))
+                issues.append(SpecIssue("REG_ARRAY_DEPTH", "warning", w, f"size of array {reg} is unknown (no parameter {pname}). Only the first item is checked"))
         offs = _offsets(fs[0], depth)
         if offs is None:
-            issues.append(SpecIssue("REG_OFFSET", "error", w, f"offset을 읽을 수 없음: {off}"))
+            issues.append(SpecIssue("REG_OFFSET", "error", w, f"cannot read the offset: {off}"))
             continue
         for o in offs:
             if o % 4:
-                issues.append(SpecIssue("REG_ALIGN", "error", w, f"{reg} 오프셋 0x{o:X}가 4바이트 정렬이 아님"))
+                issues.append(SpecIssue("REG_ALIGN", "error", w, f"{reg} offset 0x{o:X} is not 4-byte aligned"))
             if addr_bits is not None and o >= (1 << addr_bits):
-                issues.append(SpecIssue("REG_ADDR_RANGE", "error", w, f"{reg} 오프셋 0x{o:X}가 주소 폭 {addr_bits}비트를 넘음"))
+                issues.append(SpecIssue("REG_ADDR_RANGE", "error", w, f"{reg} offset 0x{o:X} exceeds the address width of {addr_bits} bits"))
             if o in occupied and occupied[o][0] != reg:
-                issues.append(SpecIssue("REG_WORD_OVERLAP", "error", w, f"{reg}와 {occupied[o][0]}가 같은 주소 0x{o:X}를 씀"))
+                issues.append(SpecIssue("REG_WORD_OVERLAP", "error", w, f"{reg} and {occupied[o][0]} use the same address 0x{o:X}"))
             occupied.setdefault(o, (reg, fs[0].row))
     return issues
 
@@ -164,12 +164,12 @@ def cross_check(spec, fields: list[Field]) -> list[SpecIssue]:
         for no, ln in sec.lines:
             for reg, fld in _REF.findall(ln):
                 if reg in regs and (reg, fld) not in have:
-                    issues.append(SpecIssue("REG_REF_FIELD", "error", f"{fname}:{no}", f"레지스터 맵에 없는 필드: {reg}.{fld}"))
+                    issues.append(SpecIssue("REG_REF_FIELD", "error", f"{fname}:{no}", f"field not in the register map: {reg}.{fld}"))
                 elif reg not in regs:
-                    issues.append(SpecIssue("REG_REF_REG", "warning", f"{fname}:{no}", f"레지스터 맵에 없는 레지스터: {reg} ({reg}.{fld})"))
+                    issues.append(SpecIssue("REG_REF_REG", "warning", f"{fname}:{no}", f"register not in the register map: {reg} ({reg}.{fld})"))
             for reg in _REGWORD.findall(ln):
                 if reg not in regs:  # "<name> register" is a guess (e.g. "handled as an APB register"), so only a warning
-                    issues.append(SpecIssue("REG_REF_REG", "warning", f"{fname}:{no}", f"레지스터 맵에 없는 레지스터일 수 있음: {reg}"))
+                    issues.append(SpecIssue("REG_REF_REG", "warning", f"{fname}:{no}", f"possibly a register not in the register map: {reg}"))
         for t in sec.tables:
             cols = {h.lower(): h for h in t.header}
             rk = next((cols[k] for k in ("register",) if k in cols), None)
@@ -181,10 +181,10 @@ def cross_check(spec, fields: list[Field]) -> list[SpecIssue]:
                 reg = r[rk].removesuffix("[i]")
                 f = next((x for x in fields if x.register == reg and x.name == r[fk]), None)
                 if f is None:
-                    issues.append(SpecIssue("REG_DOC_TABLE", "warning", f"{fname}:{no}", f"문서 표의 {r[rk]}.{r[fk]}가 레지스터 맵에 없음"))
+                    issues.append(SpecIssue("REG_DOC_TABLE", "warning", f"{fname}:{no}", f"{r[rk]}.{r[fk]} of the document table is not in the register map"))
                 elif bk and r[bk] and r[bk] != (f"{f.hi}:{f.lo}" if f.hi != f.lo else str(f.hi)):
                     issues.append(SpecIssue("REG_DOC_TABLE", "warning", f"{fname}:{no}",
-                                            f"문서 표의 {r[rk]}.{r[fk]} 비트({r[bk]})가 레지스터 맵({f.hi}:{f.lo})과 다름. 레지스터 맵을 따름"))
+                                            f"bits of {r[rk]}.{r[fk]} in the document table ({r[bk]}) differ from the register map ({f.hi}:{f.lo}). The register map is followed"))
     return issues
 
 
@@ -192,10 +192,10 @@ def main(argv=None) -> int:
     from pipeline.spec.l1 import block_top_l1
     from pipeline.spec.parse import load
 
-    ap = argparse.ArgumentParser(description="레지스터 맵 파싱과 검사")
+    ap = argparse.ArgumentParser(description="parse and check a register map")
     ap.add_argument("regmap")
     ap.add_argument("--spec")
-    ap.add_argument("--array", action="append", default=[], help="배열 크기 파라미터 (예: DCT=DAT_DEPTH)")
+    ap.add_argument("--array", action="append", default=[], help="array size parameter (e.g. DCT=DAT_DEPTH)")
     args = ap.parse_args(argv)
     fields, issues = parse(args.regmap)
     params, addr_bits, spec = {}, None, None

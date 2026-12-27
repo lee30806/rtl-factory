@@ -42,7 +42,7 @@ def yosys_lec(gold: list[Path], gate: list[Path], top: str, out: Path, resets: l
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     if not shutil.which("yosys"):
-        return {"ok": False, "kind": "yosys_lec", "error": "yosys가 설치되어 있지 않음"}
+        return {"ok": False, "kind": "yosys_lec", "error": "yosys is not installed"}
     log, timed_out = _yosys(_both(gold, gate, top) + "equiv_make gold gate equiv; hierarchy -top equiv; async2sync; "
                             "equiv_simple -seq 5; equiv_induct -seq 5; equiv_status", out / "lec.log", timeout)
     m = re.search(r"Of those cells (\d+) are proven and (\d+) are unproven", log)
@@ -61,7 +61,7 @@ def yosys_lec(gold: list[Path], gate: list[Path], top: str, out: Path, resets: l
         seq = bool(FF_RE.search(stat))
         res = {"kind": "yosys_lec", "method": "bmc" if seq else "comb_sat", "bounded": seq, "resets": resets or []}
         if timed_out:
-            return {**res, "ok": False, "inconclusive": True, "depth": reached, "error": f"깊이 {d}가 {timeout}초 안에 끝나지 않음"}
+            return {**res, "ok": False, "inconclusive": True, "depth": reached, "error": f"depth {d} did not finish within {timeout} seconds"}
         if "SAT proof finished - no model found: SUCCESS" not in blog:
             err = re.findall(r"ERROR:.*", log + blog)
             cex = "proof did fail" in blog

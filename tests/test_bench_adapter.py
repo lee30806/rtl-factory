@@ -357,7 +357,7 @@ def test_b1_rtllm_pulse_detect_e2e(tmp_path: Path):
     """Load the RTLLM 2.0 pulse_detect pilot problem and verify SPEC conversion → pipeline (SV & Python candidates) → iverilog grading → Yosys PPA."""
     pytest.importorskip("cocotb_tools.runner")
     if not shutil.which("verilator") or not shutil.which("iverilog") or not shutil.which("yosys"):
-        pytest.skip("verilator/iverilog/yosys 필요")
+        pytest.skip("needs verilator/iverilog/yosys")
 
     pilot_item = materialize_builtin_pilot(tmp_path / "dataset")
     loaded = load_rtllm_dir(tmp_path / "dataset", subset="sequential")
@@ -484,7 +484,7 @@ def test_ext_fix_revise_spec_with_agent_hides_reference_rtl(tmp_path: Path):
 
 def _scored(status: str, chosen_ok: bool, c_ok: list[bool | None]) -> dict:
     cands = {f"c{i}": {"lang": "sv", "pipeline_ok": status == "pass", "repairs": 0, "py_equiv": {},
-                       "bench_eval": {"ok": False, "skipped": "IR 미생성"} if ok is None else {"ok": ok, "stage": "sim"}, "ppa": None}
+                       "bench_eval": {"ok": False, "skipped": "no IR generated"} if ok is None else {"ok": ok, "stage": "sim"}, "ppa": None}
              for i, ok in enumerate(c_ok)}
     from experiments.bench.common.runner import select_golden
     rep = {"status": status, "chosen": {"m": 0} if status == "pass" else None, "review": [], "agent_runs": 3,
@@ -523,10 +523,10 @@ def test_ext_fix_trigger_chipverilog_tb_or_counterexample(tmp_path: Path):
     assert not has_external_tb(no_ref) and ext_fix_trigger(no_ref, sc) is None
     (des / "x_TB.v").write_text('module tb; initial $display("Error! out is incorrect"); endmodule\n', encoding="utf-8")
     assert has_external_tb(item) and ext_fix_trigger(item, sc) == "external_fail"
-    sc["rep"]["review"] = [{"code": "UNDEFINED", "message": "EXC-03 미정의: 특수값"}]
+    sc["rep"]["review"] = [{"code": "UNDEFINED", "message": "EXC-03 Undefined: special values"}]
     assert repair_trigger(item, sc) == 0
     sc["candidates"]["c0"]["bench_eval"]["stub_modules"] = ["or1200_sb_fifo"]
-    assert "or1200_sb_fifo" in _grading_defects(sc)[0] and "채점 결함" in _grading_defects(sc)[0]
+    assert "or1200_sb_fifo" in _grading_defects(sc)[0] and "grading defect" in _grading_defects(sc)[0]
 
 
 def test_run_bench_item_ext_fix_keeps_first_result(tmp_path: Path, monkeypatch):
@@ -554,7 +554,7 @@ def test_run_bench_item_ext_fix_keeps_first_result(tmp_path: Path, monkeypatch):
 
     s = write_summary([res], tmp_path / "out")
     assert s["counts"]["bench_pass_chosen"] == 0 and s["counts"]["bench_pass_chosen_final"] == 1
-    assert "외부 TB 보정 뒤" in (tmp_path / "out" / "summary.md").read_text(encoding="utf-8")
+    assert "after external TB correction" in (tmp_path / "out" / "summary.md").read_text(encoding="utf-8")
 
 
 def test_select_golden_prefers_pipeline_then_external_tb():
@@ -579,10 +579,10 @@ def test_repair_trigger_needs_spec_gaps_and_candidate():
     sc = _scored("failed", False, [False, False])
     sc["candidates"]["c1"]["pipeline_ok"] = True
     assert repair_trigger(item, sc) is None                          # no undefined behavior: no basis for Repair to fix
-    sc["rep"]["review"] = [{"code": "UNDEFINED", "message": "EXC-06 미정의: rempty=1인 동안 rdata 값"},
-                           {"code": "ASSUMPTION", "message": "[spec_gap, reset] wfull=1일 때의 winc=1 쓰기는 막는다"},
-                           {"code": "ASSUMPTION", "message": "[timing] 그레이 포인터는 1사이클 늦게 래치"}]
-    assert spec_gaps(sc) == ["EXC-06 미정의: rempty=1인 동안 rdata 값", "[spec_gap, reset] wfull=1일 때의 winc=1 쓰기는 막는다"]
+    sc["rep"]["review"] = [{"code": "UNDEFINED", "message": "EXC-06 Undefined: value of rdata while rempty=1"},
+                           {"code": "ASSUMPTION", "message": "[spec_gap, reset] a winc=1 write while wfull=1 is blocked"},
+                           {"code": "ASSUMPTION", "message": "[timing] the Gray pointer is latched one cycle late"}]
+    assert spec_gaps(sc) == ["EXC-06 Undefined: value of rdata while rempty=1", "[spec_gap, reset] a winc=1 write while wfull=1 is blocked"]
     assert repair_trigger(item, sc) == 1                             # bring in the candidate that passed the pipeline
     assert repair_trigger(item, _scored("pass", True, [True, False])) is None
     assert repair_trigger(item, {**sc, "rep": {**sc["rep"], "sim_model": True}}) is None
@@ -599,13 +599,13 @@ def test_run_bench_item_external_repair_round_then_golden(tmp_path: Path, monkey
     spec_dir.mkdir(parents=True)
     shutil.copy(G / "block_spec.md", spec_dir / "spec.md")
     first = _scored("failed", False, [False, False])
-    first["rep"]["review"] = [{"code": "UNDEFINED", "message": "EXC-06 미정의: rempty=1인 동안 rdata 값"}]
+    first["rep"]["review"] = [{"code": "UNDEFINED", "message": "EXC-06 Undefined: value of rdata while rempty=1"}]
     first["candidates"]["c1"]["pipeline_ok"] = True
     repaired = _scored("failed", False, [True, None])                # only the brought-in c0 runs and passes the external TB; the pipeline verdict is failure
     runs = iter([first, repaired])
     calls = []
     monkeypatch.setattr(rmod, "run_and_score", lambda item, run_dir, eval_root, spec, *a, **k: (calls.append((run_dir.parent.name, k)), next(runs))[1])
-    monkeypatch.setattr(rmod, "_ext_fix_spec", lambda *a: (_ for _ in ()).throw(AssertionError("SPEC 보정은 돌지 않아야 함")))
+    monkeypatch.setattr(rmod, "_ext_fix_spec", lambda *a: (_ for _ in ()).throw(AssertionError("SPEC correction must not run")))
 
     item = BenchItem(benchmark="rtllm", id="axis_adapter", category="sequential", top="axis_adapter", prompt_text="", header_sv="")
     res = rmod.run_bench_item(item, tmp_path / "out", Roles({}, {"author": 2}, {}), isolate=False, ext_fix_rounds=1)
@@ -615,10 +615,10 @@ def test_run_bench_item_external_repair_round_then_golden(tmp_path: Path, monkey
     assert res.bench_pass_chosen is False and res.bench_pass_chosen_final and res.bench_pass_any_final
     assert res.golden == {"chosen": {"m": 0}, "by": "external_tb", "candidate": 0, "round": 0}
     assert len(res.ext_fix) == 1 and res.ext_fix[0]["trigger"] == "external_repair" and res.ext_fix[0]["seed_candidate"] == 1
-    assert res.ext_fix[0]["spec_gaps"] == ["EXC-06 미정의: rempty=1인 동안 rdata 값"]
+    assert res.ext_fix[0]["spec_gaps"] == ["EXC-06 Undefined: value of rdata while rempty=1"]
     write_summary([res], tmp_path / "out")
     text = (tmp_path / "out" / "summary.md").read_text(encoding="utf-8")
-    assert "1회 (미정의 Repair)" in text and "외부 TB로 c0 선택 PASS" in text
+    assert "1 time(s) (undefined-behavior Repair)" in text and "c0 chosen by external TB PASS" in text
 
 
 def test_run_bench_item_golden_without_rounds(tmp_path: Path, monkeypatch):
@@ -638,13 +638,13 @@ def test_run_spec_gaps_and_external_evidence(tmp_path: Path):
     """Run attaches the UNDEFINED items of the SPEC check and the spec_gap assumptions of the Architect to external TB failure items (so Repair decides by TB expected values)."""
     from pipeline.scheduler.run import Run
     run = Run(tmp_path / "run", _tick_spec(tmp_path), _fake_roles(tmp_path, {}), isolate=False)
-    run.state["review"] = [{"code": "UNDEFINED", "message": "EXC-01 미정의: 비정규 입력의 결과"}, {"code": "ASSUMPTION", "message": "x"}]
-    run.state["steps"]["architect"] = {"assumptions": [{"affects": ["spec_gap"], "text": "오버플로는 무한대로 낸다"},
-                                                       {"affects": ["timing"], "text": "지연 2"}]}
-    assert run.spec_gaps() == ["EXC-01 미정의: 비정규 입력의 결과", "Architect 가정: [spec_gap] 오버플로는 무한대로 낸다"]
-    ev = run.external_evidence({"ok": False, "stage": "sim", "diagnosis": "자체 검사 10개 중 8개 일치.", "tb_files": {"tb.v": "..."}, "log_tail": "x"})
-    assert ev["spec_gaps"][0].startswith("EXC-01") and ev["external_tb"]["diagnosis"].startswith("자체 검사")
-    assert ev["external_tb"]["tb_files"] == {"tb.v": "..."} and "미정의" in ev["external_tb"]["note"]
+    run.state["review"] = [{"code": "UNDEFINED", "message": "EXC-01 Undefined: result of denormal inputs"}, {"code": "ASSUMPTION", "message": "x"}]
+    run.state["steps"]["architect"] = {"assumptions": [{"affects": ["spec_gap"], "text": "overflow gives infinity"},
+                                                       {"affects": ["timing"], "text": "latency 2"}]}
+    assert run.spec_gaps() == ["EXC-01 Undefined: result of denormal inputs", "Architect assumption: [spec_gap] overflow gives infinity"]
+    ev = run.external_evidence({"ok": False, "stage": "sim", "diagnosis": "8 of 10 self checks match.", "tb_files": {"tb.v": "..."}, "log_tail": "x"})
+    assert ev["spec_gaps"][0].startswith("EXC-01") and ev["external_tb"]["diagnosis"].startswith("8 of 10 self checks")
+    assert ev["external_tb"]["tb_files"] == {"tb.v": "..."} and "undefined" in ev["external_tb"]["note"]
     assert "log_tail" not in ev["external_tb"]
 
 
@@ -766,14 +766,14 @@ def test_sim_model_gates(tmp_path: Path):
     assert sm.check_model(TICK_L1)(tmp_path) == []
     m.write_text("module tick(output logic x); endmodule\n", encoding="utf-8")
     errs = " ".join(sm.check_model(TICK_L1)(tmp_path))
-    assert "포트" in errs and "파라미터" in errs and "timescale" in errs
+    assert "port" in errs and "parameter" in errs and "timescale" in errs
 
     tb.write_text(TICK_TB, encoding="utf-8")
     assert sm.check_tb(TICK_L1)(tmp_path) == []
     # a testbench checking nothing and a testbench that never ends are caught by the fake model
     tb.write_text('`timescale 1ns/1ps\nmodule tick_tb; logic o; tick d(.o(o));\n'
                   'initial begin $display("TEST PASSED"); if (0) $display("TEST FAILED"); $finish; end endmodule\n', encoding="utf-8")
-    assert "통과함" in " ".join(sm.check_tb(TICK_L1)(tmp_path))
+    assert "passes" in " ".join(sm.check_tb(TICK_L1)(tmp_path))
     tb.write_text(TICK_TB.replace("logic o;", "logic o, x;").replace("$display(\"TEST PASSED\"); $finish;", "$display(\"TEST PASSED\");")
                   .replace("#2; if", "#2; forever begin #1 x = 0; end\n    if"), encoding="utf-8")
     sm.SIM_TIMEOUT_S, keep = 2, sm.SIM_TIMEOUT_S
@@ -864,7 +864,7 @@ endmodule
 def test_skip_verifier_rtllm_pulse_detect_e2e(tmp_path: Path):
     """With skip_verifier=True the normal RTL pipeline omits the Verifier agents (v0, v1) and runs the external TB directly at E2."""
     if not shutil.which("verilator") or not shutil.which("iverilog") or not shutil.which("yosys"):
-        pytest.skip("verilator/iverilog/yosys 필요")
+        pytest.skip("needs verilator/iverilog/yosys")
 
     pilot_item = materialize_builtin_pilot(tmp_path / "dataset")
     fake_files = _pulse_detect_fake_files(tmp_path)
@@ -981,11 +981,11 @@ def test_chipverilog_diagnose_sim():
     from experiments.bench.adapters.chipverilog import diagnose_sim
     log = "\n".join(f"   {220 + 10 * i}000ps Error! out is incorrect aaaa" for i in range(3)) + "\n   250000ps Answer is correct aaaa\n"
     d = diagnose_sim(log)
-    assert "4개 중 1개 일치" in d and "같은 값" in d
+    assert "1 of 4 self checks match" in d and "same value" in d
     tb = "if (outfp==64'h1111) ...\nif (outfp==64'h2222)\nif (outfp==64'h3333)\nif (outfp==64'h4444)\n"
     lag = "   1ps Error! out is incorrect 0000\n   2ps Error! out is incorrect 1111\n   3ps Error! out is incorrect 2222\n   4ps Error! out is incorrect 3333\n"
     d = diagnose_sim(lag, tb)
-    assert "1 검사 간격 늦게" in d and "길다" in d
+    assert "1 check interval(s) late" in d and "longer" in d
     assert diagnose_sim("no checks here") == ""
     # per wrong check: input (TB assignments grouped in check order), expected, actual, so Repair recognizes undefined inputs (special values)
     from experiments.bench.adapters.chipverilog import tb_stimuli
@@ -994,7 +994,7 @@ def test_chipverilog_diagnose_sim():
     assert tb_stimuli(tb2) == [{"opa": "4", "opb": "0001"}, {"opa": "f", "opb": "fff00000"}]   # rst is rarer than operands, so dropped
     two = "   1ps Answer is correct 1111\n   2ps Error! out is incorrect 0000\n"
     d = diagnose_sim(two, tb2)
-    assert "검사 2: 입력 {'opa': 'f', 'opb': 'fff00000'} 기대 2222 실제 0000" in d
+    assert "check 2: input {'opa': 'f', 'opb': 'fff00000'} expected 2222 actual 0000" in d
 
 
 def test_generate_spec_proceeds_with_warning_when_only_undefined_output_remains(tmp_path: Path):

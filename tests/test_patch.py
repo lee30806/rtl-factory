@@ -44,23 +44,23 @@ def test_patch_fixes_injected_bug_and_hash_tracks_it():
 
 
 @pytest.mark.parametrize("patch, reason", [
-    ({"op": "set", "target": "ports/pkt_valid", "field": "reset", "value": "1'b1"}, "쓰기 범위 밖"),
-    ({"op": "set", "target": "params/SYNC_BYTE", "field": "default", "value": "8'h5A"}, "쓰기 범위 밖"),
-    ({"op": "set", "target": "domains/sys", "field": "edge", "value": "neg"}, "쓰기 범위 밖"),
-    ({"op": "add", "target": "instances", "value": {"name": "u_x", "module": "pkt_parser"}}, "쓰기 범위 밖"),
-    ({"op": "set", "target": "role", "field": "x", "value": 1}, "쓰기 범위 밖"),
+    ({"op": "set", "target": "ports/pkt_valid", "field": "reset", "value": "1'b1"}, "outside the write scope"),
+    ({"op": "set", "target": "params/SYNC_BYTE", "field": "default", "value": "8'h5A"}, "outside the write scope"),
+    ({"op": "set", "target": "domains/sys", "field": "edge", "value": "neg"}, "outside the write scope"),
+    ({"op": "add", "target": "instances", "value": {"name": "u_x", "module": "pkt_parser"}}, "outside the write scope"),
+    ({"op": "set", "target": "role", "field": "x", "value": 1}, "outside the write scope"),
     ({"op": "set", "target": "blocks/k_cnt", "field": "body", "value": "/* verilator lint_off WIDTH */ " + FIX_BODY}, "waiver"),
     ({"op": "set", "target": "blocks/k_hit", "field": "body", "value": "// spyglass disable_block W164a\ns_ready = 1'b1;"}, "waiver"),
     ({"op": "set", "target": "blocks/k_hit", "field": "waivers", "value": ["W164a"]}, "waiver"),
-    ({"op": "set", "target": "blocks/k_hit", "field": "body", "value": "`ifndef VERILATOR\ns_ready = 1'b1;\n`endif"}, "전처리"),
-    ({"op": "set", "target": "blocks/k_hit", "field": "body", "value": "`line 1 \"x.sv\" 0\ns_ready = 1'b1;"}, "전처리"),
-    ({"op": "add", "target": "types", "value": {"name": "t", "kind": "enum", "members": ["`define A 1"]}}, "전처리"),
-    ({"op": "set", "target": "blocks/nope", "field": "body", "value": ""}, "노드가 없음"),
-    ({"op": "set", "target": "blocks/k_cnt", "field": "id", "value": "k_x"}, "이름"),
-    ({"op": "set", "target": "blocks/k_cnt/transitions/tr1", "field": "cond", "value": "1"}, "fsm 블록이 없음"),
-    ({"op": "add", "target": "signals", "value": {"name": "byte_cnt", "kind": "reg", "type": "logic"}}, "이미 있음"),
-    ({"op": "remove", "target": "signals"}, "노드여야"),
-    ({"op": "rewrite", "target": "blocks/k_cnt"}, "형식"),
+    ({"op": "set", "target": "blocks/k_hit", "field": "body", "value": "`ifndef VERILATOR\ns_ready = 1'b1;\n`endif"}, "preprocessor"),
+    ({"op": "set", "target": "blocks/k_hit", "field": "body", "value": "`line 1 \"x.sv\" 0\ns_ready = 1'b1;"}, "preprocessor"),
+    ({"op": "add", "target": "types", "value": {"name": "t", "kind": "enum", "members": ["`define A 1"]}}, "preprocessor"),
+    ({"op": "set", "target": "blocks/nope", "field": "body", "value": ""}, "no such node"),
+    ({"op": "set", "target": "blocks/k_cnt", "field": "id", "value": "k_x"}, "name"),
+    ({"op": "set", "target": "blocks/k_cnt/transitions/tr1", "field": "cond", "value": "1"}, "no such fsm block"),
+    ({"op": "add", "target": "signals", "value": {"name": "byte_cnt", "kind": "reg", "type": "logic"}}, "already exists"),
+    ({"op": "remove", "target": "signals"}, "must be a node"),
+    ({"op": "rewrite", "target": "blocks/k_cnt"}, "form"),
 ])
 def test_out_of_scope_and_malformed_patches_are_rejected_atomically(patch, reason):
     ok = {"op": "set", "target": "blocks/k_hit", "field": "body", "value": "s_ready = 1'b1; sync_hit = 1'b0;"}
@@ -73,7 +73,7 @@ def test_top_connections_and_sync_cells_are_frozen():
     top = LIB["pkt_rx_top"].raw
     cid = top["connections"][0]["id"]
     res = apply(top, [{"op": "set", "target": f"connections/{cid}", "field": "to", "value": "x"}])
-    assert not res.ok and "쓰기 범위 밖" in res.rejected[0]["reason"]
+    assert not res.ok and "outside the write scope" in res.rejected[0]["reason"]
     res = apply(top, [{"op": "add", "target": "blocks", "value": {"id": "s_x", "kind": "cdc_sync"}}])
     assert not res.ok
 
@@ -112,4 +112,4 @@ def test_block_top_signals_and_types_are_frozen():
     for p in ({"op": "add", "target": "signals", "value": {"name": "x", "kind": "wire", "type": "logic"}},
               {"op": "add", "target": "types", "value": {"name": "t", "kind": "enum", "members": ["A"]}}):
         res = apply(top, [p])
-        assert not res.ok and "쓰기 범위 밖" in res.rejected[0]["reason"]
+        assert not res.ok and "outside the write scope" in res.rejected[0]["reason"]

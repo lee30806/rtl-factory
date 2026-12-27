@@ -19,39 +19,39 @@ ROOT = Path(__file__).resolve().parents[1]
 # (group, command) → (kind, target, description). Kind "module" is python -m, "path" is a script file in the repository
 COMMANDS: dict[tuple[str, str], tuple[str, str, str]] = {
     ("spec", "pdf"): ("module", "pipeline.spec.pdf", "PDF SPEC → Markdown"),
-    ("spec", "waveform"): ("module", "pipeline.spec.waveform", "타이밍 다이어그램 → WaveJSON (비전 coding agent)"),
-    ("spec", "regmap"): ("module", "pipeline.spec.regmap", "레지스터 맵(xlsx, CSV) 파싱과 검사"),
-    ("spec", "check"): ("module", "pipeline.spec.check", "SPEC 검사 게이트 (툴 검사, 검토 항목)"),
-    ("spec", "llm-check"): ("module", "pipeline.spec.llm_check", "SPEC LLM 검사 (모호한 문장, 모순, 빠진 코너 케이스)"),
-    ("spec", "l1"): ("module", "pipeline.spec.l1", "SPEC 2~4절 표 → Block Top L1"),
-    ("", "run"): ("module", "pipeline.scheduler.run", "파이프라인 실행 (SPEC → RTL)"),
-    ("", "approve"): ("module", "pipeline.scheduler.approve", "실행이 기다리는 사람 결정 보기와 결정"),
-    ("port", ""): ("module", "pipeline.scheduler.port", "이식 흐름 (원본 RTL → 이식 IR, SPEC): start, answer, resume, status"),
-    ("ir", "r1"): ("module", "pipeline.importer.r1", "원본 RTL → 모듈별 L1·L0 초안 (이식 R1만 따로)"),
-    ("ir", "patch"): ("module", "pipeline.patch.apply", "IR에 patch 적용 (쓰기·동결 범위 강제)"),
-    ("ir", "emit"): ("module", "pipeline.emitter.sv", "IR → SystemVerilog, 소스맵"),
-    ("ir", "pyequiv"): ("module", "pipeline.verify.pyequiv", "번역기 검사: lang: py 설계 모델 대 방출 RTL"),
-    ("tb", "gen"): ("module", "pipeline.tb.gen", "L1 → cocotb 하니스"),
-    ("tb", "report"): ("module", "pipeline.tb.report", "sim 불일치 리포트와 FSM 전이 커버리지"),
+    ("spec", "waveform"): ("module", "pipeline.spec.waveform", "timing diagram → WaveJSON (vision coding agent)"),
+    ("spec", "regmap"): ("module", "pipeline.spec.regmap", "parse and check a register map (xlsx, CSV)"),
+    ("spec", "check"): ("module", "pipeline.spec.check", "SPEC check gate (tool checks, review items)"),
+    ("spec", "llm-check"): ("module", "pipeline.spec.llm_check", "SPEC LLM check (ambiguous sentences, contradictions, missing corner cases)"),
+    ("spec", "l1"): ("module", "pipeline.spec.l1", "SPEC section 2-4 tables → Block Top L1"),
+    ("", "run"): ("module", "pipeline.scheduler.run", "run the pipeline (SPEC → RTL)"),
+    ("", "approve"): ("module", "pipeline.scheduler.approve", "view and decide the human decisions a run is waiting for"),
+    ("port", ""): ("module", "pipeline.scheduler.port", "porting flow (original RTL → ported IR, SPEC): start, answer, resume, status"),
+    ("ir", "r1"): ("module", "pipeline.importer.r1", "original RTL → per-module L1/L0 draft (porting R1 only)"),
+    ("ir", "patch"): ("module", "pipeline.patch.apply", "apply a patch to the IR (write and frozen scope enforced)"),
+    ("ir", "emit"): ("module", "pipeline.emitter.sv", "IR → SystemVerilog, source map"),
+    ("ir", "pyequiv"): ("module", "pipeline.verify.pyequiv", "translator check: lang: py design model against the emitted RTL"),
+    ("tb", "gen"): ("module", "pipeline.tb.gen", "L1 → cocotb harness"),
+    ("tb", "report"): ("module", "pipeline.tb.report", "sim mismatch report and FSM transition coverage"),
     ("verify", ""): ("module", "pipeline.verify.run", "E1 Verilator lint, E2 Verilator sim: lint, sim"),
-    ("report", ""): ("module", "pipeline.feedback.reports", "외부 검사 리포트 파서 (config/report_formats)"),
-    ("tool", ""): ("path", "pipeline/agents/pl.py", "에이전트 도구: validate, emit, fanin, pysim, porteq, refsim 등"),
+    ("report", ""): ("module", "pipeline.feedback.reports", "parser of external check reports (config/report_formats)"),
+    ("tool", ""): ("path", "pipeline/agents/pl.py", "agent tools: validate, emit, fanin, pysim, porteq, refsim, etc."),
 }
 GROUPS = {
-    "spec": "SPEC 변환과 검사",
-    "port": "원본 RTL 이식",
-    "ir": "IR 도구",
-    "tb": "테스트벤치",
+    "spec": "SPEC conversion and check",
+    "port": "porting original RTL",
+    "ir": "IR tools",
+    "tb": "testbench",
     "verify": "Verify",
-    "report": "외부 리포트",
-    "tool": "에이전트 도구",
+    "report": "external reports",
+    "tool": "agent tools",
 }
 
 
 def _usage(group: str | None = None) -> str:
     lines = []
     if group is None:
-        lines += ["사용법: rtlf <그룹> <명령> [인자...]  또는  rtlf <명령> [인자...]", ""]
+        lines += ["Usage: rtlf <group> <command> [args...]  or  rtlf <command> [args...]", ""]
     rows = []
     for (g, c), (_, _, desc) in COMMANDS.items():
         if group is not None and g != group:
@@ -59,7 +59,7 @@ def _usage(group: str | None = None) -> str:
         rows.append((" ".join(x for x in (g, c) if x), desc))
     w = max(len(r[0]) for r in rows)
     lines += [f"  {name.ljust(w)}  {desc}" for name, desc in rows]
-    lines += ["", "각 명령의 인자는 `rtlf ... <명령> --help`로 봅니다."]
+    lines += ["", "See the arguments of each command with `rtlf ... <command> --help`."]
     return "\n".join(lines)
 
 
@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         if group is not None and (len(argv) == 1 or argv[1] in ("-h", "--help")):
             print(_usage(group))
             return 0
-        print(f"rtlf: 모르는 명령: {' '.join(argv[:2])}\n", file=sys.stderr)
+        print(f"rtlf: unknown command: {' '.join(argv[:2])}\n", file=sys.stderr)
         print(_usage(group), file=sys.stderr)
         return 2
     kind, target, _ = COMMANDS[key]

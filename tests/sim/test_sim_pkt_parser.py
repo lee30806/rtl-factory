@@ -6,7 +6,7 @@ import pytest
 
 cocotb_tools = pytest.importorskip("cocotb_tools.runner")
 if not shutil.which("verilator"):
-    pytest.skip("verilator 없음", allow_module_level=True)
+    pytest.skip("no verilator", allow_module_level=True)
 
 from pipeline.emitter.sv import emit  # noqa: E402
 from pipeline.ir.model import load_library  # noqa: E402
@@ -50,4 +50,4 @@ def test_testbench_catches_injected_bug(tmp_path):
     k = next(b for b in raw["blocks"] if b["id"] == "k_cnt")
     k["body"] = k["body"].replace("pkt_valid <= (byte_cnt == 8'd1)", "pkt_valid <= (byte_cnt == 8'd2)")
     total, failed = _simulate(tmp_path, Module(raw))
-    assert total == 3 and failed, "버그를 넣었는데 테스트가 통과함"
+    assert total == 3 and failed, "the test passes although a bug was injected"

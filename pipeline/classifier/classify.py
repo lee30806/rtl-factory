@@ -20,17 +20,17 @@ from pipeline.patch.apply import writable
 
 # type: (description, where handled)
 TYPES = {
-    "schema":                 ("스키마 위반", "retry"),           # retry the same agent
-    "ir_semantic":            ("IR 의미 오류", "repair"),
-    "lint_fragment":          ("lint 에러, 조각 내부", "repair"),
-    "lint_skeleton":          ("lint 에러, 골격", "human"),       # generator bug
-    "sim_mismatch":           ("sim 불일치", "repair"),           # after N failures the scheduler escalates to the Arbiter
-    "tb_error":               ("TB 실행 오류", "verifier"),
-    "expectation_suspect":    ("기댓값 오류 의심", "arbiter"),
-    "child_suspect":          ("자식 모듈 원인 의심", "human"),
-    "interface_change":       ("인터페이스 변경 필요", "architect"),
-    "verifier_disagreement":  ("Verifier 간 불일치", "arbiter"),
-    "candidate_disagreement": ("후보 간 불일치", "verifier"),
+    "schema":                 ("schema violation", "retry"),           # retry the same agent
+    "ir_semantic":            ("IR semantic error", "repair"),
+    "lint_fragment":          ("lint error inside a fragment", "repair"),
+    "lint_skeleton":          ("lint error in the skeleton", "human"),       # generator bug
+    "sim_mismatch":           ("sim mismatch", "repair"),           # after N failures the scheduler escalates to the Arbiter
+    "tb_error":               ("TB execution error", "verifier"),
+    "expectation_suspect":    ("suspected expected-value error", "arbiter"),
+    "child_suspect":          ("child module suspected", "human"),
+    "interface_change":       ("interface change needed", "architect"),
+    "verifier_disagreement":  ("disagreement between Verifiers", "arbiter"),
+    "candidate_disagreement": ("disagreement between candidates", "verifier"),
 }
 _L1 = {"module", "role", "params", "domains", "power_domains", "ports", "instances"}
 _SECTIONS = _L1 | {"types", "signals", "blocks", "connections", "functions", "assertions"}
@@ -106,7 +106,7 @@ def classify_findings(findings, sourcemaps: dict[str, list[dict]], roles: dict[s
         node, frag = locate(sourcemaps[module], f.line)
         msg = f"[{f.tool} {f.rule}] {f.message}"
         if frag and (pl := py_line(sourcemaps[module], f.line)) is not None:
-            msg += f" (Python 조각 {pl}번째 줄)"
+            msg += f" (Python fragment line {pl})"
         if not frag:
             t = "lint_skeleton"
         elif writable(roles.get(module, ""), node):
@@ -127,6 +127,6 @@ def classify_rejections(module: str, rejected: list[dict]) -> list[Classified]:
         target = p.get("target") if isinstance(p, dict) else None
         section = target.split("/", 1)[0] if isinstance(target, str) else None
         # a real section this role cannot write is an interface change request. A typo or missing section is a format error.
-        frozen = section in _L1 or "동결" in r["reason"] or (r["reason"].startswith("쓰기 범위 밖") and section in _SECTIONS)
+        frozen = section in _L1 or "frozen" in r["reason"] or (r["reason"].startswith("outside the write scope") and section in _SECTIONS)
         out.append(Classified.of("interface_change" if frozen else "schema", module, target, r["reason"], r))
     return out

@@ -125,7 +125,7 @@ def test_regmap_xlsx_and_doc_table(tmp_path):
     doc = parse("# t SPEC\n\n## 5. Functional requirements\n\n| register | field | bits |\n| --- | --- | --- |\n"
                 "| CTRL | mode | 3:1 |\n| CTRL | gone | 0 |\n\n- FR-1 (required) Look at CTRL.enable and CTRL.speed.\n")
     msgs = [i.message for i in cross_check(doc, fields)]
-    assert any("비트(3:1)" in m for m in msgs) and any("CTRL.gone" in m for m in msgs) and any("CTRL.speed" in m for m in msgs)
+    assert any("table (3:1)" in m for m in msgs) and any("CTRL.gone" in m for m in msgs) and any("CTRL.speed" in m for m in msgs)
 
 
 # ---------------------------------------------------------------- SPEC tool check
@@ -206,7 +206,7 @@ def test_pdf_conversion_template_headings_and_table(tmp_path):
 
 
 @pytest.mark.skipif(not (ROOT / "experiments/specs/MIPI-I3C-Basic-Specification-v1-2-public-edition-er01.pdf").exists(),
-                    reason="I3C 원본 PDF는 저장소에 없음 (experiments/specs/)")
+                    reason="the original I3C PDF is not in the repository (experiments/specs/)")
 def test_i3c_pdf_headings_match_toc():
     from pipeline.spec.pdf import convert
 
@@ -243,7 +243,7 @@ def test_waveform_convert_cache_and_lint(tmp_path):
     img.write_bytes(b"\x89PNG changed")                            # a changed figure is converted again
     bad = {"signal": [{"name": "clk", "wave": "p...."}, {"name": "req", "wave": "01"}]}
     r3 = convert(img, _cfg(bad), tmp_path / "cache")
-    assert not r3["cached"] and any("사이클 수가 다름" in i for i in r3["issues"])
+    assert not r3["cached"] and any("cycle counts differ" in i for i in r3["issues"])
     assert len(list((tmp_path / "cache").glob("*.json"))) == 1     # failed results are not cached
 
 
@@ -289,7 +289,7 @@ def test_llm_check_rejects_spec_edits(tmp_path):
     from pipeline.spec.llm_check import run as llm_run
 
     res = llm_run(I3C, _qcfg("questions_touch_spec"), tmp_path / "w")
-    assert res["scope_violations"] == ["수정: spec.md"] and res["problems"]
+    assert res["scope_violations"] == ["modified: spec.md"] and res["problems"]
 
 
 def _reset_codes(text):

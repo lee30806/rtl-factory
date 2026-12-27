@@ -220,16 +220,16 @@ def describe(plan: dict, h: dict) -> list[str]:
     lines = []
     for e in sorted(episodes(plan), key=lambda e: (e["start"], e["domain"])):
         if e["kind"] == "reset" and e.get("parts"):
-            what = ", ".join(f"{h['resets'][d][0]}={h['resets'][d][1]} ({d} 사이클 {c0}~{c0 + n - 1})"
-                             for d, c0, n in e["parts"]) + " (함께 리셋)"
+            what = ", ".join(f"{h['resets'][d][0]}={h['resets'][d][1]} ({d} cycle {c0}~{c0 + n - 1})"
+                             for d, c0, n in e["parts"]) + " (reset together)"
         elif e["kind"] == "reset":
             port, active = h["resets"][e["domain"]]
-            what = f"{port}={active} (리셋)"
+            what = f"{port}={active} (reset)"
         elif e["kind"] == "ready":
-            what = f"{ready_port[e['name']]}=0 (출력 backpressure)"
+            what = f"{ready_port[e['name']]}=0 (output backpressure)"
         else:
             what = f"{e['name']}=1"
-        lines.append(f"{e['domain']} 도메인 사이클 {e['start']}~{e['start'] + e['len'] - 1} ({e['len']}사이클): {what}")
+        lines.append(f"{e['domain']} domain cycle {e['start']}~{e['start'] + e['len'] - 1} ({e['len']} cycles): {what}")
     return lines
 
 

@@ -67,7 +67,7 @@ Judge based on SPEC passages and write the JSON below to `{out}`.
 - rtl_wrong: per the SPEC, the expected value is right and the RTL is wrong
 - test_wrong: per the SPEC, the RTL is right and the expected value (reference model or scenario) is wrong. The fix is applied after a human approves it
 - spec_ambiguous: the SPEC does not define this case, or both interpretations are possible. Mutually inconsistent requirements within the SPEC also go here.
-  Example: requiring an initial value for a register in a reset-less domain (section 2 reset port "없음" (none)). Initial statements cannot be used
+  Example: requiring an initial value for a register in a reset-less domain (section 2 reset port "none"). Initial statements cannot be used
   and the simulator randomizes initial values, so no RTL can satisfy it (not rtl_wrong)
 
 ## Rules
@@ -90,18 +90,18 @@ def check(spec: str | Path):
         try:
             v = json.loads((work / OUT).read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as e:
-            return [f"판정을 읽을 수 없음: {e}"]
+            return [f"cannot read the verdict: {e}"]
         errs = []
         if v.get("verdict") not in VERDICTS:
-            errs.append(f"verdict는 {sorted(VERDICTS)} 중 하나여야 함")
+            errs.append(f"verdict must be one of {sorted(VERDICTS)}")
         reqs = v.get("reqs") or []
         if not reqs:
-            errs.append("근거 요구사항(reqs)이 없음")
-        errs += [f"SPEC에 없는 요구사항: {r}" for r in reqs if r not in known]
+            errs.append("there are no basis requirements (reqs)")
+        errs += [f"requirement not in the SPEC: {r}" for r in reqs if r not in known]
         if not str(v.get("reason", "")).strip():
-            errs.append("판정 이유(reason)가 없음")
+            errs.append("there is no reason for the verdict")
         if v.get("verdict") in ("test_wrong", "spec_ambiguous") and not str(v.get("proposal", "")).strip():
-            errs.append("test_wrong과 spec_ambiguous는 수정안이나 질문(proposal)이 필요함")
+            errs.append("test_wrong and spec_ambiguous need a proposal (fix or question)")
         return errs
     return _check
 
@@ -148,17 +148,17 @@ def check_r6(spec: str | Path):
         try:
             v = json.loads((work / OUT).read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as e:
-            return [f"판정을 읽을 수 없음: {e}"]
+            return [f"cannot read the verdict: {e}"]
         errs = []
         if v.get("verdict") not in R6_VERDICTS:
-            errs.append(f"verdict는 {sorted(R6_VERDICTS)} 중 하나여야 함")
+            errs.append(f"verdict must be one of {sorted(R6_VERDICTS)}")
         reqs = v.get("reqs") or []
         if v.get("verdict") == "regen_defect" and not reqs:
-            errs.append("regen_defect는 근거 요구사항(reqs)이 필요함")
-        errs += [f"SPEC에 없는 요구사항: {r}" for r in reqs if r not in known]
+            errs.append("regen_defect needs basis requirements (reqs)")
+        errs += [f"requirement not in the SPEC: {r}" for r in reqs if r not in known]
         if not str(v.get("reason", "")).strip():
-            errs.append("판정 이유(reason)가 없음")
+            errs.append("there is no reason for the verdict")
         if v.get("verdict") == "spec_gap" and not str(v.get("proposal", "")).strip():
-            errs.append("spec_gap은 SPEC 수정안(proposal)이 필요함")
+            errs.append("spec_gap needs a SPEC fix proposal")
         return errs
     return _check

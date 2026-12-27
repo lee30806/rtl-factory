@@ -106,7 +106,7 @@ def test_realbench_loader_uses_raw_doc_figures_and_gold_header(tmp_path: Path):
     assert "figures/inc mod.png" in task.inputs and not any("gold" in k or "_ref" in k for k in task.inputs)
 
 
-@pytest.mark.skipif(not shutil.which("verilator"), reason="verilator 필요")
+@pytest.mark.skipif(not shutil.which("verilator"), reason="needs verilator")
 def test_realbench_evaluate_pass_and_mismatch(tmp_path: Path):
     conv, raw = _rb_fixture(tmp_path)
     it = rb_mod.load_realbench(conv, tmp_path / "src", raw)[0]
@@ -117,7 +117,7 @@ def test_realbench_evaluate_pass_and_mismatch(tmp_path: Path):
     bad = tmp_path / "bad.sv"
     bad.write_text("module inc(input [7:0] a, output [7:0] b); assign b = a + 8'd2; endmodule\n")
     r = evaluate_rtl(it, [bad], tmp_path / "eval_bad")
-    assert not r["ok"] and r["mismatches"][0]["output"] == "b" and "틀린 출력: b" in r["diagnosis"]
+    assert not r["ok"] and r["mismatches"][0]["output"] == "b" and "wrong outputs: b" in r["diagnosis"]
 
 
 # ---------------------------------------------------------------- CVDP
@@ -172,7 +172,7 @@ def test_cvdp_loader_both_shapes_newest_version_only(tmp_path: Path, capsys):
     raw = _cvdp_fixture(tmp_path)
     items = cvdp_mod.load_cvdp(raw, tmp_path / "src")
     assert [it.id for it in items] == ["cvdp_agentic_inc_0002", "cvdp_copilot_inc_0001"]   # older version files and records without TOPLEVEL are dropped
-    assert "TOPLEVEL이 없음" in capsys.readouterr().out
+    assert "no TOPLEVEL" in capsys.readouterr().out
     ag, na = items
     assert ag.header_sv.startswith("module inc(") and ag.category == "cid003" and ag.eval.extra["track"] == "agentic"
     assert na.header_sv == "" and na.category == "cid005" and [Path(c).name for c in na.cells] == ["mycell.sv"]
@@ -181,7 +181,7 @@ def test_cvdp_loader_both_shapes_newest_version_only(tmp_path: Path, capsys):
     assert has_external_tb(na) and na.eval.extra["env"]["TOPLEVEL"] == "inc"
 
 
-@pytest.mark.skipif(not shutil.which("iverilog"), reason="iverilog 필요")
+@pytest.mark.skipif(not shutil.which("iverilog"), reason="needs iverilog")
 def test_cvdp_evaluate_runs_cocotb_natively(tmp_path: Path):
     pytest.importorskip("cocotb_tools.runner")
     raw = _cvdp_fixture(tmp_path)
