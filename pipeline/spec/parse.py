@@ -1,12 +1,12 @@
-"""고정된 SPEC Markdown(10개 섹션 템플릿)을 구조로 읽는다.
+"""Read the fixed SPEC Markdown (10-section template) into a structure.
 
-    섹션: `## <번호>. <제목>`, 하위 절: `### ...`
-    표: `|`로 시작하는 연속된 줄. 첫 줄이 머리, 둘째 줄이 구분선
-    요구사항: `- <ID> (필수|권장|허용) <문장>` 또는 `- <ID> 미정의: <문장>`
-    시나리오: `### SC-xx 정상|코너: <제목>` 아래의 표
-    열린 질문: 10번 섹션의 `- Q-xx <문장>`
+    sections: `## <number>. <title>`, subsections: `### ...`
+    tables: consecutive lines starting with `|`. The first line is the header, the second the separator
+    requirements: `- <ID> (필수|권장|허용) <sentence>` or `- <ID> 미정의: <sentence>`
+    scenarios: table under `### SC-xx 정상|코너: <title>`
+    open questions: `- Q-xx <sentence>` in section 10
 
-모든 항목은 원본 줄 번호를 가진다 (검사 결과와 검토 항목이 원본을 가리키도록).
+Every item has its source line number (so check results and review items point to the source).
 """
 from __future__ import annotations
 
@@ -18,19 +18,19 @@ TEMPLATE = {1: "목적과 범위", 2: "클럭, 리셋, 전력", 3: "인터페이
             6: "타이밍과 성능", 7: "예외와 코너 케이스", 8: "예시 시나리오", 9: "구현 제약", 10: "열린 질문"}
 REQ_ID = r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-[A-Z]?\d+"
 _SEC = re.compile(r"^##\s+(\d+)\.\s+(.+?)\s*$")
-_APPENDIX = re.compile(r"^##\s+부록\b")   # 이 아래는 원문 명세 등 부록이다. 섹션·요구사항·표로 읽지 않는다
+_APPENDIX = re.compile(r"^##\s+부록\b")   # below this are appendices such as the original specification. Not read as sections, requirements or tables
 _SUB = re.compile(r"^###\s+(.+?)\s*$")
 _REQ = re.compile(rf"^-\s+({REQ_ID})\s+(?:\((필수|권장|허용)\)\s+|(미정의):\s*)?(.*)$")
 _Q = re.compile(r"^-\s+(Q-\d+)\s+(.*)$")
 _SC = re.compile(r"^(SC-\d+)\s+(정상|코너):\s*(.*)$")
-_REF = re.compile(rf"(?<![A-Za-z0-9_-])({REQ_ID})(?![A-Za-z0-9_])")  # 한글 조사가 바로 붙어도 찾도록
+_REF = re.compile(rf"(?<![A-Za-z0-9_-])({REQ_ID})(?![A-Za-z0-9_])")  # found even when a Korean particle follows directly
 
 
 @dataclass
 class Table:
     header: list[str]
     rows: list[list[str]]
-    line: int                      # 머리 줄 번호 (1부터)
+    line: int                      # header line number (from 1)
     row_lines: list[int] = field(default_factory=list)
 
     def dicts(self) -> list[dict[str, str]]:
@@ -40,11 +40,11 @@ class Table:
 @dataclass
 class Requirement:
     id: str
-    level: str | None              # 필수 | 권장 | 허용 | 미정의 | None (표시 없음)
+    level: str | None              # 필수 | 권장 | 허용 | 미정의 | None (unmarked)
     text: str
     section: int
     line: int
-    refs: list[str] = field(default_factory=list)   # 문장 안에서 인용한 다른 요구사항 ID
+    refs: list[str] = field(default_factory=list)   # IDs of other requirements cited in the sentence
 
 
 @dataclass
@@ -74,7 +74,7 @@ class Spec:
 
 
 def clean(cell: str) -> str:
-    """표 칸의 Markdown 장식을 걷어 낸다 (굵게, 코드, 이스케이프)."""
+    """Strip Markdown decoration from table cells (bold, code, escapes)."""
     c = cell.strip().replace("\\~", "~").replace("\\|", "|")
     c = re.sub(r"\*\*(.+?)\*\*", r"\1", c)
     return c.strip()

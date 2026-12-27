@@ -1,4 +1,4 @@
-// P11 시험용 Verilog-2001 원본: non-ANSI 포트, SV 예약어(logic)를 이름으로 씀, `ifdef, 헤더 include
+// P11 test Verilog-2001 original: non-ANSI ports, SV reserved word (logic) used as a name, `ifdef, header include
 module acc (clk, rst, logic, en, sum);
   input clk;
   input rst;

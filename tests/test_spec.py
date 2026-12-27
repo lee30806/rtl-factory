@@ -1,4 +1,4 @@
-"""P3: SPEC 파서, Block Top L1 생성."""
+"""P3: SPEC parser, Block Top L1 generation."""
 import pytest
 
 from pipeline.ir.model import Module
@@ -74,7 +74,7 @@ def test_missing_interface_table_is_an_error():
         block_top_l1(parse(MINI.split("## 3.")[0]))
 
 
-# ---------------------------------------------------------------- 레지스터 맵
+# ---------------------------------------------------------------- register map
 from pipeline.spec.regmap import check as reg_check, cross_check, parse as reg_parse  # noqa: E402
 
 REGS = ROOT / "examples" / "i3c_basic_controller" / "registers.csv"
@@ -86,7 +86,7 @@ def test_i3c_regmap_is_clean_and_matches_spec():
     assert reg_check(fields, {"DAT_DEPTH": 8}, {"DCT": "DAT_DEPTH"}, addr_bits=12) == []
     spec = load(I3C)
     found = cross_check(spec, fields)
-    assert [i.severity for i in found] == ["warning"] and "APB" in found[0].message  # "APB 레지스터로 다룹니다"
+    assert [i.severity for i in found] == ["warning"] and "APB" in found[0].message  # the sentence "handled as an APB register"
 
 
 def _write(tmp_path, rows, name="r.csv"):
@@ -102,7 +102,7 @@ def _write(tmp_path, rows, name="r.csv"):
     (["A,0x0,x,1:0,RW,5,"], "REG_RESET"),
     (["A,0x0,x,0,RX,0,"], "REG_ACCESS"),
     (["A,0x0,x,32:0,RW,0,"], "REG_BITS"),
-    (["A[i],0x100+0x10*i,x,0,RW,0,", "B,0x130,y,0,RW,0,"], "REG_WORD_OVERLAP"),  # A[3]이 0x130
+    (["A[i],0x100+0x10*i,x,0,RW,0,", "B,0x130,y,0,RW,0,"], "REG_WORD_OVERLAP"),  # A[3] is at 0x130
     (["A,0x1000,x,0,RW,0,"], "REG_ADDR_RANGE"),
 ])
 def test_regmap_errors(tmp_path, rows, code):
@@ -128,7 +128,7 @@ def test_regmap_xlsx_and_doc_table(tmp_path):
     assert any("비트(3:1)" in m for m in msgs) and any("CTRL.gone" in m for m in msgs) and any("CTRL.speed" in m for m in msgs)
 
 
-# ---------------------------------------------------------------- SPEC 툴 검사
+# ---------------------------------------------------------------- SPEC tool check
 from pipeline.spec.check import run as check_run  # noqa: E402
 
 TEXT = I3C.read_text()
@@ -168,7 +168,7 @@ def test_checks_catch_spec_defects(edit, expect):
         assert res["gate"] == "fail"
 
 
-# ---------------------------------------------------------------- PDF 변환
+# ---------------------------------------------------------------- PDF conversion
 def _make_pdf(path):
     pymupdf = pytest.importorskip("pymupdf")
     doc = pymupdf.open()
@@ -181,7 +181,7 @@ def _make_pdf(path):
             page.insert_text((40, y), f"{n}. {titles[n - 1]}", fontsize=14, fontname="korea")
             page.insert_text((40, y + 20), f"{n}번 섹션의 본문 문장입니다.", fontsize=10, fontname="korea")
             y += 60
-        if p == 0:  # 2번 섹션 아래에 선으로 그린 표
+        if p == 0:  # table drawn with lines under section 2
             x0, y0, w, h = 40, 320, 120, 20
             for r in range(3):
                 for c in range(3):
@@ -201,7 +201,7 @@ def test_pdf_conversion_template_headings_and_table(tmp_path):
     rep = r["report"]
     assert rep["template_matched"] == 10 and rep["toc_check"]["ratio"] == 1.0
     assert rep["tables"] == 1 and "| 도메인 | clk | rst_n |" in r["markdown"]
-    assert "머리말" not in r["markdown"]  # 쪽마다 반복되는 머리말은 뺌
+    assert "머리말" not in r["markdown"]  # headers repeated on each page are removed
     assert "## 2. 클럭, 리셋, 전력" in r["markdown"] and "5번 섹션의 본문 문장입니다." in r["markdown"]
 
 
@@ -214,7 +214,7 @@ def test_i3c_pdf_headings_match_toc():
     assert r["report"]["toc_check"]["ratio"] >= 0.95 and r["report"]["tables"] > 20 and r["report"]["figures"] >= 15
 
 
-# ---------------------------------------------------------------- 타이밍 다이어그램
+# ---------------------------------------------------------------- timing diagrams
 import json as _json  # noqa: E402
 import sys as _sys  # noqa: E402
 from pathlib import Path  # noqa: E402
@@ -238,13 +238,13 @@ def test_waveform_convert_cache_and_lint(tmp_path):
     img.write_bytes(b"\x89PNG fake image bytes")
     r1 = convert(img, _cfg(WAVE), tmp_path / "cache")
     assert r1["issues"] == [] and not r1["cached"] and Path(r1["render"]).exists()
-    r2 = convert(img, _cfg({"signal": []}), tmp_path / "cache")   # 같은 그림·모델이면 에이전트를 부르지 않음
+    r2 = convert(img, _cfg({"signal": []}), tmp_path / "cache")   # same figure and model: the agent is not called
     assert r2["cached"] and r2["wavejson"] == WAVE
-    img.write_bytes(b"\x89PNG changed")                            # 그림이 바뀌면 다시 변환
+    img.write_bytes(b"\x89PNG changed")                            # a changed figure is converted again
     bad = {"signal": [{"name": "clk", "wave": "p...."}, {"name": "req", "wave": "01"}]}
     r3 = convert(img, _cfg(bad), tmp_path / "cache")
     assert not r3["cached"] and any("사이클 수가 다름" in i for i in r3["issues"])
-    assert len(list((tmp_path / "cache").glob("*.json"))) == 1     # 실패한 결과는 캐시하지 않음
+    assert len(list((tmp_path / "cache").glob("*.json"))) == 1     # failed results are not cached
 
 
 def test_waveform_annotations():
@@ -263,7 +263,7 @@ def test_waveform_annotations():
     assert ("warning", "WAVE_SCENARIO", "Figure 3") in codes and ("error", "WAVE_TAG", "Figure 4") in codes
 
 
-# ---------------------------------------------------------------- LLM 검사
+# ---------------------------------------------------------------- LLM check
 def _qcfg(mode, questions=None):
     return AgentConfig("fake", "Test", "fake", [_sys.executable, FAKE], "m1",
                        env={"FAKE_MODE": mode, "FAKE_QUESTIONS": _json.dumps(questions or {})}, timeout_s=60)
@@ -298,7 +298,7 @@ def _reset_codes(text):
 
 
 def test_sync_reset_same_cycle_phrasing_is_flagged():
-    """동기 리셋에서 "rst=1인 동안 출력=0"은 리셋이 걸린 그 사이클을 요구해 레지스터 출력으로 지킬 수 없다 (P8 CRC-E01, P8a COBS-E01)."""
+    """In synchronous reset, "output=0 while rst=1" demands the very cycle reset is applied, which a registered output cannot satisfy (P8 CRC-E01, P8a COBS-E01)."""
     text = (ROOT / "tests" / "golden" / "axis_cobs_decode" / "block_spec.md").read_text()
     assert _reset_codes(text) == []
     bad = text.replace("rst=1을 본 다음 클럭부터 rst=1인 동안", "rst=1인 동안", 1)
@@ -307,7 +307,7 @@ def test_sync_reset_same_cycle_phrasing_is_flagged():
 
 
 def test_multi_clock_reset_usage_condition_is_required():
-    """클럭이 다른 리셋 도메인이 둘 이상이면 모든 리셋을 함께 거는 사용 조건 문장이 있어야 한다 (P11 axis_async_fifo)."""
+    """With two or more reset domains of different clocks there must be a usage condition sentence applying all resets together (P11 axis_async_fifo)."""
     text = (ROOT / "tests" / "fixtures" / "multiclock" / "mc_top.spec.md").read_text()
     assert [c for c, _ in _reset_codes(text)] == ["MULTI_RESET_USAGE"]
     line = next(ln for ln in text.splitlines() if ln.startswith("- MC-"))
@@ -378,7 +378,7 @@ NORESET_SPEC = """# sh8 SPEC
 
 
 def test_initial_value_without_reset_is_an_error():
-    """리셋 없는 도메인의 출력에 초기값을 정하면 어떤 RTL도 만족할 수 없다 (RTLLM right_shifter, square_wave)."""
+    """Fixing initial values for outputs of a domain without reset cannot be satisfied by any RTL (RTLLM right_shifter, square_wave)."""
     res = check_run(parse(NORESET_SPEC))
     hit = [i for i in res["issues"] if i["code"] == "INIT_NO_RESET"]
     assert len(hit) == 1 and "SH-02" in hit[0]["message"] and res["gate"] == "fail"
@@ -387,8 +387,8 @@ def test_initial_value_without_reset_is_an_error():
 
 
 def test_spec_l1_with_inout_passes_gate_without_tristate_block():
-    """SPEC 표에서 만든 L1에는 블록이 없으므로 "inout은 tristate 블록 하나가 맡음"(V2)을 SPEC 게이트에서 보지 않는다
-    (2026-10-22 od_top: SpecWriter의 맞는 SPEC이 이 규칙으로 실패)."""
+    """L1 made from SPEC tables has no blocks, so "one tristate block handles inout" (V2) is not checked at the SPEC gate
+    (2026-10-22 od_top: a correct SPEC of the SpecWriter failed on this rule)."""
     from pipeline.importer import spec_tables
     top = _json.loads((ROOT / "tests" / "fixtures" / "port" / "inout" / "ported" / "od_top.ir.json").read_text())
     text = "# od_top SPEC\n\n" + spec_tables.tables_md(top)
@@ -398,12 +398,12 @@ def test_spec_l1_with_inout_passes_gate_without_tristate_block():
 
 
 def test_reset_sync_conflict_between_table_and_text():
-    """2절 표의 리셋 동기 여부와 5~9절 문장이 어긋나면 오류 (ChipVerilog register_file: 표는 비동기, 9절은 동기 구현·비동기 금지)."""
-    text = (ROOT / "tests" / "golden" / "axis_cobs_decode" / "block_spec.md").read_text()   # 2절: 동기 리셋
+    """Error if the reset synchrony of the section 2 table contradicts sentences of sections 5-9 (ChipVerilog register_file: table asynchronous, section 9 synchronous implementation and no asynchronous)."""
+    text = (ROOT / "tests" / "golden" / "axis_cobs_decode" / "block_spec.md").read_text()   # section 2: synchronous reset
     codes = lambda t: [i["code"] for i in check_run(parse(t))["issues"] if i["code"] == "RESET_SYNC_CONFLICT"]  # noqa: E731
     assert codes(text) == []
     ok = text.replace("## 10.", "### 금지 사항\n- 비동기 리셋 사용 (rst는 clk에 동기해서만 쓴다)\n\n## 10.", 1)
-    assert codes(ok) == []   # 표와 같은 방향
+    assert codes(ok) == []   # same direction as the table
     bad = text.replace("### 금지 사항", "- 리셋은 비동기 리셋으로 구현한다.\n\n### 금지 사항", 1)
     assert codes(bad) == ["RESET_SYNC_CONFLICT"]
     bad2 = text.replace("## 10.", "### 금지 사항\n- 동기 리셋 사용\n\n## 10.", 1)

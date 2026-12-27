@@ -43,10 +43,10 @@ def test_validator_issues():
     ("if (s_valid && byte_cnt == 8'd1) state_d = IDLE", "blocks/k_fsm/transitions/tr3", "lint_fragment"),
     ("logic [7:0] byte_cnt;", "signals/byte_cnt", "lint_fragment"),
     ("state_q <= IDLE;", "blocks/k_fsm/reset_state", "lint_fragment"),
-    ("pkt_valid <= 1'b0;", "ports/pkt_valid", "interface_change"),   # 리셋값이 동결된 L1에 있음
-    ("always_ff @(posedge clk", "blocks/k_fsm", "lint_skeleton"),     # Emitter가 쓴 줄
+    ("pkt_valid <= 1'b0;", "ports/pkt_valid", "interface_change"),   # the reset value is in the frozen L1
+    ("always_ff @(posedge clk", "blocks/k_fsm", "lint_skeleton"),     # line written by the Emitter
     ("module pkt_parser", None, "lint_skeleton"),
-    ("input  logic [7:0] s_data", "ports/s", "interface_change"),   # 포트 타입 자체는 L1
+    ("input  logic [7:0] s_data", "ports/s", "interface_change"),   # the port type itself is L1
 
 ])
 def test_lint_lines_map_to_ir_nodes(text, node, type_):
@@ -85,7 +85,7 @@ def test_instance_pins_map_to_connections():
     (c,) = classify_findings([f], {"pkt_rx_top": top.sourcemap}, {"pkt_rx_top": "module"})
     assert (c.type, c.node) == ("lint_fragment", "connections/c2")
     (c,) = classify_findings([f], {"pkt_rx_top": top.sourcemap}, {"pkt_rx_top": "block_top"})
-    assert c.type == "interface_change"  # block_top의 연결은 동결 범위
+    assert c.type == "interface_change"  # block_top connections are in the freeze scope
 
 
 def test_patch_rejections():
@@ -115,7 +115,7 @@ def test_parse_verilator_messages():
 
 @pytest.mark.skipif(not shutil.which("verilator"), reason="verilator 없음")
 def test_e1_lint_bug_is_traced_to_fragment_and_fixed_by_patch(tmp_path):
-    # Validator를 거치지 않은 폭 버그를 E1이 잡고, Classifier가 조각 노드로 되돌리고, patch로 고친다.
+    # E1 catches a width bug that did not go through the Validator, the Classifier maps it back to the fragment node, and a patch fixes it.
     bad = copy.deepcopy(RAW)
     k = next(b for b in bad["blocks"] if b["id"] == "k_cnt")
     good_body, k["body"] = k["body"], k["body"].replace("byte_cnt <= s_data;", "byte_cnt <= {s_data, 1'b0};")

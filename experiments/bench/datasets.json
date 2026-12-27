@@ -1,12 +1,12 @@
 {
- "_note": "rtl-factory 평가 데이터셋 4종 (2026-11-13 확정). VeriReason은 SFT/GRPO 학습 데이터라 평가에서 뺐다. 경로는 저장소 루트 기준. exclude는 정답 자체가 공식 채점을 통과하지 못하거나 채점이 불가능한 문제(어떤 후보도 통과할 수 없음)로, run_bench가 기본으로 뺀다 (--include-defects로 포함). flagged는 채점 기준에 주의가 필요하지만 평가에 넣는 문제다.",
+ "_note": "4 rtl-factory evaluation datasets (fixed 2026-11-13). VeriReason is SFT/GRPO training data, so removed from evaluation. Paths are relative to the repository root. exclude lists problems whose reference itself does not pass official grading or cannot be graded (no candidate can pass); run_bench excludes them by default (--include-defects includes them). flagged are problems whose grading criterion needs care but are evaluated.",
  "rtllm": {
   "loader": "rtllm",
   "dataset": "build/datasets/RTLLM",
   "subset": "all",
   "count": 50,
-  "grader": "원본 testbench.v (iverilog -g2012 -DSYNTHESIS)",
-  "role": "기초 역량·회귀 검사 (포화 벤치마크)",
+  "grader": "original testbench.v (iverilog -g2012 -DSYNTHESIS)",
+  "role": "basic ability and regression check (saturated benchmark)",
   "exclude": {},
   "flagged": {}
  },
@@ -15,15 +15,15 @@
   "dataset": "build/cvdp_datasets/cvdp_chipverilog.jsonl",
   "raw": "build/datasets/ChipVerilog",
   "count": 64,
-  "grader": "build/datasets/ChipVerilog/tools/formal_equivalence.py verify (자체 검사 TB 시뮬 또는 Yosys 등가)",
-  "role": "계층 분해·하위 셀 재사용 (OR1200, FPU, MIPS-16, I2C, CORDIC)",
-  "selfgrade": "정답을 후보로 넣어 공식 도구로 채점한 결과 (scratch cv_selfgrade, 2026-11-13): 54 pass, reference_fail 2, equivalence_error 3, compile_fail 5 (double_fpu의 `output reg x; reg x;` 중복 선언은 Verilog-2005 정답에서만 나고 후보는 통과하므로 결함 아님)",
+  "grader": "build/datasets/ChipVerilog/tools/formal_equivalence.py verify (self-checking TB simulation or Yosys equivalence)",
+  "role": "hierarchical decomposition and sub-cell reuse (OR1200, FPU, MIPS-16, I2C, CORDIC)",
+  "selfgrade": "result of grading the reference as candidate with the official tool (scratch cv_selfgrade, 2026-11-13): 54 pass, reference_fail 2, equivalence_error 3, compile_fail 5 (the duplicate declaration `output reg x; reg x;` of double_fpu fails only in the Verilog-2005 reference; candidates pass, so not a defect)",
   "exclude": {
-   "cvdp_chipverilog_rotator_0002": "정답 rotator.v:178이 iverilog에서 컴파일되지 않음 (reference_fail)",
-   "cvdp_chipverilog_signed_shifter_0003": "정답 signed_shifter.v:178이 iverilog에서 컴파일되지 않음 (reference_fail)",
-   "cvdp_chipverilog_instruction_mem_0024": "ROM($mem_v2)이 있어 공식 등가 검사가 돌지 않음 (equivalence_error, 정답도 실패)",
-   "cvdp_chipverilog_or1200_cfgr_0028": "case 표가 ROM으로 바뀌어 공식 등가 검사가 돌지 않음 (equivalence_error, 정답도 실패)",
-   "cvdp_chipverilog_or1200_lsu_0050": "case 표가 ROM으로 바뀌어 공식 등가 검사가 돌지 않음 (equivalence_error, 정답도 실패)"
+   "cvdp_chipverilog_rotator_0002": "reference rotator.v:178 does not compile in iverilog (reference_fail)",
+   "cvdp_chipverilog_signed_shifter_0003": "reference signed_shifter.v:178 does not compile in iverilog (reference_fail)",
+   "cvdp_chipverilog_instruction_mem_0024": "has a ROM ($mem_v2), so the official equivalence check does not run (equivalence_error, the reference fails too)",
+   "cvdp_chipverilog_or1200_cfgr_0028": "the case table becomes a ROM, so the official equivalence check does not run (equivalence_error, the reference fails too)",
+   "cvdp_chipverilog_or1200_lsu_0050": "the case table becomes a ROM, so the official equivalence check does not run (equivalence_error, the reference fails too)"
   },
   "flagged": {
    "stub_graded": [
@@ -43,10 +43,10 @@
     "cvdp_chipverilog_or1200_rf_0058",
     "cvdp_chipverilog_or1200_top_0061"
    ],
-   "stub_graded_note": "정답의 하위 모듈(RAM 매크로 or1200_spram_*, or1200_amultp2_32x32, *_sub)이 데이터셋에 없어 공식 도구가 1비트/동작 스텁으로 바꿔 채점한다. 결과의 stub_modules와 lessons(채점 결함)에 남는다",
-   "config_macro_note": "30문제는 프롬프트가 말하는 `ifdef 구성 매크로가 제공 or1200_defines.v에서 주석 처리되어 있다. 정답은 정의되지 않은 쪽 구성이며 to_spec.config_macros가 LESSON으로 알리고 SPEC 규칙이 그 구성을 고르게 한다",
+   "stub_graded_note": "submodules of the reference (RAM macros or1200_spram_*, or1200_amultp2_32x32, *_sub) are missing from the dataset, so the official tool grades with 1-bit/behavioral stubs instead. Remains in stub_modules and lessons (grading defects) of the results",
+   "config_macro_note": "in 30 problems the `ifdef configuration macro the prompt mentions is commented out in the provided or1200_defines.v. The reference uses the undefined-side configuration; to_spec.config_macros reports it as LESSON and the SPEC rules make that configuration be chosen",
    "header_defect": {
-    "cvdp_chipverilog_or1200_top_0061": "원본 description.txt의 모듈 선언이 선언되지 않은 파라미터 ppic_ints를 포트 폭에 쓴다 (input [ppic_ints-1:0] pic_ints_i). 정답은 parameter ppic_ints = `OR1200_PIC_INTS. 헤더 추출(slang)이 TypoIdentifier로 거부해 rtl-factory는 SPEC 실패로 끝난다. 단독 생성은 파라미터를 스스로 선언하면 통과할 수 있어 엔진 간 비교에서 주석을 단다"
+    "cvdp_chipverilog_or1200_top_0061": "the module declaration of the original description.txt uses the undeclared parameter ppic_ints in port width (input [ppic_ints-1:0] pic_ints_i). The reference has parameter ppic_ints = `OR1200_PIC_INTS. Header extraction (slang) rejects it with TypoIdentifier, so rtl-factory ends with SPEC failure. Standalone generation can pass by declaring the parameter itself, so annotate in cross-engine comparison"
    },
    "print_only_tb": [
     "cvdp_chipverilog_if_stage_0018",
@@ -54,7 +54,7 @@
     "cvdp_chipverilog_register_file_0026",
     "cvdp_chipverilog_or1200_top_0061"
    ],
-   "print_only_tb_note": "정답 디렉터리에 TB가 있지만 실패 판정 문구가 없어 공식 도구가 판정에 쓰지 않고 등가 검사로 넘긴다 (tb_is_self_checking). 외부 TB 보정·Repair 근거에서 뺀다. 자체 검사 TB가 있는 12문제가 ChipVerilog-TB 트랙이다"
+   "print_only_tb_note": "a TB exists in the reference directory but has no failure verdict phrase, so the official tool does not use it for the verdict and goes to equivalence checking (tb_is_self_checking). Excluded from external TB correction and Repair evidence. The 12 problems with self-checking TBs are the ChipVerilog-TB track"
   }
  },
  "realbench": {
@@ -71,20 +71,20 @@
    "sdc": 15,
    "aes": 8
   },
-  "grader": "원본 verification/ Verilator TB (*_testbench.sv + *_stimulus_gen.sv + *_ref.sv): 'Hint: Output ... mismatches' 없음. JasperGold 형식 검증은 하지 않음",
-  "prompt": "원본 <모듈>.md 본문 그대로 (problems.jsonl이 붙이는 defines 문서와 pymtl 변환본의 추가 안내문은 넣지 않음). 그림 77장(본문 링크 75장 + sd_cmd_master 미링크 2장)은 figures/로 SPEC 작성자에게 첨부하며 누락 시 원본 저장소에서 자동 복구",
-  "role": "산업 IP·멀티모달 명세 (블록도·FSM 그림), 시스템 레벨 통합",
+  "grader": "original verification/ Verilator TB (*_testbench.sv + *_stimulus_gen.sv + *_ref.sv): no 'Hint: Output ... mismatches'. JasperGold formal verification not done",
+  "prompt": "original <module>.md body as is (the defines document appended by problems.jsonl and the additional guidance of the pymtl converted version are not included). 77 figures (75 linked in text + 2 unlinked sd_cmd_master) are attached to the SPEC writer as figures/, restored automatically from the original repository if missing",
+  "role": "industrial IP and multimodal specifications (block and FSM figures), system-level integration",
   "exclude": {},
   "flagged": {
    "conv_defects": {
-    "cvdp_realbench_system_e203_cpu_top_0064": "변환본 top_module이 'configuration'으로 틀림: original_id와 정답 포트로 헤더를 만든다"
+    "cvdp_realbench_system_e203_cpu_top_0064": "converted top_module is wrongly 'configuration': the header is made from original_id and the reference ports"
    }
   }
  },
  "cvdp": {
   "loader": "cvdp",
   "raw": "build/datasets/CVDP_raw",
-  "version": "cvdp_v1.1.0 (code_generation JSONL 6개: nonagentic, agentic, agentic_heavy × commercial/no_commercial)",
+  "version": "cvdp_v1.1.0 (6 code_generation JSONL: nonagentic, agentic, agentic_heavy × commercial/no_commercial)",
   "cids": [
    "cid003",
    "cid005"
@@ -97,12 +97,12 @@
    "cid003_agentic_heavy": 7,
    "cid005_agentic_heavy": 6
   },
-  "grader": "공식 하니스(src/test_runner.py, cocotb + Icarus)를 Docker 없이 실행. .env의 /code,/src를 채점 디렉터리로 바꿈",
-  "header": "공개본에 정답 RTL이 없고 프롬프트에 모듈 헤더가 있는 문제는 8개뿐이다. 나머지는 HeaderWriter 에이전트가 프롬프트·제공 문서만 보고 헤더를 쓴다 (테스트는 보지 않음)",
-  "role": "에이전틱 산업 벤치마크 표준 지표 (pass@1)",
+  "grader": "run the official harness (src/test_runner.py, cocotb + Icarus) without Docker. Replace /code and /src of .env with the grading directory",
+  "header": "the public release has no reference RTL and only 8 problems have a module header in the prompt. For the rest the HeaderWriter agent writes the header from prompt and provided documents only (tests not looked at)",
+  "role": "standard metric of agentic industrial benchmark (pass@1)",
   "exclude": {
-   "cvdp_agentic_poly_decimator_0001": "하니스 src/.env가 없어 TOPLEVEL을 알 수 없음",
-   "cvdp_agentic_heavy_i2c_0007": "하니스 src/.env가 없어 TOPLEVEL을 알 수 없음"
+   "cvdp_agentic_poly_decimator_0001": "no harness src/.env, so TOPLEVEL is unknown",
+   "cvdp_agentic_heavy_i2c_0007": "no harness src/.env, so TOPLEVEL is unknown"
   },
   "flagged": {}
  }

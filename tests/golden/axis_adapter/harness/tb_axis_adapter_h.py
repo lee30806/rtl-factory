@@ -1,4 +1,4 @@
-"""axis_adapter (32비트 → 8비트): 생성된 하니스 + 손으로 쓴 참조 모델 (Verifier 역할). SPEC과 L1만 본다."""
+"""axis_adapter (32-bit → 8-bit): generated harness + hand-written reference model (Verifier role). Looks only at SPEC and L1."""
 import random
 
 import cocotb
@@ -8,7 +8,7 @@ LANES = 4
 
 
 class Model:
-    """ADP-01, 02, 03, 04: 입력 비트의 유효 바이트를 낮은 쪽부터 낸다."""
+    """ADP-01, 02, 03, 04: emit the valid bytes of the input beat from the low end."""
 
     def on_input(self, stream, t):
         n = max(i + 1 for i in range(LANES) if (t["s_axis_tkeep"] >> i) & 1)

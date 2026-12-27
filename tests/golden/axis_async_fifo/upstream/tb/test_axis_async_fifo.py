@@ -450,7 +450,7 @@ async def run_test_overflow(dut):
 
     tb = TB(dut)
 
-    depth = int(dut.DEPTH.value)  # cocotb 2 호환 (이식 시험에서 수정)
+    depth = int(dut.DEPTH.value)  # cocotb 2 compatibility (changed in the porting test)
     byte_lanes = tb.source.byte_lanes
 
     await tb.reset()
@@ -511,7 +511,7 @@ async def run_test_oversize(dut):
 
     tb = TB(dut)
 
-    depth = int(dut.DEPTH.value)  # cocotb 2 호환 (이식 시험에서 수정)
+    depth = int(dut.DEPTH.value)  # cocotb 2 compatibility (changed in the porting test)
     byte_lanes = tb.source.byte_lanes
 
     await tb.reset()

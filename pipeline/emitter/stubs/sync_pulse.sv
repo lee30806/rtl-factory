@@ -1,7 +1,7 @@
-// 임시 표준 펄스 동기화 셀. 사내 표준 셀 이름과 포트를 받으면 바꾼다 (P0 자료).
-// 보내는 쪽: d가 1인 src_clk 에지마다 tog를 뒤집는다. 받는 쪽: tog를 2단으로 동기화하고(s1, s2),
-// 한 단 더 늦춘 값(s3)과 다르면 q = 1 (dst_clk 한 주기). 펄스 간격은 느린 쪽 클럭 3주기 이상이어야 한다.
-// 리셋은 양쪽 모두 active-low (0으로). ASYNC_RST=1이면 비동기, 0이면 동기 (설계의 리셋 방식을 따름).
+// Temporary standard pulse synchronizer cell. Replace when the in-house standard cell name and ports are received (P0 material).
+// Sender: flip tog at every src_clk edge where d is 1. Receiver: synchronize tog in 2 stages (s1, s2),
+// and q = 1 (one dst_clk cycle) if it differs from the value delayed one more stage (s3). Pulses must be at least 3 cycles of the slower clock apart.
+// Reset is active-low on both sides (to 0). Asynchronous if ASYNC_RST=1, synchronous if 0 (follows the design reset style).
 module sync_pulse #(
   parameter bit ASYNC_RST = 1'b1
 ) (

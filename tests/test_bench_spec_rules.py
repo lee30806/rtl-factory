@@ -1,4 +1,4 @@
-"""벤치 SPEC의 원문 보존 규칙: 원문 부록, 출력 미정의 금지, 원문 커버리지, 이름 붙은 레지스터, 디코드 표의 포트 참조."""
+"""Original-preserving rules of bench SPECs: original text appendix, ban on undefined outputs, original coverage, named registers, port references in decode tables."""
 from __future__ import annotations
 
 import sys
@@ -110,7 +110,7 @@ def test_appendix_is_not_parsed_and_is_idempotent():
     s = parse(once)
     assert "FR-X-99" not in {r.id for r in s.requirements} and not any(q["id"] == "Q-77" for q in s.questions)
     assert len(s.sections) == 10 and strip_prompt_appendix(once).rstrip() == spec.rstrip()
-    # 부록이 붙은 SPEC도 검사기를 그대로 통과한다
+    # a SPEC with the appendix passes the checker as is
     assert check_run(s)["gate"] == check_run(parse(spec))["gate"]
 
 
@@ -127,7 +127,7 @@ def test_undefined_output_exempts_reset_port_and_quoted_prompt():
             '- EXC-04 미정의: dout 값 (원문 "dout is undefined")\n')
     top = {**TOP_L1, "domains": [{"reset": {"port": "wrstn"}}]}
     errs = undefined_output_errors(spec, top, "Writing while   busy is undefined.")
-    assert len(errs) == 1 and "EXC-04" in errs[0]   # 원문에 없는 인용은 예외가 아니다
+    assert len(errs) == 1 and "EXC-04" in errs[0]   # a quote not in the original is not an exception
 
 
 def test_prompt_coverage_and_named_registers():
@@ -137,11 +137,11 @@ def test_prompt_coverage_and_named_registers():
     assert named_registers(prompt) == ["count_ready_0", "exponent_3", "sign_20", "sum_2"]
     spec = "# t SPEC\n- REQ-01 (필수) wb_dat_o는 prer[15:8]과 같다.\n- REQ-02 (필수) data_in는 입력이다.\n"
     cov = prompt_coverage(prompt, spec, "t")
-    assert "1'b1" not in cov["missing"] and "data_in[31:0]" not in cov["missing"]   # 1비트 리터럴 제외, 전체 폭 표기는 이름으로 인정
+    assert "1'b1" not in cov["missing"] and "data_in[31:0]" not in cov["missing"]   # 1-bit literals excluded, full-width notation accepted as the name
     assert {"sum_2", "0x01", "ctr[7]", "sr[4:2]", "a_is_zero"} <= set(cov["missing"]) and cov["ratio"] < 0.8
     assert coverage_errors(prompt, spec, "t") and "PROMPT_COVERAGE" in coverage_errors(prompt, spec, "t")[0]
-    assert coverage_errors(prompt, with_prompt_appendix(spec, prompt), "t")   # 부록은 커버리지로 치지 않는다
-    assert coverage_errors("short a_b", spec, "t") == []                         # 토큰이 적으면 검사하지 않는다
+    assert coverage_errors(prompt, with_prompt_appendix(spec, prompt), "t")   # the appendix does not count as coverage
+    assert coverage_errors("short a_b", spec, "t") == []                         # not checked if there are few tokens
 
 
 def test_bench_spec_check_reports_coverage_once_and_undefined_always(tmp_path: Path):
@@ -157,7 +157,7 @@ def test_bench_spec_check_reports_coverage_once_and_undefined_always(tmp_path: P
 
 
 def test_every_spec_reader_gets_the_reading_guide():
-    """spec.md를 입력으로 받는 모든 역할 과제가 docs/SPEC 읽기 안내.md를 spec_guide.md로 함께 받는다."""
+    """Every role task that takes spec.md also gets the SPEC reading guide in docs/ as spec_guide.md."""
     from pipeline.agents import arbiter, architect, author, repair, sim_model, verifier
     from pipeline.agents.task import SPEC_GUIDE
 

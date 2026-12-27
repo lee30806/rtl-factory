@@ -6,10 +6,10 @@ __pycache__
 build/
 *.egg-info/
 
-# cocotb 결과 파일
+# cocotb result files
 tests/sim/*.result.xml
 results.xml
 
-# 에이전트 도구 기록과 refsim 작업 파일
+# agent tool logs and refsim work files
 .tools.log
 .refsim/

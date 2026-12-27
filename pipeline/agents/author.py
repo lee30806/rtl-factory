@@ -1,9 +1,9 @@
-"""Author 에이전트: 동결된 L1과 SPEC 해당 부분을 받아 자기 모듈의 L2, L3를 쓴다.
+"""Author agent: receives the frozen L1 and the relevant part of the SPEC and writes L2 and L3 of its module.
 
-볼 수 있는 것: SPEC, 동결된 L1, (자식 모듈이 있으면) 자식의 L1, IR 안내서와 일반 예시. 다른 후보의 산출물은 보지 못한다.
-쓸 수 있는 것: `out/<module>.ir.json` 하나.
-종료 게이트: Validator V1~V10 통과와 동결 L1 일치, 정해진 조각 언어(`lang`). 실패하면 오류를 붙여 재시도한다.
-조각 언어는 스케줄러가 후보마다 정한다 (`sv` 또는 `py`, config/roles.json의 author.langs).
+What it can see: SPEC, frozen L1, (if there are child modules) child L1, IR guide and general examples. It does not see outputs of other candidates.
+What it can write: only `out/<module>.ir.json`.
+Exit gate: pass Validator V1~V10, match the frozen L1, use the given fragment language (`lang`). On failure it retries with the errors attached.
+The scheduler sets the fragment language per candidate (`sv` or `py`, author.langs in config/roles.json).
 """
 from __future__ import annotations
 
@@ -91,7 +91,7 @@ def out_rel(module: str) -> str:
 
 def make_task(name: str, l1: dict, spec: str | Path, children: dict[str, dict] | None = None, lang: str = "sv",
               contracts: list[dict] | None = None) -> Task:
-    """contracts: 이 모듈이 한쪽 끝인 하위 모듈 사이 연결의 계약 (`architect.contracts_for`)."""
+    """contracts: contracts of connections between child modules where this module is one end (`architect.contracts_for`)."""
     module = l1["module"]
     inputs: dict = {"l1.json": json.dumps(l1, ensure_ascii=False, indent=1), "spec.md": Path(spec),
                     "spec_guide.md": SPEC_GUIDE, "guide.md": GUIDE}
@@ -111,7 +111,7 @@ def make_task(name: str, l1: dict, spec: str | Path, children: dict[str, dict] |
 
 
 def check(l1: dict, children: dict[str, dict] | None = None, lang: str = "sv"):
-    """종료 게이트: 저장소의 Validator(작업 디렉터리의 사본이 아님)와 원본 L1로 판정한다."""
+    """Exit gate: judged by the repository's Validator (not the copy in the work directory) and the original L1."""
     def _check(work: Path) -> list[str]:
         try:
             raw = json.loads((work / out_rel(l1["module"])).read_text(encoding="utf-8"))

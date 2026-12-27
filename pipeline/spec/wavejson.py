@@ -1,11 +1,11 @@
-"""WaveJSON을 사이클 단위로 펼치고 정답과 비교한다.
+"""Expand WaveJSON per cycle and compare with the answer.
 
-비교 규칙
-- 신호는 이름으로 짝짓는다 (대소문자, 공백 무시).
-- 각 사이클의 상태와 데이터 라벨이 모두 같아야 일치로 본다.
-- '.', '|'는 직전 사이클 유지. h/H→1, l/L→0, P→p, N→n, '2'~'9'→'=' (색 차이는 무시).
-- period가 정수 k이면 문자 하나가 k 사이클. phase는 무시한다.
-- 정답에 있는데 예측에 없는 신호는 모든 사이클을 불일치로 센다.
+Comparison rules
+- Signals are paired by name (case and whitespace ignored).
+- A match requires the state and data label of every cycle to be equal.
+- '.', '|' hold the previous cycle. h/H→1, l/L→0, P→p, N→n, '2'~'9'→'=' (color differences ignored).
+- If period is integer k one character is k cycles. phase is ignored.
+- Signals in the answer but not in the prediction count as mismatched in every cycle.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ _DATA_STATES = set("=23456789")
 
 
 def parse_wavejson(text: str) -> dict:
-    """JSON 또는 따옴표 없는 키를 쓴 WaveDrom 관용 표기를 읽는다."""
+    """Read JSON or the WaveDrom idiom with unquoted keys."""
     try:
         return json.loads(text)
     except json.JSONDecodeError:
@@ -28,12 +28,12 @@ def parse_wavejson(text: str) -> dict:
     try:
         return json.loads(fixed)
     except json.JSONDecodeError:
-        # 작은따옴표 문자열. 8'hA5 같은 라벨이 있으면 여기서도 실패할 수 있다.
+        # single-quoted strings. Labels like 8'hA5 can make this fail too.
         return json.loads(fixed.replace("'", '"'))
 
 
 def flatten(wj: dict) -> dict[str, dict]:
-    """그룹(배열)과 빈 spacer({})를 걷어내고 이름 → 신호 사전을 만든다."""
+    """Strip groups (arrays) and empty spacers ({}) and build a name → signal dict."""
     out: dict[str, dict] = {}
 
     def walk(items):
@@ -52,7 +52,7 @@ def norm_name(name: str) -> str:
 
 
 def expand(sig: dict) -> list[tuple[str, str | None]]:
-    """신호 하나를 [(상태, 데이터 라벨)] 사이클 목록으로 펼친다."""
+    """Expand one signal into a cycle list [(state, data label)]."""
     data = sig.get("data", [])
     labels = data.split() if isinstance(data, str) else [str(d) for d in data]
     period = sig.get("period", 1)
@@ -99,12 +99,12 @@ def compare(gt: dict, pred: dict) -> dict:
     }
 
 
-# ---------------------------------------------------------------- 그리기 (원본과 나란히 대조하는 용도)
-CW, RH, X0, Y0, AMP = 48, 36, 90, 20, 18  # 사이클 폭, 행 높이, 파형 시작 x, 첫 행 y, 진폭
+# ---------------------------------------------------------------- drawing (for side-by-side comparison with the original)
+CW, RH, X0, Y0, AMP = 48, 36, 90, 20, 18  # cycle width, row height, waveform start x, first row y, amplitude
 
 
 def render(wj: dict, path: Path) -> None:
-    """WaveJSON을 PNG 타이밍 다이어그램으로 그린다. 변환 결과를 원본 그림과 나란히 놓고 사람이 대조한다."""
+    """Draw WaveJSON as a PNG timing diagram. A person compares the conversion result side by side with the original figure."""
     try:
         import pymupdf
     except ImportError:
@@ -115,7 +115,7 @@ def render(wj: dict, path: Path) -> None:
     doc = pymupdf.open()
     page = doc.new_page(width=X0 + CW * ncyc + 20, height=Y0 + RH * len(sigs) + 10)
     black, grey = (0, 0, 0), (0.75, 0.75, 0.75)
-    for c in range(ncyc + 1):  # 사이클 경계 보조선
+    for c in range(ncyc + 1):  # cycle boundary guide lines
         page.draw_line((X0 + c * CW, Y0 - 8), (X0 + c * CW, Y0 + RH * len(sigs)), color=grey, width=0.5, dashes="[2] 0")
     for r, sig in enumerate(sigs):
         top = Y0 + r * RH + 6

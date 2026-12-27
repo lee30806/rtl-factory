@@ -1,9 +1,9 @@
-"""P11 R1: 원본을 시뮬레이션하기 위한 사본. Verilator가 받지 못하는 구문을 같은 뜻으로 바꾼다 (IR 추출에는 쓰지 않음).
+"""P11 R1: copy of the original for simulation. Constructs Verilator does not accept are replaced with equivalents (not used for IR extraction).
 
-- generate 배열 안 인스턴스를 가리키는 `defparam` (Verilator: "defparam with arrayed instance" 미지원):
-  `defparam` 문장을 지우고, 대상 인스턴스의 파라미터 대입을 배열 원소마다 elaborate한 값을 고르는 조건식으로 바꾼다.
-  예: `leaf #(.V(i)) u_l` + `defparam g[1].u_l.V = 7` → `leaf #(.V((i == 0) ? 0 : (i == 1) ? 7 : 2)) u_l`
-바꾼 파일만 사본을 만들고, R4/R6은 원본 대신 사본을 컴파일한다.
+- `defparam` pointing to instances inside generate arrays (Verilator: "defparam with arrayed instance" unsupported):
+  remove the `defparam` statement and replace the parameter assignment of the target instance with a conditional expression choosing the elaborated value per array element.
+  e.g. `leaf #(.V(i)) u_l` + `defparam g[1].u_l.V = 7` → `leaf #(.V((i == 0) ? 0 : (i == 1) ? 7 : 2)) u_l`
+Copies are made only of changed files, and R4/R6 compile the copy instead of the original.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def _walk(scope, out: list):
 
 
 def _instances(scope, path: list, out: list):
-    """(인스턴스, [(genvar 이름, 값), ...]) — 고른 generate 갈래와 배열 원소 안까지."""
+    """(instance, [(genvar name, value), ...]) — into the chosen generate branches and array elements."""
     for m in scope:
         if m.kind == SK.Instance:
             out.append((m, list(path)))
@@ -47,7 +47,7 @@ def _instances(scope, path: list, out: list):
 
 
 def make(design: Design, out_dir: Path) -> dict[str, str]:
-    """사본이 필요한 파일 → 사본 경로. 필요 없으면 빈 dict."""
+    """Files needing a copy → copy path. Empty dict if not needed."""
     dps: list = []
     _walk(design.top.body, dps)
     arrayed = [d for d in dps if "[" in d.target.hierarchicalPath.rsplit(".", 2)[0]]
@@ -55,7 +55,7 @@ def make(design: Design, out_dir: Path) -> dict[str, str]:
         return {}
     insts: list = []
     _instances(design.top.body, [], insts)
-    edits: dict[str, list[tuple[int, int, str]]] = {}   # 파일 → (시작, 끝, 새 글자) 바이트 위치
+    edits: dict[str, list[tuple[int, int, str]]] = {}   # file → (start, end, new text) byte positions
 
     def add(node, text: str):
         r = design.sm.getFullyOriginalRange(node.sourceRange)
@@ -65,7 +65,7 @@ def make(design: Design, out_dir: Path) -> dict[str, str]:
 
     done_stmt, done_inst = set(), set()
     for d in arrayed:
-        stmt = d.syntax.parent   # DefParam 문장
+        stmt = d.syntax.parent   # DefParam statement
         key = (design.where(stmt.sourceRange.start))
         if key not in done_stmt:
             done_stmt.add(key)

@@ -67,7 +67,7 @@ def unreachable(r):
 
 
 def dead_end(r):
-    blk(r, "k_fsm")["transitions"].pop()  # PAYLOAD에서 나가는 전이 제거
+    blk(r, "k_fsm")["transitions"].pop()  # remove the transition leaving PAYLOAD
 
 
 def double_input(r):
@@ -116,7 +116,7 @@ def test_dead_end_is_warning_not_error():
 
 
 def test_comb_path_summary():
-    # pkt_parser: s_ready는 상수이고 sync_hit는 내부 신호라 출력으로 가는 조합 경로가 없다
+    # pkt_parser: s_ready is a constant and sync_hit an internal signal, so there is no combinational path to outputs
     assert comb_paths(LIB["pkt_parser"], LIB) == set()
     raw = copy.deepcopy(LIB["pkt_parser"].raw)
     blk(raw, "k_hit")["reads"] = ["s_valid", "s_data"]
@@ -137,22 +137,22 @@ def test_v11_frozen_detects_l1_change_but_not_body_change():
 
 
 def test_feedthrough_rule_and_paths():
-    """SPEC 9절의 조합 통과 금지를 읽고, 입력→출력 조합 경로를 찾는다 (P8 회고: E1에서 검토 항목으로)."""
+    """Read the prohibition of combinational pass-through in SPEC section 9 and find input→output combinational paths (P8 retrospective: as a review item at E1)."""
     from pipeline.ir.model import load
     from pipeline.validator.structure import feedthrough_paths, feedthrough_rule
 
     sec = "## 9. 구현 제약\n\n### 금지 사항\n- {}\n\n## 10. 열린 질문\n- 출력 레지스터는 나중에\n"
-    assert feedthrough_rule(sec.format("래치")) is None   # 10절의 문장은 보지 않음
+    assert feedthrough_rule(sec.format("래치")) is None   # sentences of section 10 are not looked at
     assert feedthrough_rule(sec.format("s_axis_* 포트에서 m_axis_* 포트로의 순수 조합 통과 경로")) == [("s_axis_", "m_axis_")]
     assert feedthrough_rule(sec.format("입출력 조합 통과 경로(feedthrough)")) == [("", "")]
     m = load(Path(__file__).parent / "fixtures" / "py" / "py_ops.ir.json")
     paths = feedthrough_paths(m, {}, [("", "")])
-    assert ("a", "sum9") in paths and not any(o in ("acc", "par") for _, o in paths)   # 레지스터 출력은 경로 없음
+    assert ("a", "sum9") in paths and not any(o in ("acc", "par") for _, o in paths)   # registered outputs have no path
     assert feedthrough_paths(m, {}, [("b", "inv")]) == []
 
 
 def test_combinational_loop_across_instances():
-    """하위 모듈 둘이 각자 입력을 출력으로 조합 통과하고 서로 이어 고리를 만들면 V6 조합 루프 (부모 IR에서 잡힘)."""
+    """If two child modules each pass input to output combinationally and are connected into a loop, V6 combinational loop (caught in parent IR)."""
     dom = [{"name": "sys", "clock": "clk", "edge": "pos", "reset": {"port": "rst", "active": "high", "async": False}}]
 
     def thru(name):
@@ -172,7 +172,7 @@ def test_combinational_loop_across_instances():
 
 
 def _cdc_module(blocks, signals, extra_ports=()):
-    """클럭 그룹이 둘(a, b)인 단일 모듈. blocks의 seq는 도메인 b."""
+    """Single module with two clock groups (a, b). seq of blocks is domain b."""
     dom = lambda n: {"name": n, "clock": f"clk_{n}", "edge": "pos", "reset": {"port": f"rst_{n}", "active": "high", "async": True}, "freq_mhz": 100.0}
     ports = [{"name": "din", "dir": "input", "type": "logic [3:0]", "domain": "a"},
               {"name": "en", "dir": "input", "type": "logic", "domain": "a"},
@@ -242,13 +242,13 @@ def test_unmarked_multibit_and_direct_reads_are_still_rejected():
 
 
 def test_enable_from_another_source_and_comb_source_are_rejected():
-    # 허가 신호가 데이터와 다른 클럭(비동기 입력)에서 온 경우
+    # permission signal coming from a clock different from the data (asynchronous input)
     sync = _bseq("sync", ["ext", "q1"], ["q1", "q2"], "q1 <= ext;\nq2 <= q1;")
     mark = [{"signal": "data_a", "method": "qualified", "enable": "q2"}]
     out = _bseq("out", ["q2", "data_a"], ["y"], "if (q2) y <= data_a;", crossing=mark)
     ext = {"name": "ext", "dir": "input", "type": "logic", "domain": None}
     assert _v8_errors(_cdc_module([sync, out], [_breg("q1"), _breg("q2")], [ext]))
-    # 조합 신호를 받는 2단
+    # 2-stage receiving a combinational signal
     comb = {"id": "c", "kind": "comb", "reads": ["en_a"], "writes": ["w"], "body": "w = !en_a;"}
     sync = _bseq("sync", ["w", "q1"], ["q1", "q2"], "q1 <= w;\nq2 <= q1;")
     out = _bseq("out", ["q2"], ["y"], "y <= {4{q2}};")
@@ -257,7 +257,7 @@ def test_enable_from_another_source_and_comb_source_are_rejected():
 
 
 def test_memory_may_be_read_by_comb_but_not_across_domains():
-    """메모리를 comb로 읽는 것(비동기 읽기)은 허용하고, 읽은 값은 읽기 포트 도메인의 신호가 된다."""
+    """Reading memory with comb (asynchronous read) is allowed, and the read value is a signal of the read port domain."""
     from pipeline.validator.structure import v8_domain
 
     def build(dst_domain):

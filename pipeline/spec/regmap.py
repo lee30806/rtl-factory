@@ -1,10 +1,10 @@
-"""레지스터 맵(엑셀 정본, CSV 허용)을 직접 파싱하고 검사한다.
+"""Parse and check the register map (Excel master, CSV allowed) directly.
 
-열: register, offset, field, bits, access, reset, description
-- 같은 (register, offset)이 레지스터 워드 하나다. 한 레지스터가 여러 워드에 걸칠 수 있다.
-- 배열 레지스터는 이름에 `[i]`를 붙이고 offset을 `0x100+0x10*i`처럼 쓴다. 배열 크기는 파라미터에서 가져온다
-  (`<이름>_DEPTH` 또는 `array_depth`로 지정).
-- 문서(Word/PDF) 안의 레지스터 표는 일부 열이 빠진 사본이므로 입력으로 쓰지 않고, 엑셀과 다르면 경고만 한다.
+Columns: register, offset, field, bits, access, reset, description
+- The same (register, offset) is one register word. One register can span several words.
+- Array registers have `[i]` appended to the name and an offset like `0x100+0x10*i`. The array size comes from a parameter
+  (`<name>_DEPTH` or given by `array_depth`).
+- Register tables inside documents (Word/PDF) are copies with some columns missing, so they are not used as input; only a warning if they differ from Excel.
 
     python3 -m pipeline.spec.regmap <registers.xlsx|csv> [--spec spec.md] [--array DCT=DAT_DEPTH]
 """
@@ -27,16 +27,16 @@ WORD_BITS = 32
 
 @dataclass(frozen=True)
 class Field:
-    register: str          # 배열이면 `[i]`를 뗀 이름
+    register: str          # for an array, the name without `[i]`
     array: bool
-    offset: str            # 원문 (식일 수 있음)
+    offset: str            # source text (may be an expression)
     name: str
     hi: int
     lo: int
     access: str
     reset: int | None
     description: str
-    row: int               # 원본 행 번호 (머리가 1)
+    row: int               # source row number (header is 1)
 
     @property
     def width(self) -> int:
@@ -44,7 +44,7 @@ class Field:
 
 
 def read_rows(path: Path) -> list[dict[str, str]]:
-    """엑셀(.xlsx, 첫 시트) 또는 CSV. 열 이름은 소문자로 맞춘다."""
+    """Excel (.xlsx, first sheet) or CSV. Column names are lowercased."""
     if path.suffix.lower() in (".xlsx", ".xlsm"):
         import openpyxl
 
@@ -104,14 +104,14 @@ def _offsets(f: Field, depth: int | None) -> list[int] | None:
     if depth is None:
         depth = 1
     try:
-        return [int(eval(f.offset, {"__builtins__": {}}, {"i": i})) for i in range(depth)]  # 식: 0x100+0x10*i
+        return [int(eval(f.offset, {"__builtins__": {}}, {"i": i})) for i in range(depth)]  # expression: 0x100+0x10*i
     except Exception:
         return None
 
 
 def check(fields: list[Field], params: dict[str, int] | None = None, array_depth: dict[str, str] | None = None,
           addr_bits: int | None = None, where: str = "registers") -> list[SpecIssue]:
-    """오프셋 정렬, 필드 겹침, 워드 겹침(배열 펼친 뒤), 주소 폭."""
+    """Offset alignment, field overlap, word overlap (after array expansion), address width."""
     params, array_depth = params or {}, array_depth or {}
     issues: list[SpecIssue] = []
     words: dict[tuple[str, str], list[Field]] = {}
@@ -149,13 +149,13 @@ def check(fields: list[Field], params: dict[str, int] | None = None, array_depth
     return issues
 
 
-# 한글 조사가 바로 붙으므로("CTRL.enable이") \b 대신 ASCII 식별자 경계를 쓴다.
+# Korean particles attach directly (as after "CTRL.enable"), so ASCII identifier boundaries are used instead of \b.
 _REF = re.compile(r"(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]*[A-Z0-9])\.([a-z][a-z0-9_]*)(?![A-Za-z0-9_])")
 _REGWORD = re.compile(r"(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]*[A-Z0-9])(?:\[[^\]]*\])?\s*레지스터")
 
 
 def cross_check(spec, fields: list[Field]) -> list[SpecIssue]:
-    """SPEC 본문이 인용한 `레지스터.필드`와 `<이름> 레지스터`가 맵에 있는지. 문서 안 레지스터 표와도 대조한다."""
+    """Whether `register.field` and "<name> register" cited in the SPEC body are in the map. Also compared with register tables in the document."""
     have = {(f.register, f.name) for f in fields}
     regs = {f.register for f in fields}
     issues: list[SpecIssue] = []
@@ -168,7 +168,7 @@ def cross_check(spec, fields: list[Field]) -> list[SpecIssue]:
                 elif reg not in regs:
                     issues.append(SpecIssue("REG_REF_REG", "warning", f"{fname}:{no}", f"레지스터 맵에 없는 레지스터: {reg} ({reg}.{fld})"))
             for reg in _REGWORD.findall(ln):
-                if reg not in regs:  # "<이름> 레지스터"는 추정이라(예: "APB 레지스터로 다룸") 경고로만 낸다
+                if reg not in regs:  # "<name> register" is a guess (e.g. "handled as an APB register"), so only a warning
                     issues.append(SpecIssue("REG_REF_REG", "warning", f"{fname}:{no}", f"레지스터 맵에 없는 레지스터일 수 있음: {reg}"))
         for t in sec.tables:
             cols = {h.lower(): h for h in t.header}

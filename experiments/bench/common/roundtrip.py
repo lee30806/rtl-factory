@@ -1,9 +1,9 @@
-"""B5 왕복 실행: 원본 RTL → P11(R1 → R2 무인 응답 → R3·R4 Porter → R5 SpecWriter → R6 SPEC만으로 재생성)
-→ 회차마다 재생성 RTL을 원본과 Yosys 등가로 채점한다.
+"""B5 round-trip run: original RTL → P11 (R1 → R2 unattended answers → R3/R4 Porter → R5 SpecWriter → R6 regeneration from the SPEC only)
+→ each round's regenerated RTL is graded against the original by Yosys equivalence.
 
-R6의 원본 비교(트랜잭션 시뮬레이션)는 파이프라인 안의 판단이고, 등가 채점은 그와 별개인 벤치 판정이다.
-첫 회차 결과가 1회 왕복(`bench_pass_chosen`), 마지막 회차 결과가 R6 SPEC 보정 뒤(`bench_pass_chosen_final`)다.
-원본 RTL은 Porter와 SpecWriter만 보고, 재생성 실행(Run)은 SPEC만 본다.
+The R6 comparison with the original (transaction simulation) is a judgment inside the pipeline; equivalence grading is a separate bench verdict.
+The first round result is the single round trip (`bench_pass_chosen`), the last round result is after R6 SPEC correction (`bench_pass_chosen_final`).
+Only the Porter and SpecWriter see the original RTL; the regeneration run (Run) sees only the SPEC.
 """
 from __future__ import annotations
 
@@ -24,8 +24,8 @@ from pipeline.scheduler.port import PortRun
 from pipeline.scheduler.run import STUB_CELLS
 
 
-# 단독 왕복: 논문 Task 1의 두 프롬프트(rtlbenchls/runner.py T1_*)를 파일 입출력으로 옮긴 것. 같은 모델이 두 번 부른다.
-# 논문은 SPEC 길이를 원본 토큰 수 이하로 자르지만(max_tokens), CLI 에이전트에는 그 상한을 걸 수 없어 두지 않는다.
+# standalone round trip: the two prompts of paper Task 1 (rtlbenchls/runner.py T1_*) moved to file input/output. The same model is called twice.
+# the paper truncates the SPEC to at most the token count of the original (max_tokens), but that cap cannot be applied to a CLI agent, so it is not used.
 SPEC_TASK = """\
 # Task: Write a plain-English specification
 
@@ -43,7 +43,7 @@ and write it to `out/{top}.sv`. Output only the Verilog source: no explanation, 
 
 def run_roundtrip_standalone(item: BenchItem, out_dir: Path, roles: roles_mod.Roles, isolate: bool = True,
                              resume: bool = False) -> BenchResult:
-    """하니스 없는 왕복: 원본 RTL → 자연어 SPEC → RTL (Author 모델 두 번) → Yosys 등가 채점."""
+    """Round trip without the harness: original RTL → natural language SPEC → RTL (Author model twice) → Yosys equivalence grading."""
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     res_file = out_dir / "bench_result.json"
@@ -80,7 +80,7 @@ def run_roundtrip_standalone(item: BenchItem, out_dir: Path, roles: roles_mod.Ro
         status, errs = "paused_quota", [str(e)]
     ev: dict[str, Any] = {"ok": False, "skipped": "RTL 미생성"}
     if status == "generated":
-        port = RUNS / f"benchls-{item.id}-{key}"   # 리셋은 R1으로 원본에서 찾는다 (에이전트 없음)
+        port = RUNS / f"benchls-{item.id}-{key}"   # resets are found from the original by R1 (no agent)
         if not (port / "r1" / "import.json").exists():
             PortRun(port).start(Inputs([Path(p) for p in item.reference_rtl], item.top))
         item.eval.lec_resets = lec_resets(port, item.top)
@@ -97,9 +97,9 @@ def run_roundtrip_standalone(item: BenchItem, out_dir: Path, roles: roles_mod.Ro
 
 
 def auto_answers(req: dict) -> dict[str, str]:
-    """R2 무인 응답: 사람이 줄 정보가 원본에 없으므로 동작을 바꾸지 않는 쪽으로 고른다.
-    주파수 100 MHz, 클럭 사이는 비동기, 묶음은 valid_ready로 보지 않음(원본 신호 그대로), 검토 항목은 그대로 진행,
-    포트 도메인은 첫 후보 도메인."""
+    """R2 unattended answers: the original has no information a person would give, so choose what does not change behavior.
+    Frequency 100 MHz, asynchronous between clocks, bundles not treated as valid_ready (original signals as is), review items proceed as is,
+    port domain is the first candidate domain."""
     out = {}
     for i in req["items"]:
         if i["answer"] not in (None, ""):
@@ -138,8 +138,8 @@ def _round_view(scored: dict[str, Any]) -> dict[str, Any]:
 
 def run_roundtrip_item(item: BenchItem, out_dir: Path, roles: roles_mod.Roles, isolate: bool = True,
                        resume: bool = False, max_auto_approves: int = 3, skip_verifier: bool = False) -> BenchResult:
-    """skip_verifier: 재생성 실행의 Verifier 에이전트를 생략하고 원본과의 Yosys 등가 채점을 E2 판정으로 쓴다.
-    원본이 생성 루프의 판정에 들어가므로 SPEC만으로 재생성한 결과와는 따로 표기해야 한다 (정답 참조 조건)."""
+    """skip_verifier: omit the Verifier agent of the regeneration run and use Yosys equivalence grading against the original as the E2 verdict.
+    Since the original enters the verdict of the generation loop, it must be reported separately from results regenerated from the SPEC only (reference-reading condition)."""
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     res_file, rounds_file = out_dir / "bench_result.json", out_dir / "rounds.json"
@@ -148,7 +148,7 @@ def run_roundtrip_item(item: BenchItem, out_dir: Path, roles: roles_mod.Roles, i
         if saved.get("pipeline_status") not in ("paused_quota",):
             return BenchResult(**saved)
     t0 = time.monotonic()
-    # P11은 작업을 실행 디렉터리 아래에서 돌리므로 격리 규칙상 저장소 밖에 둔다. SPEC과 상태는 끝날 때 out_dir로 복사한다
+    # P11 runs tasks under the run directory, so by the isolation rules it is placed outside the repository. SPEC and state are copied to out_dir at the end
     port_dir = RUNS / f"benchls-{item.id}-{hashlib.sha256(str(out_dir).encode()).hexdigest()[:8]}"
     rounds: dict[str, dict] = json.loads(rounds_file.read_text(encoding="utf-8")) if rounds_file.exists() else {}
 
@@ -161,10 +161,10 @@ def run_roundtrip_item(item: BenchItem, out_dir: Path, roles: roles_mod.Roles, i
         rounds_file.write_text(json.dumps(rounds, ensure_ascii=False, indent=1), encoding="utf-8")
         status = scored["rep"]["status"]
         if status == "paused_quota":
-            # P11은 이 상태를 사람 결정 대기로 본다. 한도는 벤치가 --resume으로 이어 가도록 사용량 한도로 올린다
+            # P11 treats this state as waiting for a human decision. The bench raises the limit to the usage limit so it can continue with --resume
             raise QuotaExceeded(f"{item.id} 재생성 {k}회차: 사용량 한도")
         st = json.loads((regen_dir / "state.json").read_text(encoding="utf-8"))
-        # Verifier를 생략하면 R6가 원본에 돌릴 재생성 테스트가 없다
+        # if the Verifier is omitted, R6 has no regeneration tests to run on the original
         tbs = [] if skip_verifier else st["steps"].get("verifiers") or []
         return status, (r6.load_regen(regen_dir) if status == "pass" else {}), tbs, \
             scored["rep"].get("agent_runs", 0)
@@ -187,8 +187,8 @@ def run_roundtrip_item(item: BenchItem, out_dir: Path, roles: roles_mod.Roles, i
 
 
 def rescore_item(item: BenchItem, out_dir: Path) -> BenchResult | None:
-    """회차별 후보 RTL을 지금의 방출기로 IR에서 다시 내고 지금의 등가 채점으로 다시 채점한다 (에이전트 호출 없음).
-    채점 방식이나 방출기를 바꿨을 때 쓴다."""
+    """Re-emit per-round candidate RTL from IR with the current emitter and regrade with the current equivalence grading (no agent calls).
+    Used when the grading method or emitter changed."""
     out_dir = Path(out_dir).resolve()
     res_file, rounds_file = out_dir / "bench_result.json", out_dir / "rounds.json"
     if not res_file.exists() or not (out_dir / "port" / "path.txt").exists():

@@ -1,7 +1,7 @@
-"""P11 R5: Block Top L1 → SPEC 2~4절 표 (Markdown). `pipeline.spec.l1`의 역방향이라, 만든 표를 다시 L1로 읽으면 같은 L1이 된다.
+"""P11 R5: Block Top L1 → tables of SPEC sections 2-4 (Markdown). The reverse of `pipeline.spec.l1`, so reading the produced tables back gives the same L1.
 
-비교에서 빼는 것: role(이식 IR의 top은 role module일 수 있고 SPEC의 L1은 block_top), 파라미터의 허용 범위(SpecWriter가 채움),
-local 파라미터(SPEC 표에 없음).
+Excluded from comparison: role (the top of the ported IR may have role module while the SPEC L1 is block_top), allowed parameter ranges (filled by the SpecWriter),
+local parameters (not in the SPEC tables).
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def section2(l1: dict) -> str:
             ports = [r["port"], *(x["port"] for x in r.get("extra", []))]
             acts = [r["active"], *(x["active"] for x in r.get("extra", []))]
             sync = ("비동기 (블록 안에서 동기화)" if r.get("synchronize") else "비동기") if r["async"] else "동기"
-        else:   # 리셋 없는 도메인
+        else:   # domain without reset
             ports, acts, sync = ["없음"], ["–"], "–"
         rel = []
         s = d.get("sync_to")
@@ -52,9 +52,9 @@ def section2(l1: dict) -> str:
         p = pds.get(pd, {})
         rows.append([d["name"], d["clock"], _freq(d.get("freq_mhz")), ", ".join(ports), ", ".join(acts), sync, ", ".join(rel),
                      pd or "없음", p.get("isolation", "없음"), p.get("retention", "없음")])
-    if not doms:   # 조합 블록: 도메인이 아닌 표시 행 하나 (l1이 읽지 않음)
+    if not doms:   # combinational block: one marker row that is not a domain (l1 does not read it)
         rows.append(["없음", "없음", "–", "없음", "–", "–", "조합 블록", "없음", "없음", "없음"])
-    if any(d["edge"] == "neg" for d in doms):   # 하강 에지 도메인이 있을 때만 클럭 에지 열을 넣는다
+    if any(d["edge"] == "neg" for d in doms):   # add the clock edge column only when there is a falling-edge domain
         head = SEC2_HEAD[:2] + ["클럭 에지"] + SEC2_HEAD[2:]
         rows = [r[:2] + ["하강" if d["edge"] == "neg" else "상승"] + r[2:] for r, d in zip(rows, doms)]
         return _table(head, rows)
@@ -85,7 +85,7 @@ def section4(l1: dict) -> str:
 
 
 def comparable(l1: dict) -> dict:
-    """SPEC 왕복 비교용 L1: role, 파라미터 허용 범위, local 파라미터, 출력 kind/리셋값을 뺀다."""
+    """L1 for the SPEC round-trip comparison: without role, allowed parameter ranges, local parameters, output kind and reset value."""
     out = frozen_l1(l1)
     out.pop("role", None)
     out["params"] = [{k: v for k, v in p.items() if k != "range"} for p in out["params"]]
@@ -107,7 +107,7 @@ def roundtrip_diff(ir_l1: dict, spec_l1: dict) -> list[str]:
 
 
 def interface_ports(l1: dict) -> dict[str, dict]:
-    """L1의 전체 외부 핀 인터페이스(2절 클럭·리셋 포트 + 3절 일반/번들 포트): {포트 이름: {"dir": 방향, "type": 타입}}."""
+    """Whole external pin interface of L1 (section 2 clock/reset ports + section 3 plain/bundle ports): {port name: {"dir": direction, "type": type}}."""
     out: dict[str, dict] = {}
     for d in l1.get("domains", []):
         if d.get("clock"):
@@ -122,8 +122,8 @@ def interface_ports(l1: dict) -> dict[str, dict]:
 
 
 def interface_diff(header_l1: dict, spec_l1: dict) -> list[str]:
-    """헤더만 있는 벤치·자연어 명세용 비교: 모듈 이름, 파라미터(4절), 전체 외부 포트 집합(이름·방향·타입)만 헤더와 대조하고
-    2절 클럭·리셋 도메인 속성(동기/비동기, 극성, 에지, 조합/순차 구분)은 자연어 명세에서 확정한 값을 허용한다."""
+    """Comparison for header-only benches and natural language specifications: compare only module name, parameters (section 4) and the whole set of external ports (name, direction, type) with the header,
+    and allow the values confirmed in the natural language specification for section 2 clock/reset domain attributes (synchronous/asynchronous, polarity, edge, combinational/sequential)."""
     a, b = comparable(header_l1), comparable(spec_l1)
     out = []
     for k in ("module", "params"):
@@ -136,6 +136,6 @@ def interface_diff(header_l1: dict, spec_l1: dict) -> list[str]:
 
 
 def tables_md(l1: dict) -> str:
-    """SPEC 2~4절 (제목 포함). SpecWriter가 그대로 넣는다."""
+    """SPEC sections 2-4 (titles included). The SpecWriter puts them in as they are."""
     return (f"## 2. 클럭, 리셋, 전력\n\n{section2(l1)}\n\n## 3. 인터페이스\n\n{section3(l1)}\n\n"
             f"## 4. 파라미터\n\n{section4(l1)}\n")

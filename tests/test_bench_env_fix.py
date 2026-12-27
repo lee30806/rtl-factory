@@ -1,4 +1,4 @@
-"""제출물 환경: 헤더 전처리 줄 보존, 원인 분류, 환경 수정의 허용 범위, 제공 모듈 담기."""
+"""Submission environment: keeping header preprocessor lines, cause classification, allowed scope of environment fixes, including provided modules."""
 
 from pathlib import Path
 

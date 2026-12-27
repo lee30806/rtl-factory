@@ -1,6 +1,6 @@
-"""P10 다중 클럭과 리셋: 분주 클럭, 추가 동기 리셋, 블록 안 리셋 동기화, sync_pulse, cdc_fifo, 단일 리셋 방식.
-시험용 Block Top은 tests/fixtures/multiclock (비동기 리셋 설계, 시뮬레이션 시험은 tests/sim/test_multiclock_sim.py).
-추가 동기 리셋은 동기 리셋 설계에만 두므로 같은 픽스처를 동기 리셋으로 바꾼 것(_sync_lib)으로 본다."""
+"""P10 multiple clocks and resets: divided clocks, extra synchronous reset, reset synchronization inside a block, sync_pulse, cdc_fifo, single reset style.
+The test Block Top is tests/fixtures/multiclock (asynchronous reset design; simulation tests in tests/sim/test_multiclock_sim.py).
+Extra synchronous resets exist only in synchronous-reset designs, so they are tested with the fixture turned into synchronous reset (_sync_lib)."""
 import copy
 import json
 
@@ -32,7 +32,7 @@ def _lib(top=None, src=None):
 
 
 def _sync_lib():
-    """픽스처를 동기 리셋 설계로 바꾼 것: 리셋 동기화를 빼고, 소프트 리셋을 추가 동기 리셋(reset.extra)으로 둔다."""
+    """The fixture turned into a synchronous-reset design: reset synchronization removed and the soft reset made an extra synchronous reset (reset.extra)."""
     src, top = _raw("mc_src"), _raw("mc_top")
     for raw in (src, top):
         for d in raw["domains"]:
@@ -90,7 +90,7 @@ def test_sync_design_extra_reset_checks():
 
 
 def test_single_reset_style_across_hierarchy():
-    """한 설계의 리셋은 한 방식: 동기 리셋 자식을 비동기 리셋 부모 도메인에 연결하면 V2."""
+    """One reset style per design: connecting a synchronous-reset child to an asynchronous-reset parent domain is V2."""
     _, src = _sync_lib()
     msgs = _msgs(Module(_raw("mc_top")), _lib(src=src))
     assert any("자식 도메인 sys(동기 리셋)를 비동기 리셋 도메인 a에 연결함" in s for s in msgs), msgs
@@ -101,11 +101,11 @@ def test_synchronize_only_in_tops_and_domain_map_keeps_relations():
     src["domains"][0]["reset"]["synchronize"] = True
     assert any("top과 block_top에만" in s for s in _msgs(Module(src)))
     top = _raw("mc_top")
-    top["instances"][0]["domain_map"] = {"sys": "a", "slow": "a"}   # 분주 도메인을 기준 도메인에 연결
+    top["instances"][0]["domain_map"] = {"sys": "a", "slow": "a"}   # connect the divided domain to the base domain
     msgs = _msgs(Module(top), _lib(top))
     assert any("자식 도메인 slow는 sys에서 2분주인데" in s for s in msgs), msgs
     src = _raw("mc_src")
-    src["domains"][1]["reset"]["port"] = "rst_n"   # 두 자식 도메인이 리셋 포트 하나를 함께 씀 → 부모는 넷 하나를 줘야 함
+    src["domains"][1]["reset"]["port"] = "rst_n"   # two child domains share one reset port → the parent must give one net
     msgs = _msgs(Module(_raw("mc_top")), _lib(src=src))
     assert any("자식 포트 rst_n를 함께 쓰는 도메인들에 서로 다른 넷(a_rst_sync_n, a2_rst_sync_n)" in s for s in msgs), msgs
 
@@ -115,10 +115,10 @@ def test_same_group_reads_and_reset_port_reads():
     m = Module(src)
     assert "rst_n" in m.readable() and m.same_clock("sys", "slow") and m.clock_root("slow") == ("sys", 2)
     k_cnt = next(b for b in src["blocks"] if b["id"] == "k_cnt")
-    k_cnt["body"] = "if fire_q and rst_n:\n    cnt = cnt + 1"   # seq는 리셋 포트를 읽지 않음
+    k_cnt["body"] = "if fire_q and rst_n:\n    cnt = cnt + 1"   # seq does not read reset ports
     assert any("리셋 포트는 comb 블록에서만 읽음" in s for s in _msgs(Module(src)))
     src = _raw("mc_src")
-    del src["domains"][1]["sync_to"]   # 그룹이 다르면 동기화 없이 읽을 수 없음
+    del src["domains"][1]["sync_to"]   # different groups cannot be read without synchronization
     assert any("다른 클럭 그룹의 신호를 읽음: fire_q" in s for s in _msgs(Module(src)))
 
 
@@ -134,7 +134,7 @@ def test_cell_checks():
     next(s for s in top["signals"] if s["name"] == "x_data")["type"] = "logic [6:0]"
     assert any("src.data와 dst.data의 타입이 다름" in s for s in _msgs(Module(top), _lib(top)))
     top = _raw("mc_top")
-    next(b for b in top["blocks"] if b["id"] == "f_x")["src_domain"] = "b"   # src 신호는 a 도메인
+    next(b for b in top["blocks"] if b["id"] == "f_x")["src_domain"] = "b"   # the src signal is in domain a
     msgs = _msgs(Module(top), _lib(top))
     assert any("src.valid(x_valid, ['a'])는 b 도메인 신호여야 함" in s for s in msgs), msgs
     assert any("같은 클럭 그룹(b, b) 사이에는 동기화 셀이 필요 없음" in s for s in msgs)
@@ -165,7 +165,7 @@ def test_emitter_rst_sync_and_cells():
 
 
 def test_emitter_sync_design_extra_reset_and_sync_cells():
-    """동기 리셋 설계: 추가 동기 리셋 분기, 리셋 없는 sensitivity, 표준 셀도 동기 리셋 (ASYNC_RST=0)."""
+    """Synchronous-reset design: extra synchronous reset branch, sensitivity without reset, standard cells synchronous too (ASYNC_RST=0)."""
     top, src = _sync_lib()
     lib = _lib(top, src)
     text = emit(lib["mc_src"], lib).text
@@ -179,7 +179,7 @@ def test_emitter_sync_design_extra_reset_and_sync_cells():
 
 
 def test_emitter_shared_child_ports_once():
-    """자식 도메인 둘이 클럭과 리셋 포트를 함께 쓰면(같은 클럭, div 1) 인스턴스 핀은 한 번만."""
+    """If two child domains share clock and reset ports (same clock, div 1) the instance pins appear once."""
     src = _raw("mc_src")
     src["domains"][1].update(clock="clk", sync_to={"domain": "sys", "div": 1})
     src["domains"][1]["reset"]["port"] = "rst_n"
@@ -204,7 +204,7 @@ def test_sdc_divided_clock_groups_and_rst_sync():
     assert "# a -> b: 비동기 클럭 그룹이 덮음 (u_f_x/wq1/D)" in sdc and "# b -> a: 비동기 클럭 그룹이 덮음 (u_f_x/rq1/D)" in sdc
     assert "# a2 -> b: 비동기 클럭 그룹이 덮음 (u_p_x/s1/D)" in sdc
     assert "set_false_path -from [get_ports a_rst_n] -through [get_pins u_rst_sync_a/rst_n]" in sdc
-    # 비동기 그룹이 없으면 셀의 동기화 핀까지 목적지 한 주기로 제한한다 (FIFO는 양쪽 방향)
+    # without asynchronous groups, limit up to the synchronizer pin of the cell to one destination period (both directions for FIFO)
     top = _raw("mc_top")
     for d in top["domains"]:
         d.pop("async_to", None)
@@ -246,42 +246,42 @@ def test_pysim_rst_sync_and_soft_reset():
     sim.settle()
     assert sim.val["u_rst_sync_a.out"] == 0 and sim.outputs()["in_ready"] == 0
     sim.step({"a"})
-    assert sim.val["u_rst_sync_a.s1"] == 1 and sim.outputs()["in_ready"] == 0   # 동기 deassert: 두 번째 에지
+    assert sim.val["u_rst_sync_a.s1"] == 1 and sim.outputs()["in_ready"] == 0   # synchronous deassert: second edge
     sim.step({"a"})
     assert sim.outputs()["in_ready"] == 1 and sim.val["u_src.rst_n"] == 1
-    sim.step({"a"})   # in_valid가 1이라 바이트 하나를 받음
+    sim.step({"a"})   # in_valid is 1, so one byte is accepted
     assert sim.val["u_src.buf_v"] == 1 and sim.val["u_src.buf_d"] == 8
     sim.set({"a_soft_rst": 1})
     sim.settle()
-    assert sim.outputs()["in_ready"] == 0   # comb가 추가 리셋을 읽음
+    assert sim.outputs()["in_ready"] == 0   # comb reads the extra reset
     sim.step({"a"})
-    assert sim.val["u_src.buf_v"] == 0 and sim.val["u_src.buf_d"] == 0   # 소프트 리셋(동작)은 에지에서
+    assert sim.val["u_src.buf_v"] == 0 and sim.val["u_src.buf_d"] == 0   # the soft reset (behavior) acts at the edge
 
 
 def test_pysim_sync_design_extra_reset_and_cell_reset():
-    """동기 리셋 설계: 추가 동기 리셋과 셀 리셋은 에지에서 들어간다 (리셋이 걸려도 에지 전에는 값을 유지)."""
+    """Synchronous-reset design: extra synchronous reset and cell reset enter at the edge (values hold until the edge even with reset asserted)."""
     top, src = _sync_lib()
     sim = PySim(Module(top), _lib(top, src))
     sim.set({"a_rst_n": 0, "b_rst_n": 0})
     sim.step()
     sim.set({"a_rst_n": 1, "b_rst_n": 1, "in_valid": 1, "in_data": 7, "out_ready": 0})
     sim.settle()
-    assert sim.outputs()["in_ready"] == 1   # 리셋 동기화 없이 바로
+    assert sim.outputs()["in_ready"] == 1   # immediately without reset synchronization
     for _ in range(3):
         sim.step({"a"})
     assert sim.val["u_src.buf_v"] == 1 and sim.val["u_f_x.wbin"] != 0
     sim.set({"a_rst_n": 0})
     sim.settle()
-    assert sim.val["u_f_x.wbin"] != 0   # 동기 리셋: 에지 전에는 그대로
+    assert sim.val["u_f_x.wbin"] != 0   # synchronous reset: unchanged before the edge
     sim.step({"a"})
     assert sim.val["u_f_x.wbin"] == 0 and sim.val["u_src.buf_v"] == 0
     sim.set({"a_rst_n": 1})
     sim.step({"a"})
     sim.set({"a_soft_rst": 1})
     sim.settle()
-    assert sim.outputs()["in_ready"] == 0   # comb가 추가 리셋을 읽음
+    assert sim.outputs()["in_ready"] == 0   # comb reads the extra reset
     sim.step({"a"})
-    assert sim.val["u_src.buf_v"] == 0 and sim.val["u_src.buf_d"] == 0   # 추가 동기 리셋은 에지에서
+    assert sim.val["u_src.buf_v"] == 0 and sim.val["u_src.buf_d"] == 0   # the extra synchronous reset acts at the edge
 
 
 def test_pysim_pulse_and_fifo_cross_domains():
@@ -295,14 +295,14 @@ def test_pysim_pulse_and_fifo_cross_domains():
     sim.set({"a_rst_n": 1, "b_rst_n": 1, "out_ready": 1, "in_valid": 1, "in_data": 0x41})
     sent, got, pulses, a2_edges = 0, [], 0, 0
     for _, r in ev[6:]:
-        push = "a" in r and sim.outputs()["in_ready"]   # 이 에지에서 받는 바이트
+        push = "a" in r and sim.outputs()["in_ready"]   # byte accepted at this edge
         sim.step(r)
         if push:
             sent += 1
             sim.set({"in_data": 0x41 + sent})
         if "a2" in r:
             a2_edges += 1
-            sim.set({"pulse_in": int(a2_edges == 3)})   # a2 리셋 동기화(2에지)가 풀린 뒤 한 사이클 펄스
+            sim.set({"pulse_in": int(a2_edges == 3)})   # one-cycle pulse after a2 reset synchronization (2 edges) releases
         if "b" in r:
             pulses += sim.outputs()["pulse_out"]
             if sim.outputs()["out_valid"]:

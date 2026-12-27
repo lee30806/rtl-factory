@@ -1,4 +1,4 @@
-"""생성된 하니스 + 손으로 쓴 참조 모델(tb_pkt_parser_h)로 T1~T5를 돌리고, 버그를 넣었을 때 리포트가 원인 노드를 가리키는지 본다."""
+"""Run T1~T5 with generated harness + hand-written reference model (tb_pkt_parser_h) and see that when a bug is injected the report points at the cause node."""
 import copy
 import json
 import shutil
@@ -67,8 +67,8 @@ def test_injected_bug_report_contains_cause_node(tmp_path, block, edit, cause):
 
 
 def test_t1_random_init_exposes_missing_reset(tmp_path):
-    # byte_cnt의 리셋을 빼고 길이를 누적하게 바꾸면 첫 패킷의 길이가 초기값에 따라 달라진다.
-    # (Verilator 5.052는 1비트 reg와 enum 상태 레지스터의 초기값은 시드와 관계없이 0으로 두었다.)
+    # removing the reset of byte_cnt and accumulating the length makes the first packet length depend on the initial value.
+    # (Verilator 5.052 kept initial values of 1-bit regs and enum state registers 0 regardless of seed.)
     raw = copy.deepcopy(LIB["pkt_parser"].raw)
     del next(s for s in raw["signals"] if s["name"] == "byte_cnt")["reset"]
     k = _blk(raw, "k_cnt")
@@ -79,7 +79,7 @@ def test_t1_random_init_exposes_missing_reset(tmp_path):
 
 
 def test_hung_sim_is_stopped(tmp_path):
-    """테스트가 끝나지 않으면(RTL이 멈춤) 시간 초과로 시뮬레이터를 끝내고 마지막 테스트를 낸다."""
+    """If a test does not finish (RTL hangs), kill the simulator on timeout and report the last test."""
     tb = tmp_path / "tb"
     tb.mkdir()
     (tb / "tb_hang.py").write_text(
@@ -104,8 +104,8 @@ def test_mid_test_reset_flushes_input_queue(tmp_path):
 
 
 def test_flag_streams_drive_and_reset_flag(tmp_path):
-    """번들이 없는 블록: valid 플래그 스트림은 지연과 무관하게 비교하고, drive의 첫 값은 사이클 0, 사이클 중간 리셋은
-    __reset__으로 보인다 (RTLLM adder_pipe_64bit, sequence_detector, up_down_counter의 Verifier 결함)."""
+    """Block without bundles: valid flag streams compare regardless of latency, the first drive value is cycle 0, and a mid-cycle reset
+    is visible as __reset__ (Verifier defects of RTLLM adder_pipe_64bit, sequence_detector, up_down_counter)."""
     m = Module(json.loads((ROOT / "tests" / "fixtures" / "flag_top" / "pipe2.ir.json").read_text()))
     (tmp_path / "pipe2.sv").write_text(emit(m).text)
     (tmp_path / "pipe2_harness.py").write_text(harness_source(m))

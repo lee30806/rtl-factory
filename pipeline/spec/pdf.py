@@ -1,13 +1,13 @@
-"""PDF SPEC → Markdown 변환. 표와 제목 구조는 배치(글자 크기, 굵기, 절 번호, 선)에서 추정한다.
+"""PDF SPEC → Markdown conversion. Table and heading structure is inferred from layout (font size, weight, section numbers, lines).
 
-PDF에는 구조 정보가 없으므로 결과 전체를 사람이 검토한다. 이 툴은 검토를 돕는 리포트를 함께 낸다.
-- 제목: 본문보다 큰 글자이거나 굵은 글자이면서 절 번호(`4.3.2`)로 시작하는 줄. PDF에 목차(outline)가 있으면
-  추정한 제목과 대조해 일치율을 낸다 (목차는 검증에만 쓰고 변환에는 쓰지 않는다)
-- 표: 선으로 그린 표를 찾는다. 행마다 칸 수가 다르거나 빈 칸이 많은 표는 검토 대상으로 표시한다
-- 그림: `Figure N` 캡션과 쪽 번호. 타이밍 다이어그램 변환(waveform.py)의 후보 목록이 된다
-- 텍스트가 거의 없는 쪽: 스캔본으로 보고 OCR이 필요하다고 표시한다 (OCR은 하지 않음)
-- 10개 섹션 템플릿: 제목에서 템플릿 섹션 이름을 찾아 대응표를 만든다. 템플릿을 따르지 않는 문서는 대응이 비고,
-  사람이 대응표를 써야 한다
+PDF has no structural information, so a person reviews the whole result. This tool also produces a report to help the review.
+- headings: lines in text larger than the body, or bold and starting with a section number (`4.3.2`). If the PDF has an outline
+  the inferred headings are compared with it and the match rate reported (the outline is used only for verification, not conversion)
+- tables: tables drawn with lines are found. Tables with differing cell counts per row or many empty cells are marked for review
+- figures: `Figure N` captions and page numbers. Becomes the candidate list of timing diagram conversion (waveform.py)
+- pages with little text: treated as scans and marked as needing OCR (no OCR is done)
+- 10-section template: template section names are looked up in headings to build a mapping. Documents not following the template have an empty mapping,
+  and a person must write it
 
     python3 -m pipeline.spec.pdf <spec.pdf> -o <dir> [--pages 37-80]
 """
@@ -22,7 +22,7 @@ from pathlib import Path
 
 try:
     import pymupdf
-except ImportError:  # 예전 이름
+except ImportError:  # old name
     import fitz as pymupdf
 
 from pipeline.spec.parse import TEMPLATE
@@ -47,8 +47,8 @@ def _raw_lines(page) -> list[dict]:
 
 
 def _lines(page, drop: set | None = None) -> list[dict]:
-    """화면의 한 줄 단위로 합친다. PDF는 절 번호와 제목을 같은 높이의 다른 줄로 두는 경우가 많다.
-    drop은 쪽마다 반복되는 머리말·꼬리말 (y, 텍스트)."""
+    """Merge per line on screen. PDFs often put the section number and title on different lines at the same height.
+    drop is headers/footers repeated on each page (y, text)."""
     raw = [ln for ln in _raw_lines(page) if not drop or (round(ln["y"]), ln["text"]) not in drop]
     raw.sort(key=lambda ln: (round(ln["y"]), ln["bbox"][0]))
     out: list[dict] = []
@@ -64,7 +64,7 @@ def _lines(page, drop: set | None = None) -> list[dict]:
 
 
 def _running(doc, pages) -> set:
-    """쪽의 30% 이상에서 같은 높이에 같은 글로 나오는 줄 (머리말, 꼬리말)."""
+    """Lines with the same text at the same height on 30% or more of pages (headers, footers)."""
     c = Counter()
     for i in pages:
         for k in {(round(ln["y"]), ln["text"]) for ln in _raw_lines(doc[i])}:
@@ -98,7 +98,7 @@ def convert(path: str | Path, pages: range | None = None) -> dict:
     headings, tables, figures, scanned, ragged = [], [], [], [], []
     for i in pages:
         page = doc[i]
-        # 여백의 줄 번호(본문보다 작은 숫자만 있는 줄)도 뺀다
+        # also drop line numbers in the margin (lines with only digits smaller than the body)
         lines = [ln for ln in _lines(page, drop) if not (ln["text"].isdigit() and ln["size"] < body)]
         if sum(len(ln["text"]) for ln in lines) < SCANNED_CHARS:
             scanned.append(i + 1)
@@ -148,7 +148,7 @@ def convert(path: str | Path, pages: range | None = None) -> dict:
               "scanned_pages": scanned, "ragged_tables": ragged}
     toc = [t for t in doc.get_toc() if pages[0] + 1 <= t[2] <= pages[-1] + 1]
     if toc:
-        def norm(t):  # "1. 제목"과 "1 제목"을 같게 본다
+        def norm(t):  # treat "1. Title" and "1 Title" as the same
             return re.sub(r"^(\d+(?:\.\d+)*)\.?\s+", r"\1 ", re.sub(r"\s+", " ", t).strip())
 
         found_titles = {norm(h["number"] + " " + h["title"]) for h in headings}

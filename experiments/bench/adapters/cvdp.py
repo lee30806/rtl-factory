@@ -1,13 +1,13 @@
-"""B4: CVDP 어댑터와 채점 (BENCHMARK_PLAN B4). 명세→RTL 범주 `cid003`(Spec-to-RTL)과 `cid005`(모듈 재사용)만 쓴다.
+"""B4: CVDP adapter and grading (BENCHMARK_PLAN B4). Only the spec-to-RTL categories `cid003` (Spec-to-RTL) and `cid005` (module reuse) are used.
 
-입력은 NVIDIA CVDP 공개 JSONL(`build/datasets/CVDP_raw/cvdp_v1.0.3_*code_generation*.jsonl`) 원본이다. 두 형식이 있다.
-- 비에이전틱: `input.prompt`, `input.context`(제공 파일), `output.context`(만들 파일 이름), `harness.files`
-- 에이전틱: `prompt`, `context`, `patch`(만들 파일 이름), `harness`(파일 맵)
-공개본에는 정답 RTL이 없다. 모듈 헤더도 프롬프트에 거의 없으므로(78개 중 2개) 헤더는 SPEC 작성 전에 HeaderWriter 에이전트가
-프롬프트와 제공 문서만 보고 쓴다 (`to_spec.ensure_header`). 테스트(cocotb)는 공식 설정대로 헤더 작성에 쓰지 않는다.
+The input is the public NVIDIA CVDP JSONL originals (`build/datasets/CVDP_raw/cvdp_v1.0.3_*code_generation*.jsonl`). There are two formats.
+- non-agentic: `input.prompt`, `input.context` (provided files), `output.context` (names of files to produce), `harness.files`
+- agentic: `prompt`, `context`, `patch` (names of files to produce), `harness` (file map)
+The public release has no reference RTL. Module headers are also rarely in the prompt (2 of 78), so before SPEC writing the HeaderWriter agent writes the header
+from the prompt and provided documents only (`to_spec.ensure_header`). Tests (cocotb) are not used for header writing, per the official setup.
 
-채점은 공식 하니스(cocotb + Icarus)를 Docker 없이 그대로 돌린다: `src/.env`의 `/code`, `/src` 경로를 채점 디렉터리로 바꾸고
-`src/test_runner.py`를 pytest로 실행해 종료 코드 0이면 통과다.
+Grading runs the official harness (cocotb + Icarus) without Docker: replace the `/code` and `/src` paths of `src/.env` with the grading directory and
+run `src/test_runner.py` with pytest; exit code 0 passes.
 """
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ def _is_lfs_pointer(bfile: Path) -> bool:
 
 
 def ensure_heavy_bundle(raw_dir: Path, repo: str) -> Path:
-    """agentic_heavy용 Git bundle 파일이 없거나 Git LFS 포인터 상태이면 HuggingFace 원본 데이터셋에서 자동 다운로드한다."""
+    """If the Git bundle file for agentic_heavy is missing or is a Git LFS pointer, download it from the HuggingFace original dataset."""
     import urllib.request
     bdir = Path(raw_dir) / "cvdp_v1.1.0_agentic_heavy_code_generation_public"
     bfile = bdir / f"{repo}.bundle"
@@ -61,7 +61,7 @@ def unpack_heavy_bundle(
     prompt: str,
     env: dict[str, str],
 ) -> tuple[dict[str, str], list[str]]:
-    """agentic_heavy Git bundle의 context-<commit[:8]> 트리를 풀어 관련 RTL, 명세 문서, 그림(figure) 파일을 dst_dir에 복원한다."""
+    """Unpack the context-<commit[:8]> tree of the agentic_heavy Git bundle and restore related RTL, specification documents and figure files into dst_dir."""
     import io
     import tarfile
     import tempfile
@@ -157,7 +157,7 @@ def unpack_heavy_bundle(
 
 
 def _norm(rec: dict) -> dict:
-    """두 형식을 한 모양으로: prompt, context, targets(만들 파일), files(하니스 파일 맵)."""
+    """Bring both formats into one shape: prompt, context, targets (files to produce), files (harness file map)."""
     if "input" in rec:
         h = rec["harness"]
         return {"id": rec["id"], "categories": rec["categories"], "prompt": rec["input"]["prompt"],
@@ -180,7 +180,7 @@ def parse_env(text: str) -> dict[str, str]:
 
 
 def dataset_files(raw_dir: Path) -> list[Path]:
-    """가장 새 버전(cvdp_v1.0.3_*)의 code_generation JSONL만 쓴다 (예전 버전은 같은 문제의 중복)."""
+    """Use only the code_generation JSONL of the newest version (cvdp_v1.0.3_*) (older versions duplicate the same problems)."""
     files = sorted(Path(raw_dir).glob("cvdp_v*code_generation*.jsonl"))
     if not files:
         return []
@@ -203,7 +203,7 @@ def load_records(raw_dir: Path, cids: tuple[str, ...] = CIDS) -> list[dict]:
 
 
 def header_from_prompt(prompt: str, top: str) -> str:
-    """프롬프트에 `module <top> (...);` 선언이 그대로 있으면 그것을 헤더로 쓴다. 없으면 빈 문자열 (HeaderWriter가 쓴다)."""
+    """If the prompt contains a `module <top> (...);` declaration, use it as the header. Otherwise an empty string (the HeaderWriter writes it)."""
     for m in _MODULE_HDR_RE.finditer(prompt):
         if m.group(1) == top:
             return m.group(0) + "\nendmodule\n"
@@ -289,7 +289,7 @@ def load_cvdp(raw_dir: Path | None, src_root: Path, cids: tuple[str, ...] = CIDS
     for r in load_records(Path(raw_dir or RAW_DEFAULT), cids):
         try:
             items.append(to_item(r, src_root))
-        except ValueError as e:   # 하니스에 TOPLEVEL이 없는 레코드는 공식 도구로도 채점할 수 없다
+        except ValueError as e:   # records whose harness has no TOPLEVEL cannot be graded by the official tool either
             print(f"[cvdp] 건너뜀: {e}", flush=True)
     return items
 
@@ -303,7 +303,7 @@ def _runner_file(src: Path) -> Path | None:
 
 
 def bundle_used(text: str, files: list[Path], compiled: set[str]) -> str:
-    """text가 (거쳐서) 인스턴스하지만 어디에도 정의가 없는 모듈을 제공 파일에서 가져와 붙인다."""
+    """Fetch from the provided files the modules that text instantiates (transitively) but that are defined nowhere, and append them."""
     provided: dict[str, str] = {}
     for f in files:
         if f.is_file():
@@ -320,7 +320,7 @@ def bundle_used(text: str, files: list[Path], compiled: set[str]) -> str:
 
 
 def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int = 1800) -> dict[str, Any]:
-    """채점 디렉터리에 하니스(src/)와 제공 RTL을 두고, 후보를 만들 파일 자리에 합쳐 넣은 뒤 cocotb 러너를 pytest로 돌린다."""
+    """Put the harness (src/) and provided RTL in the grading directory, merge the candidate into the file to produce, and run the cocotb runner with pytest."""
     if not shutil.which("iverilog"):
         return {"ok": False, "kind": "cvdp", "stage": "tool_error", "log_tail": "iverilog가 설치되어 있지 않음"}
     try:
@@ -341,7 +341,7 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
     targets = x.get("targets") or [f"rtl/{item.top}.sv"]
     cand = eval_dir / targets[0]
     cand.parent.mkdir(parents=True, exist_ok=True)
-    # .env의 컨테이너 경로를 채점 디렉터리로 바꾼다. 만들 파일들은 합친 후보 하나로 대신한다
+    # replace the container paths of .env with the grading directory. The files to produce are replaced by the one merged candidate
     env = dict(x.get("env", {}))
     srcs: list[str] = []
     for s in env.get("VERILOG_SOURCES", "").split():
@@ -353,7 +353,7 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
             srcs.append(str(eval_dir / rel))
     if str(cand) not in srcs:
         srcs.insert(0, str(cand))
-    # 제공 모듈은 후보에서 모두 빼고, 소스 목록이 컴파일하지 않는 것만 후보가 쓰는 만큼 다시 담는다
+    # remove all provided modules from the candidate and re-add only what the source list does not compile, as far as the candidate uses it
     compiled = modules_in_files([Path(p) for p in srcs if p != str(cand)])
     text, dropped = merge_candidate([Path(p) for p in sv_files], modules_in_files(ctx_rtl))
     cand_mods = set(module_names(text))
@@ -370,7 +370,7 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
     env["PYTHONPATH"] = str(eval_dir / "src")
     env = {k: v.replace("/code/", f"{eval_dir}/").replace("/src", str(eval_dir / "src")) if k not in ("VERILOG_SOURCES", "PYTHONPATH") else v
            for k, v in env.items()}
-    # 빠른 컴파일 게이트: 소스가 그대로 컴파일되지 않으면 cocotb를 돌리지 않는다
+    # fast compile gate: do not run cocotb if the sources do not compile as they are
     gate = subprocess.run(["iverilog", "-g2012", "-o", str(eval_dir / "gate.vvp"), *[f"-I{i}" for i in item.incdirs], *srcs],
                           cwd=eval_dir, capture_output=True, text=True, timeout=120)
     (eval_dir / "compile.log").write_text(gate.stdout + gate.stderr, encoding="utf-8")
@@ -389,7 +389,7 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
     out = sim.stdout + sim.stderr
     (eval_dir / "sim.log").write_text(out, encoding="utf-8")
     ok = sim.returncode == 0
-    # Repair가 볼 단서: 실패한 cocotb 테스트 이름과 단정 메시지
+    # clues for Repair: names of failed cocotb tests and assertion messages
     fails = re.findall(r"^\s*(?:FAIL|FAILED)\s+(\S+)", out, re.M)
     asserts = [ln.strip() for ln in out.splitlines() if "AssertionError" in ln or "assert " in ln][:5]
     diag = ""

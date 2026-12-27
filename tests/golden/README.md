@@ -1,114 +1,114 @@
-# 블록 이식 시험 (P1)
+# Block porting test (P1)
 
-LLM 없이 기존 블록을 손으로 IR에 옮기고, 방출된 RTL을 원본 블록의 기존 테스트벤치로 판정합니다. 스키마의 표현력과 Emitter의 정확성을 보는 시험입니다. 설계 문서의 "블록 이식 시험 계획" 절차 2\~5와 7을 수행했습니다.
+Existing blocks are ported to IR by hand without an LLM, and the emitted RTL is judged with the original block's existing testbench. It tests the expressive power of the schema and the accuracy of the Emitter. Steps 2\~5 and 7 of the "block porting test plan" procedure of the design document were performed.
 
-**사내 블록 대신 공개 블록을 썼습니다 (2026-10-11 결정).** 사내 자료를 받으면 같은 실행기로 다시 판정합니다. VC SpyGlass 판정(절차 6)은 이번 구현에서 제외했습니다.
+**Public blocks were used instead of in-house blocks (decision of 2026-10-11).** When in-house material is received, judge again with the same runner. The VC SpyGlass judgment (step 6) is excluded from this implementation.
 
-## 대상과 결과
+## Targets and results
 
-| 유형 | 블록 | 원본 | 고정한 설정 | 원본 테스트벤치 | 결과 |
+| Type | Block | Source | Fixed configuration | Original testbench | Result |
 | --- | --- | --- | --- | --- | --- |
-| 계층 모듈 (제어) | `uart` = `uart_tx` + `uart_rx` | verilog-uart `1b867e5` | `DATA_WIDTH=8` | `test_uart_rx`, `test_uart_tx` | 2/2, 2/2 통과. top `uart`는 테스트벤치가 없어 E1만 봄 |
-| FSM 중심 | `axis_cobs_decode` | verilog-axis `48ff7a7` | 없음 | `test_axis_cobs_decode` | 16/16 통과 |
-| datapath 중심 | `axis_adapter` | verilog-axis `48ff7a7` | 32비트 → 8비트(downsize), ID/DEST/USER 사용 | `test_axis_adapter` | 9/9 통과 |
-| 다중 클럭 | `axis_async_fifo` | verilog-axis `48ff7a7` | `DATA_WIDTH=8`, `RAM_PIPELINE=1`, `FRAME_FIFO=0`, pause 사용, 클럭 10ns/11ns | `test_axis_async_fifo` | 20/20 통과 |
+| Hierarchical module (control) | `uart` = `uart_tx` + `uart_rx` | verilog-uart `1b867e5` | `DATA_WIDTH=8` | `test_uart_rx`, `test_uart_tx` | 2/2, 2/2 pass. Top `uart` has no testbench, so E1 only |
+| FSM centric | `axis_cobs_decode` | verilog-axis `48ff7a7` | none | `test_axis_cobs_decode` | 16/16 pass |
+| datapath centric | `axis_adapter` | verilog-axis `48ff7a7` | 32 bit → 8 bit (downsize), ID/DEST/USER used | `test_axis_adapter` | 9/9 pass |
+| multiple clocks | `axis_async_fifo` | verilog-axis `48ff7a7` | `DATA_WIDTH=8`, `RAM_PIPELINE=1`, `FRAME_FIFO=0`, pause used, clocks 10ns/11ns | `test_axis_async_fifo` | 20/20 pass |
 
-모든 원본은 MIT 라이선스이고, 각 블록의 `upstream/COPYING`에 있습니다.
+All sources are MIT licensed; see `upstream/COPYING` of each block.
 
-- **기준선.** 같은 테스트벤치를 원본 RTL에 돌려도 모두 통과합니다(`--baseline`). 테스트벤치 자체는 이 환경에서 믿을 수 있습니다.
-- **테스트벤치 수정.** 하나뿐입니다. cocotb 1.9가 이 Mac에서 빌드되지 않아 cocotb 2.1을 썼습니다. 그래서 `test_axis_async_fifo.py`의 `depth = dut.DEPTH.value` 두 곳을 `int(...)`로 감쌌습니다. 검사 내용은 바뀌지 않습니다.
+- **Baseline.** Running the same testbenches on the original RTL also passes all (`--baseline`). The testbenches themselves can be trusted in this environment.
+- **Testbench change.** Only one. cocotb 1.9 does not build on this Mac, so cocotb 2.1 was used. So the two `depth = dut.DEPTH.value` of `test_axis_async_fifo.py` were wrapped in `int(...)`. What is checked does not change.
 
 ```bash
-.venv/bin/python tests/golden/run_golden.py              # 전체 (Validator → 방출 → E1 → 원본 테스트벤치)
-.venv/bin/python tests/golden/run_golden.py --baseline   # 원본 RTL로 같은 테스트벤치
-.venv/bin/python -m pytest tests/sim/test_golden.py      # CI 회귀
+.venv/bin/python tests/golden/run_golden.py              # all (Validator → emit → E1 → original testbench)
+.venv/bin/python tests/golden/run_golden.py --baseline   # same testbench on the original RTL
+.venv/bin/python -m pytest tests/sim/test_golden.py      # CI regression
 ```
 
-cocotb 2.1, cocotbext-axi, cocotbext-uart, cocotb-test, Verilator가 필요합니다.
+cocotb 2.1, cocotbext-axi, cocotbext-uart, cocotb-test and Verilator are needed.
 
-## 기록 항목
+## Records
 
-### 원시 블록 비중
+### Raw block share
 
-방출 RTL에서 주석과 빈 줄을 뺀 줄 수에 대한, `comb`와 `seq` 블록 `body`의 줄 수 비율입니다.
+Ratio of the `body` lines of `comb` and `seq` blocks to the emitted RTL line count without comments and blank lines.
 
-| 블록 | body 줄 | 방출 RTL 줄 | 비중 | 원본 RTL 줄 |
+| Block | body lines | emitted RTL lines | share | original RTL lines |
 | --- | --- | --- | --- | --- |
 | `uart` | 65 | 167 | 0.39 | 196 |
 | `axis_cobs_decode` | 119 | 213 | 0.56 | 220 |
 | `axis_adapter` | 52 | 107 | 0.49 | 215 |
 | `axis_async_fifo` | 131 | 305 | 0.43 | 662 |
-| 합계 | 367 | 792 | 0.46 | 1293 |
+| total | 367 | 792 | 0.46 | 1293 |
 
-`axis_cobs_decode`가 가장 높습니다. Mealy 출력을 `comb` 블록에 다시 쓰느라 그렇습니다(아래 우회 표현 4번).
+`axis_cobs_decode` is highest, because Mealy outputs are written again in a `comb` block (workaround 4 below).
 
-### 표현 불가 구문 → 스키마 확장 (이번에 구현)
+### Inexpressible constructs → schema extensions (implemented this time)
 
-| 구문 | 나온 곳 | 조치 |
+| Construct | Where | Action |
 | --- | --- | --- |
-| 여러 비트 gray 포인터 동기화 | `axis_async_fifo` | `cdc_sync`에 `style: "gray"` 추가. src와 dst 타입이 같아야 함. 셀은 같은 표준 셀에 `WIDTH`만 줌. `2ff`는 1비트만 허용 |
-| 두 도메인에 걸친 메모리 배열 | `axis_async_fifo` | `memory` 블록의 `impl: "inferred"` 방출(배열 선언). 쓰기 포트 도메인의 `seq`만 쓰고(V5) 읽기 포트 도메인의 `seq`만 읽음(V8). `macro`는 래퍼 규약을 받은 뒤 |
-| `localparam` | `axis_adapter`, `axis_async_fifo` | 파라미터에 `local: true` 추가. 모듈 안의 `localparam`으로 방출하고, 인스턴스에서 바꾸면 V2 오류 |
+| multi-bit gray pointer synchronization | `axis_async_fifo` | added `style: "gray"` to `cdc_sync`. src and dst types must be equal. The cell is the same standard cell with only `WIDTH`. `2ff` allows 1 bit only |
+| memory array across two domains | `axis_async_fifo` | emit `impl: "inferred"` of the `memory` block (array declaration). Only `seq` of the write port domain writes (V5) and only `seq` of the read port domain reads (V8). `macro` after the wrapper convention is received |
+| `localparam` | `axis_adapter`, `axis_async_fifo` | added `local: true` to parameters. Emitted as a `localparam` inside the module; changing it at an instance is a V2 error |
 
-### 표현 불가 구문 → v1에서는 설정 고정으로 대응 (스키마에 넣지 않음)
+### Inexpressible constructs → handled in v1 by fixing the configuration (not added to the schema)
 
-| 구문 | 나온 곳 | 조치 |
+| Construct | Where | Action |
 | --- | --- | --- |
-| `generate if`로 파라미터마다 구조가 바뀌는 블록 | `axis_adapter`(bypass/upsize/downsize), `axis_async_fifo`(frame, output FIFO, pause) | 설정 하나를 정해 그 구조만 옮김. IR은 설정별로 따로 둠. 설정 값으로만 쓰이던 파라미터는 남겨 두었고, E1에서 `UNUSEDPARAM`으로 나옴(4건, 16건) |
-| `function` (`bin2gray`, `gray2bin`) | `axis_async_fifo` | `comb` 블록에 풀어 씀(`for` 루프 포함) |
+| blocks whose structure changes per parameter with `generate if` | `axis_adapter` (bypass/upsize/downsize), `axis_async_fifo` (frame, output FIFO, pause) | pick one configuration and port only that structure. IR is kept separately per configuration. Parameters used only as configuration values were kept and show up as `UNUSEDPARAM` in E1 (4 and 16 cases) |
+| `function` (`bin2gray`, `gray2bin`) | `axis_async_fifo` | written out in a `comb` block (including `for` loops) |
 
-### 우회 표현
+### Workarounds
 
-| # | 내용 | 나온 곳 | 비고 |
+| # | Content | Where | Note |
 | --- | --- | --- | --- |
-| 1 | 리셋이 있는 레지스터와 없는 레지스터가 한 `always`에 섞여 있어, V7 때문에 `seq` 블록을 나눔. 나뉜 블록마다 같은 조건문을 다시 씀 | `axis_cobs_decode`, `axis_adapter`, `axis_async_fifo` (5곳) | 조건이 두 곳에 있으면 한쪽만 고치는 실수가 생길 수 있음. Repair가 두 블록을 함께 봐야 함 |
-| 2 | 리셋 없이 초기값(`reg x = 0`)만 있던 레지스터에 리셋을 추가함 (같은 블록의 다른 레지스터와 맞추려고) | `uart_rx`, `uart_tx`의 `data_reg` | 동작 차이는 리셋 중에 값이 지워지는 것뿐 |
-| 3 | 암묵적인 폭 변환을 모두 명시함(`4'(DATA_WIDTH + 2)`, `19'd1`, `{prescale, 3'b000}`, `[M_DATA_WIDTH-1:0]`) | 전 블록 | 원본은 Verilator `-Wno-WIDTH`로 돌림. 파이프라인은 폭 경고를 오류로 다룸 |
-| 4 | 다음 상태와 출력을 한 `case`에서 만드는 Mealy FSM은 `fsm` 전이와 `comb` 블록으로 나뉘어, 같은 조건이 양쪽에 있음 | `axis_cobs_decode` | 전이 9개. 원시 블록 비중이 가장 높은 원인 |
-| 5 | `always` 안의 blocking 임시 변수(`wr_ptr_temp`)를 `comb` 신호로 뺌 | `axis_async_fifo` | V4 규칙(`seq`에는 non-blocking만) 그대로 |
-| 6 | RAM 파이프라인 배열과 `for` 루프를 단계별 레지스터로 풂 | `axis_async_fifo` | `RAM_PIPELINE=1` 고정이라 두 단 |
-| 7 | 비동기 리셋으로 세우는 리셋 동기화 플롭(`s_rst_sync1_reg`)을 동기 리셋 레지스터로 옮김 | `axis_async_fifo` | 한 도메인에 리셋 방식이 하나뿐이라서. 리셋 진입이 한 클럭 늦음 |
-| 8 | 리셋이 없던 동기화 플롭이 리셋이 있는 표준 셀로 바뀜 | `axis_async_fifo` | **이 차이로 기능 버그가 생겼고, P2 생성 하니스가 찾음** (한쪽 도메인이 먼저 리셋에서 풀리면 입력을 받았다가 잃음). "상대 도메인 준비됨" 플래그(리셋 시 0)를 동기화하도록 고침. 원본 테스트벤치는 두 리셋을 동시에 풀어 놓침. 셀 규약은 사내 셀을 받으면 다시 봄 |
-| 9 | 비동기 입력 `rxd`를 원본처럼 플롭 하나로 받으려고 동기 포트로 선언함 | `uart_rx` | 원본의 관행. `cdc_sync`를 쓰면 지연이 한 클럭 늘어 원본과 달라짐 |
+| 1 | Registers with and without reset are mixed in one `always`, so `seq` blocks are split because of V7. Each split block repeats the same conditional | `axis_cobs_decode`, `axis_adapter`, `axis_async_fifo` (5 places) | with the condition in two places it is easy to fix only one side. Repair must look at both blocks together |
+| 2 | Added reset to registers that had only an initial value (`reg x = 0`) without reset (to match other registers of the same block) | `data_reg` of `uart_rx`, `uart_tx` | the only behavior difference is that the value is cleared during reset |
+| 3 | All implicit width conversions made explicit (`4'(DATA_WIDTH + 2)`, `19'd1`, `{prescale, 3'b000}`, `[M_DATA_WIDTH-1:0]`) | all blocks | the originals run with Verilator `-Wno-WIDTH`. The pipeline treats width warnings as errors |
+| 4 | A Mealy FSM making next state and outputs in one `case` is split into `fsm` transitions and `comb` blocks, so the same conditions are on both sides | `axis_cobs_decode` | 9 transitions. The cause of the highest raw block share |
+| 5 | A blocking temporary (`wr_ptr_temp`) inside `always` is pulled out as a `comb` signal | `axis_async_fifo` | keeps the V4 rule (only non-blocking in `seq`) |
+| 6 | The RAM pipeline array and `for` loop are expanded into per-stage registers | `axis_async_fifo` | `RAM_PIPELINE=1` fixed, so two stages |
+| 7 | The reset synchronizer flop set by asynchronous reset (`s_rst_sync1_reg`) moved to a synchronous reset register | `axis_async_fifo` | because a domain has only one reset style. Reset entry is one clock later |
+| 8 | Synchronizer flops without reset become standard cells with reset | `axis_async_fifo` | **This difference caused a functional bug, found by the P2 generated harness** (when one domain leaves reset first it accepts input and then loses it). Fixed by synchronizing a "peer domain ready" flag (0 on reset). The original testbench releases both resets together and misses it. The cell convention will be revisited when in-house cells arrive |
+| 9 | Declared as a synchronous port to receive the asynchronous input `rxd` with one flop like the original | `uart_rx` | practice of the original. Using `cdc_sync` adds one clock of latency and differs from the original |
 
-### Validator 오탐과 누락
+### Validator false positives and misses
 
-| 종류 | 내용 | 조치 |
+| Kind | Content | Action |
 | --- | --- | --- |
-| 오탐 | 대입 왼쪽이 연결(`{data_reg, txd} <= ...`)이면 원소를 읽기로 셈 | 고침. 왼쪽의 원소는 쓰기, 왼쪽 인덱스 안의 이름은 읽기 |
-| 누락 | `bit_cnt > DATA_WIDTH+1`(4비트 대 32비트 비교)의 폭 차이를 pyslang 탐침이 보고하지 않음. Verilator 빌드(`WIDTHEXPAND`)에서 잡힘 | E1이 E2보다 먼저 돌아 같은 결과를 냄. Classifier가 조각 노드로 되돌림 |
+| false positive | when the assignment target is a concatenation (`{data_reg, txd} <= ...`) the elements were counted as reads | fixed. Elements of the target are writes, names inside target indexes are reads |
+| miss | the pyslang probe did not report the width difference of `bit_cnt > DATA_WIDTH+1` (4-bit vs 32-bit comparison). Caught by the Verilator build (`WIDTHEXPAND`) | E1 runs before E2 and gives the same result. The Classifier maps it back to the fragment node |
 
-`comb` 블록 안에서 먼저 쓰고 다시 읽는 중간 신호도 `reads`에 적어야 합니다. 오탐은 아니지만 규칙으로 문서화했습니다.
+Intermediate signals written first and read again inside a `comb` block must also be listed in `reads`. Not a false positive, but documented as a rule.
 
-### Emitter와 Classifier 결함 (고침)
+### Emitter and Classifier defects (fixed)
 
-- 동기화 셀의 리셋을 도착 도메인의 리셋 포트에 극성과 관계없이 연결했습니다. active-high 리셋이면 반전해 연결하도록 고쳤습니다.
-- 파라미터 선언 줄이 소스맵에 없어서, 미사용 파라미터 경고가 골격(생성기 버그)으로 분류됐습니다. `params/<이름>` 노드로 대응시켰습니다.
-- 회귀 테스트는 E1 결과가 모두 IR 노드로 돌아가고 골격을 가리키지 않는지 확인합니다.
+- The synchronizer cell reset was connected to the destination domain reset port regardless of polarity. Fixed to invert an active-high reset when connecting.
+- Parameter declaration lines were not in the source map, so unused parameter warnings were classified as skeleton (generator bug). Mapped to `params/<name>` nodes.
+- A regression test checks that all E1 results map back to IR nodes and do not point at the skeleton.
 
-### 골격 코드의 lint 위반
+### Lint violations in skeleton code
 
-E1(Verilator `-Wall`)에서 골격 줄의 위반은 0건입니다. 나온 21건은 모두 L1 선언 줄입니다.
-- 미사용 파라미터 20건: `axis_adapter` 4건, `axis_async_fifo` 16건. 설정을 고정한 결과입니다.
-- 미사용 입력 1건: `KEEP_ENABLE=0`인 `s_axis_tkeep`. 원본에서도 쓰이지 않습니다.
+E1 (Verilator `-Wall`) has 0 violations on skeleton lines. All 21 are L1 declaration lines.
+- 20 unused parameters: 4 in `axis_adapter`, 16 in `axis_async_fifo`. A result of fixing the configuration.
+- 1 unused input: `s_axis_tkeep` with `KEEP_ENABLE=0`. Unused in the original too.
 
-VC SpyGlass 판정은 제외했습니다.
+The VC SpyGlass judgment was excluded.
 
-## 판정
+## Judgment
 
-| 판정 규칙 | 결과 | 결정 |
+| Judgment rule | Result | Decision |
 | --- | --- | --- |
-| 원시 블록 비중이 대부분인가 | 0.39\~0.56, 합계 0.46 | **JSON 계층을 유지합니다.** ARCHITECTURE.md는 개정하지 않습니다 |
-| 우회 표현이 많은가 | 9종 | 세 가지는 스키마 확장으로 해결했습니다(gray, inferred memory, localparam). 나머지는 v1에서 받아들이고 규칙으로 문서화합니다. Mealy FSM 출력(4번)과 `generate`는 사내 블록으로 다시 판정한 뒤 확장 여부를 정합니다 |
-| Validator 오탐이 많은가 | 1건 | 고쳤습니다. 규칙을 경고로 내릴 필요는 없습니다 |
+| Is the raw block share the majority | 0.39\~0.56, total 0.46 | **Keep the JSON layer.** ARCHITECTURE.md is not revised |
+| Are there many workarounds | 9 kinds | Three were solved by schema extensions (gray, inferred memory, localparam). The rest are accepted in v1 and documented as rules. Mealy FSM outputs (4) and `generate` will be decided for extension after judging again with in-house blocks |
+| Are there many Validator false positives | 1 | Fixed. No need to lower the rule to a warning |
 
-### 정한 값
+### Values set
 
-| 항목 | 값 | 근거 |
+| Item | Value | Basis |
 | --- | --- | --- |
-| 원시 블록 비중 기준선 | **0.46** | 이식 시험 4개 블록의 합계 |
-| 경고 기준 | 모듈 비중 0.6 이상 | 이식 시험의 최댓값(0.56)보다 위. 넘으면 실행 기록에 남기고 스키마 확장 후보로 봄 |
-| "대부분"으로 보는 기준 | 0.7 이상 | 판정 규칙의 JSON 계층 축소 분기. 이식 시험에서는 나오지 않음 |
-| Repair 반복 상한 (모듈당) | **5** | 손 이식에서 Validator와 E1을 다시 통과하는 데 블록당 많아야 2번 걸림. LLM은 여유를 두어 그 두 배 남짓. 같은 IR 해시가 다시 나오면 상한 전에 멈춤(진동 감지) |
+| raw block share baseline | **0.46** | total of the 4 porting test blocks |
+| warning threshold | module share 0.6 or more | above the maximum of the porting test (0.56). Exceeding it is recorded in the run record and seen as a schema extension candidate |
+| threshold regarded as "majority" | 0.7 or more | the judgment rule branch for shrinking the JSON layer. Did not occur in the porting test |
+| Repair repetition limit (per module) | **5** | in hand porting it took at most 2 times per block to pass the Validator and E1 again. For the LLM, with margin, a bit more than twice that. If the same IR hash appears again it stops before the limit (oscillation detection) |
 
-두 값 모두 사내 블록으로 다시 판정할 때와 P4 Repair 단독 평가 뒤에 조정합니다.
+Both values are adjusted when judging again with in-house blocks and after the P4 standalone Repair evaluation.

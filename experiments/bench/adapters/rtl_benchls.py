@@ -1,8 +1,8 @@
-"""B5: RTL-BenchLS Task 1 (Round-Trip) 로더.
+"""B5: RTL-BenchLS Task 1 (Round-Trip) loader.
 
-레코드(`data/slice_XX.jsonl` 한 줄)의 원본 RTL을 파일로 꺼내 BenchItem으로 만든다. 원본은 `reference_rtl`에 두고,
-P11 왕복(원본 → IR·SPEC → SPEC만으로 재생성)의 입력과 Yosys 등가 채점의 기준으로 쓴다. 공식 채점 스크립트(JasperGold SEC,
-Conformal LEC)는 쓰지 않는다.
+Write the original RTL of a record (one line of `data/slice_XX.jsonl`) to a file and make a BenchItem. The original is kept in `reference_rtl` and used as
+the input of the P11 round trip (original → IR and SPEC → regeneration from the SPEC only) and as the reference of Yosys equivalence grading. The official grading scripts (JasperGold SEC,
+Conformal LEC) are not used.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from experiments.bench.common.schema import BenchItem, EvalSpec
 
 
 def gold_keys(rec: dict) -> list[str]:
-    """원본 RTL 파일: 하위 모듈까지 합친 `<이름>_combined.v`, 없으면 `<이름>.v`, 둘 다 없으면 짝 파일 중 spec 쪽(`.v0.v`)."""
+    """Original RTL file: `<name>_combined.v` with submodules merged, otherwise `<name>.v`, otherwise the spec side of the pair files (`.v0.v`)."""
     fs = rec["files"]
     if comb := [k for k in fs if k.endswith("_combined.v")]:
         return comb

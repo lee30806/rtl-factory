@@ -1,4 +1,4 @@
-// 하강 에지 도메인 시험용 원본: 같은 클럭의 상승 에지 단(보관)과 하강 에지 단(변환, 누적)
+// Test original for falling-edge domains: a rising-edge stage (hold) and falling-edge stages (conversion, accumulation) of the same clock
 module ne_top (
     input  wire       clk,
     input  wire       rst_n,
@@ -24,13 +24,13 @@ module ne_top (
             hold    <= s_data;
         end
     end
-    // 반주기 뒤 하강 에지에서 변환한다. 다음 상승 에지의 m_data는 hold ^ 8'h5A
+    // converted at the falling edge half a period later. m_data at the next rising edge is hold ^ 8'h5A
     always @(negedge clk or negedge rst_n) begin
         if (!rst_n) conv <= 8'd0;
         else        conv <= hold ^ 8'h5A;
     end
     assign m_data = conv;
-    // 하강 에지 단을 다음 상승 에지에서 받는다 (반주기 경로). 하강 에지 단이 상승 에지로 가면 한 사이클 늦어진다
+    // the falling-edge stage is received at the next rising edge (half-period path). If the falling-edge stage moves to the rising edge it is one cycle late
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) p_q <= 8'd0;
         else        p_q <= conv;

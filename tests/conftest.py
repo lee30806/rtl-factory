@@ -9,5 +9,5 @@ sys.path.insert(0, str(ROOT))
 
 @pytest.fixture(autouse=True)
 def _roles_seen(tmp_path, monkeypatch):
-    """스케줄러가 본 역할 설정 기록(MODEL_FAMILY를 처음에만 올림)은 시험마다 새로 시작한다."""
+    """The record of role settings the scheduler has seen (MODEL_FAMILY raised only the first time) starts fresh per test."""
     monkeypatch.setenv("CHIPDEPT_ROLES_SEEN", str(tmp_path / "roles_seen.json"))

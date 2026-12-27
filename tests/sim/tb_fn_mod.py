@@ -1,6 +1,6 @@
-"""fn_mod(function/task, SVA) 시험 TB. 하니스 없이 입력만 넣는다. 판정은 IR의 SVA가 한다 (Verify가 로그에서 실패를 읽음).
-- within_assumption: b < 8 (설계 가정 m_b_small을 지킴)
-- breaks_assumption: b를 0~255에서 고름 (assume 실패)"""
+"""fn_mod (function/task, SVA) test TB. Only feeds inputs without a harness. The verdict comes from the IR SVA (Verify reads failures from the log).
+- within_assumption: b < 8 (keeps design assumption m_b_small)
+- breaks_assumption: b chosen from 0~255 (assume fails)"""
 import random
 
 import cocotb

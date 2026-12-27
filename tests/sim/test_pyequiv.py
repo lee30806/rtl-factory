@@ -1,4 +1,4 @@
-"""번역기 검사: 설계 모델(pysim) 대 방출한 RTL. 손으로 쓴 SV 모듈과도 대조하고, 틀린 RTL을 잡는지 본다."""
+"""Translator check: design model (pysim) vs emitted RTL. Also compared with hand-written SV modules, and whether wrong RTL is caught."""
 import json
 import shutil
 
@@ -30,7 +30,7 @@ def test_translation_matches_model(tmp_path, name):
 
 
 def test_model_matches_hand_written_sv_module(tmp_path):
-    """같은 동작을 SV 조각으로 쓴 모듈(기존 픽스처)의 RTL과 Python 조각 모듈의 설계 모델이 같다."""
+    """A module writing the same behavior in SV fragments (existing fixture): its RTL equals the design model of the Python fragment module."""
     py = load(PY / "pkt_parser.ir.json")
     sv = Module(json.loads((ROOT / "tests" / "fixtures" / "pkt_parser.ir.json").read_text()))
     res = check("pkt_parser", {"pkt_parser": py}, [_emit(tmp_path, sv)], tmp_path / "b", cycles=1500)
@@ -47,7 +47,7 @@ def test_wrong_rtl_is_caught(tmp_path):
 
 
 def test_parameterized_module_with_overridden_params(tmp_path):
-    """폭이 파라미터 식인 캐스트: 기본값이 아닌 파라미터로 인스턴스해도 설계 모델과 RTL이 같고, 손으로 쓴 SV 판과도 같다."""
+    """Casts whose width is a parameter expression: instantiating with non-default parameters still gives equal design model and RTL, also equal to the hand-written SV version."""
     core = load(PY / "axis_adapter.ir.json")
     over = {"S_DATA_WIDTH": "64", "S_KEEP_WIDTH": "8", "M_DATA_WIDTH": "16", "M_KEEP_ENABLE": "1", "M_KEEP_WIDTH": "2",
             "ID_WIDTH": "4", "DEST_WIDTH": "5", "USER_WIDTH": "3"}
@@ -69,7 +69,7 @@ def test_parameterized_module_with_overridden_params(tmp_path):
     assert check("wrap", lib, files, tmp_path / "b", cycles=1500)["ok"]
     golden = Module(json.loads((ROOT / "tests" / "golden" / "axis_adapter" / "ir" / "axis_adapter.ir.json").read_text()))
     (tmp_path / "g").mkdir()
-    files[1] = _emit(tmp_path / "g", golden)   # SV 조각으로 쓴 원본
+    files[1] = _emit(tmp_path / "g", golden)   # original written in SV fragments
     assert check("wrap", lib, files, tmp_path / "b2", cycles=1500)["ok"]
 
 
@@ -83,8 +83,8 @@ def test_wrong_memory_rtl_is_caught(tmp_path):
 
 
 def test_wire_between_instances_uses_parent_names(tmp_path):
-    """인스턴스끼리 잇는 wire의 타입에 자식 파라미터(DW)를 그대로 쓰면 부모에서 정의되지 않는다 (P8a async_fifo).
-    인스턴스가 준 값으로 바꿔 선언하고, 설계 모델과 RTL이 같다."""
+    """Using a child parameter (DW) as is in the type of an instance-to-instance wire leaves it undefined in the parent (P8a async_fifo).
+    Declare with the value given by the instance, and design model and RTL are equal."""
     ram = load(PY / "py_ram.ir.json")
     sys_ = ram.raw["domains"]
     ports = [{"name": n, "dir": "input", "type": t, "domain": "sys"} for n, t in
@@ -105,7 +105,7 @@ def test_wire_between_instances_uses_parent_names(tmp_path):
 
 
 def test_instance_output_to_parent_port_and_sibling(tmp_path):
-    """인스턴스 출력이 부모 포트와 다른 인스턴스로 함께 나가면 둘 다 같은 넷을 읽는다 (전에는 형제 쪽이 구동 없는 wire)."""
+    """When an instance output goes to both a parent port and another instance, both read the same net (before, the sibling side was an undriven wire)."""
     dom = [{"name": "sys", "clock": "clk", "edge": "pos", "reset": {"port": "rst", "active": "high", "async": False}}]
     thru = Module({"module": "thru", "role": "module", "lang": "py", "params": [], "domains": dom,
                    "ports": [{"name": "i", "dir": "input", "type": "logic [3:0]", "domain": "sys"},
@@ -126,7 +126,7 @@ def test_instance_output_to_parent_port_and_sibling(tmp_path):
 
 
 def test_async_reset_with_nonzero_value_from_time_zero(tmp_path):
-    """비동기 리셋값이 0이 아닌 블록: 처음 거는 리셋이 에지가 되어 RTL도 리셋값을 낸다 (RTLLM traffic_light, freq_divbyodd)."""
+    """Block with non-zero asynchronous reset value: the first applied reset is an edge so the RTL also gives the reset value (RTLLM traffic_light, freq_divbyodd)."""
     m = Module({
         "module": "rst10", "role": "module", "lang": "py",
         "domains": [{"name": "sys", "clock": "clk", "edge": "pos",

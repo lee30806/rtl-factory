@@ -1,5 +1,5 @@
-"""조합 Block Top(add8)의 Verifier 테스트. 하니스는 가상 클럭(tb_comb_clk) 하나의 도메인 comb로 돈다.
-하강 에지에서 입력을 바꾸고, 같은 사이클의 표본에서 출력이 입력의 함수인지 속성(T4)으로 본다."""
+"""Verifier test of a combinational Block Top (add8). The harness runs in domain comb of one virtual clock (tb_comb_clk).
+Inputs change at the falling edge, and whether the output is a function of the inputs is checked by a property (T4) on samples of the same cycle."""
 import random
 
 import cocotb
@@ -8,7 +8,7 @@ from add8_harness import make
 
 
 class Model:
-    """출력은 스코어보드로 비교하지 않는다 (입력 번들이 없음). 속성으로 본다."""
+    """Outputs are not compared by scoreboard (there is no input bundle). Checked by properties."""
     streams = set()
 
     def on_input(self, stream, txn):

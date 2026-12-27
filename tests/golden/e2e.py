@@ -1,9 +1,9 @@
-"""P4 완료 기준: 이식 시험 블록을 SPEC부터 끝까지 사람 개입 없이 실행하고, 결과 RTL을 원본 테스트벤치로 판정한다.
+"""P4 completion criterion: run the porting test blocks from SPEC to the end without human intervention and judge the result RTL with the original testbench.
 
-    .venv/bin/python tests/golden/e2e.py [블록 ...]
+    .venv/bin/python tests/golden/e2e.py [block ...]
 
-블록마다 스케줄러를 실제 coding agent(config/roles.json, 격리)로 돌린다. 실행 상태는 build/e2e/<블록>/에 남고,
-멈춘 뒤(사용량 한도 등) 같은 명령을 다시 실행하면 이어서 실행한다.
+The scheduler is run with real coding agents (config/roles.json, isolated) per block. The run state stays in build/e2e/<block>/,
+and after stopping (usage limit etc.) running the same command again resumes.
 """
 from __future__ import annotations
 

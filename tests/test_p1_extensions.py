@@ -1,4 +1,4 @@
-"""이식 시험(P1)에서 추가한 표현: 연결 왼쪽의 쓰기, gray 동기화, 추론형 메모리, 동기화 셀 리셋 극성."""
+"""Expressions added in the porting test (P1): writes on the left of connections, gray synchronization, inferred memory, synchronizer cell reset polarity."""
 import copy
 import json
 

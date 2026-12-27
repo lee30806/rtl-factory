@@ -1,4 +1,4 @@
-"""P10 다중 클럭과 리셋: 시험용 Block Top(mc_top)의 RTL을 하니스로 돌리고, Python 조각 판을 번역기 검사(서로 다른 주기 조합 셋)로 본다."""
+"""P10 multiple clocks and resets: run the RTL of a test Block Top (mc_top) with the harness and check the Python fragment version with the translator check (three coprime period combinations)."""
 import json
 import shutil
 
@@ -25,7 +25,7 @@ def _lib():
 
 
 def _files(tmp_path, lib, edit=None):
-    """표준 셀과 방출한 RTL. edit: (파일 이름, 바꿀 문자열, 새 문자열)."""
+    """Standard cells and emitted RTL. edit: (file name, string to replace, new string)."""
     (tmp_path / "rtl").mkdir(parents=True, exist_ok=True)
     texts = {p.name: p.read_text() for p in STUBS} | {f"{n}.sv": emit(m, lib).text for n, m in lib.items()}
     out = []

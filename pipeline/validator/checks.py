@@ -1,7 +1,7 @@
-"""Validator V1~V5와 전체 실행 진입점.
+"""Validator V1~V5 and the entry point for running everything.
 
-모든 오류는 IR 노드 경로(예: `blocks/k_cnt`, `signals/byte_cnt`)를 가진다.
-V6~V11은 `structure.py`에 있다.
+Every error has an IR node path (e.g. `blocks/k_cnt`, `signals/byte_cnt`).
+V6~V11 are in `structure.py`.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from pipeline.validator import probe
 SCHEMA = json.loads((Path(__file__).resolve().parents[2] / "schema" / "ir.schema.json").read_text(encoding="utf-8"))
 _SCHEMA_V = Draft202012Validator(SCHEMA)
 
-# IEEE 1800-2017 예약어 중 식별자로 쓰기 쉬운 것들
+# IEEE 1800-2017 reserved words that are easy to use as identifiers
 SV_KEYWORDS = set("""
 alias always always_comb always_ff always_latch and assert assign assume automatic before begin bind bins binsof bit
 break buf bufif0 bufif1 byte case casex casez cell chandle checker class clocking cmos config const constraint context
@@ -54,7 +54,7 @@ class Issue:
 
 
 def _pick_branch_error(e):
-    """oneOf 갈래 중 `kind`(또는 다른 const 식별 필드)가 맞는 갈래의 오류를 고른다."""
+    """Among oneOf branches, pick the errors of the branch whose `kind` (or other const identifying field) matches."""
     branches: dict = {}
     for sub in e.context:
         branches.setdefault(sub.relative_schema_path[0], []).append(sub)
@@ -69,13 +69,13 @@ def _pick_branch_error(e):
 def v1_schema(m: Module) -> list[Issue]:
     out = []
     for e in sorted(_SCHEMA_V.iter_errors(m.raw), key=lambda e: list(map(str, e.absolute_path))):
-        # oneOf 실패는 메시지에 노드 전체가 찍히므로, 가장 가까운 하위 오류로 바꿔 보고한다.
+        # a oneOf failure prints the whole node in the message, so report the nearest sub-error instead.
         if e.validator in ("oneOf", "anyOf") and e.context:
             e = _pick_branch_error(e)
         node = "/".join(map(str, e.absolute_path)) or "(root)"
         out.append(Issue("V1", node, e.message if len(e.message) < 160 else e.message[:157] + "..."))
     if out:
-        return out  # 형식이 틀리면 이름 검사는 의미가 없다
+        return out  # if the format is wrong, name checks are meaningless
 
     names: dict[str, str] = {}
 
@@ -115,8 +115,8 @@ def v1_schema(m: Module) -> list[Issue]:
     for f in m.functions:
         claim(f["name"], f'functions/{f["name"]}')
     for d in sorted({a["domain"] for a in m.assertions if a["domain"] in m.domains and m.domains[a["domain"]].get("reset")}):
-        claim(sva_reset(d), f"domains/{d}")   # Emitter가 SVA disable iff에 쓰는 리셋 wire
-    for f in m.functions:   # 인자와 지역 변수: 함수 안에서 겹치지 않고, 모듈 이름을 가리지 않는다
+        claim(sva_reset(d), f"domains/{d}")   # reset wire the Emitter uses in SVA disable iff
+    for f in m.functions:   # arguments and local variables: no duplicates within the function and no hiding of module names
         local: set[str] = set()
         for v in [*f["args"], *f.get("vars", [])]:
             node = f'functions/{f["name"]}/{v["name"]}'
@@ -145,14 +145,14 @@ def v1_schema(m: Module) -> list[Issue]:
 
 
 def sva_reset(dom: str) -> str:
-    """SVA `disable iff`에 쓰는 리셋 wire (리셋이 걸리면 1). 비동기 리셋 포트를 속성에 바로 쓰면 Verilator가
-    SYNCASYNCNET 경고를 내므로 wire로 옮겨 쓴다."""
+    """Reset wire used in SVA `disable iff` (1 when reset is asserted). Using an asynchronous reset port directly in a property makes Verilator
+    raise a SYNCASYNCNET warning, so it is copied to a wire."""
     return f"{dom}_sva_rst"
 
 
 # ---------------------------------------------------------------- V2
 def _endpoint_ports(m: Module, ep: str, library: dict[str, Module]) -> list[tuple[str, str]] | None:
-    """끝점을 (포트 방향, 신호 이름) 목록으로 펼친다. 해석할 수 없으면 None."""
+    """Expand an endpoint into a list of (port direction, signal name). None if it cannot be interpreted."""
     owner, name = ep.split(".", 1)
     if owner == "self":
         if name in m.bundles:
@@ -182,7 +182,7 @@ def v2_refs(m: Module, library: dict[str, Module]) -> list[Issue]:
             out.append(Issue("V2", node, f"정의되지 않은 도메인: {d}"))
 
     out += _domain_relations(m)
-    for b in m.blocks:   # 표준 셀(stubs/)은 상승 에지로만 동작한다
+    for b in m.blocks:   # standard cells (stubs/) operate only on the rising edge
         if b["kind"] in ("cdc_sync", "cdc_fifo"):
             negs = [b[k] for k in ("src_domain", "dst_domain") if m.domains.get(b.get(k) or "", {}).get("edge") == "neg"]
             if negs:
@@ -317,7 +317,7 @@ def v2_refs(m: Module, library: dict[str, Module]) -> list[Issue]:
 
 
 def _domain_relations(m: Module) -> list[Issue]:
-    """도메인 사이 관계: 분주(sync_to), 같은 클럭 포트, 비동기(async_to), 리셋 동기화."""
+    """Relations between domains: division (sync_to), same clock port, asynchronous (async_to), reset synchronization."""
     out: list[Issue] = []
     for d in m.domains.values():
         node = f'domains/{d["name"]}'
@@ -340,7 +340,7 @@ def _domain_relations(m: Module) -> list[Issue]:
                 out.append(Issue("V2", node, f"같은 클럭 그룹의 도메인을 async_to에 넣음: {o}"))
         r = d.get("reset")
         if r is None:
-            continue   # 리셋 없는 도메인
+            continue   # domain without reset
         if r.get("synchronize"):
             if d["edge"] == "neg":
                 out.append(Issue("V2", f"{node}/reset", "reset.synchronize는 상승 에지 도메인에만 씀 (표준 셀 rst_sync는 상승 에지)"))
@@ -354,7 +354,7 @@ def _domain_relations(m: Module) -> list[Issue]:
             out.append(Issue("V2", f"{node}/reset", "한 설계의 리셋은 모두 비동기이거나 모두 동기여야 함: "
                                                     f"{'비동기' if r['async'] else '동기'} 리셋 도메인과 "
                                                     f"{'비동기' if m.reset_async() else '동기'} 리셋 도메인이 섞임"))
-    # 클럭 포트가 같은 도메인은 같은 클럭이어야 한다 (같은 그룹, 같은 분주비)
+    # domains with the same clock port must be the same clock (same group, same division ratio)
     by_clock: dict[str, list[str]] = {}
     for d in m.domains.values():
         by_clock.setdefault(d["clock"], []).append(d["name"])
@@ -367,15 +367,15 @@ def _domain_relations(m: Module) -> list[Issue]:
 
 
 def _domain_map_relations(m: Module, child: Module, inst: dict, node: str) -> list[Issue]:
-    """인스턴스의 domain_map이 자식의 클럭 관계와 리셋 구성을 지키는지."""
+    """Whether an instance's domain_map keeps the child's clock relations and reset configuration."""
     out: list[Issue] = []
     dm = inst["domain_map"]
-    nets: dict[str, str] = {}   # 자식 클럭·리셋 포트 → 부모 넷 (도메인끼리 포트를 함께 쓰면 같은 넷이어야 함)
+    nets: dict[str, str] = {}   # child clock/reset port → parent net (if domains share a port it must be the same net)
     for cd, d in child.domains.items():
         pd = dm.get(cd)
         if pd not in m.domains:
             continue
-        if d["edge"] != m.domains[pd]["edge"]:   # 자식은 자기 에지로 클럭 포트를 받으므로 부모 도메인과 에지가 같아야 함
+        if d["edge"] != m.domains[pd]["edge"]:   # a child receives the clock port with its own edge, so the edge must match the parent domain
             out.append(Issue("V2", node, f'자식 도메인 {cd}({d["edge"]} 에지)를 에지가 다른 도메인 {pd}({m.domains[pd]["edge"]} 에지)에 연결함'))
         pr, cr = m.domains[pd].get("reset"), d.get("reset")
         if cr and not pr:
@@ -402,7 +402,7 @@ def _domain_map_relations(m: Module, child: Module, inst: dict, node: str) -> li
                                              f'{dm[s["domain"]]}의 관계가 다름'))
         ce = [x["active"] for x in cr.get("extra", [])]
         pe = [x["active"] for x in pr.get("extra", [])]
-        if ce != pe[:len(ce)]:   # 자식은 부모 추가 리셋의 앞쪽 일부만 받을 수 있음 (순서대로 연결)
+        if ce != pe[:len(ce)]:   # a child can take only a leading part of the parent's extra resets (connected in order)
             out.append(Issue("V2", node, f"자식 도메인 {cd}의 추가 리셋({ce})이 연결한 {pd}의 추가 리셋({pe})과 맞지 않음 "
                                          "(부모 추가 리셋의 앞에서부터 같은 극성이어야 함)"))
     return out
@@ -411,18 +411,18 @@ def _domain_map_relations(m: Module, child: Module, inst: dict, node: str) -> li
 # ---------------------------------------------------------------- V3, V4
 _FORBIDDEN = {"DelayControl": "지연(#)", "ProceduralForceStatement": "force", "ProceduralReleaseStatement": "release",
               "ProceduralAssignStatement": "procedural assign", "ProceduralDeassignStatement": "deassign"}
-# function/task 본문에서만 따로 보는 구문 (블록의 always_ff 자체가 타이밍 제어 문장이라 공통 목록에 넣지 않음)
+# constructs checked separately only in function/task bodies (the block's always_ff is itself a timing control statement, so not in the common list)
 _FN_FORBIDDEN = {"TimingControlStatement": "타이밍 제어(@, #)", "WaitStatement": "wait", "WaitForkStatement": "wait fork"}
 
 
-# 합성 RTL 조각에 쓸 수 있는 시스템 함수 (상수 계산과 형 변환). 그 밖의 `$...`(PLI, $display, $random, $time 등)는 합성되지 않는다.
-# SVA(`assertions`)는 Emitter가 `ifndef SYNTHESIS`로 감싸므로 보지 않는다 (2026-10-22 사용자 규칙: 합성 RTL에 task, PLI 금지).
+# system functions allowed in synthesizable RTL fragments (constant calculation and type conversion). Other `$...` (PLI, $display, $random, $time, etc.) are not synthesizable.
+# SVA (`assertions`) is not looked at because the Emitter wraps it in `ifndef SYNTHESIS` (2026-10-22 user rule: no task or PLI in synthesis RTL).
 SYNTH_SYSFUNCS = {"$clog2", "$bits", "$signed", "$unsigned", "$countones", "$onehot", "$onehot0",
                   "$size", "$high", "$low", "$left", "$right"}
 
 
 def system_calls(node) -> list[str]:
-    """구문 트리 안의 시스템 함수와 시스템 task 이름 (`$display` 등)."""
+    """Names of system functions and system tasks in the syntax tree (`$display`, etc.)."""
     found = []
 
     def visit(n):
@@ -452,7 +452,7 @@ def _kinds_in(node, kinds: dict[str, str]) -> list[str]:
 
 
 def invocations(node) -> list[tuple[str, object]]:
-    """구문 트리 안의 호출 (이름, InvocationExpression). 시스템 함수($...)는 뺀다."""
+    """Calls in the syntax tree (name, InvocationExpression). System functions ($...) excluded."""
     out = []
 
     def visit(n):
@@ -467,7 +467,7 @@ def invocations(node) -> list[tuple[str, object]]:
 
 
 def call_args(inv) -> list:
-    """호출의 위치 인자 식 (구문 노드). 인자는 속성 식(SimplePropertyExpr, SimpleSequenceExpr)으로 감싸여 있어 벗긴다."""
+    """Positional argument expressions of a call (syntax nodes). Arguments are wrapped in property expressions (SimplePropertyExpr, SimpleSequenceExpr), so unwrap them."""
     out = []
     for a in (inv.arguments.parameters if inv.arguments is not None else []):
         if not str(getattr(a, "kind", "")).endswith("OrderedArgument"):
@@ -480,15 +480,15 @@ def call_args(inv) -> list:
 
 
 def task_outputs(inv, dirs: list[str]) -> list:
-    """task 호출의 출력 인자 식 (구문 노드)."""
+    """Output argument expressions of a task call (syntax nodes)."""
     return [e for e, d in zip(call_args(inv), dirs) if d == "output"]
 
 
 def _block_usage(node, tasks: dict[str, list[str]] | None = None) -> tuple[set[str], set[str], set[str], list[str]]:
-    """(쓰는 이름, 읽는 이름, 대입 종류, 금지 구문) — 구문 트리에서 직접 뽑는다.
-    tasks(이름 → 인자 방향)를 주면 task 호출의 출력 인자도 쓰기로 본다."""
-    # 대입 왼쪽의 범위. 그 안의 이름은 쓰기다. 단 왼쪽 안의 인덱스(`[...]`)에 나오는 이름은 읽기다.
-    # 왼쪽이 연결(`{a, b} <= ...`)이어도 각 원소가 쓰기가 된다.
+    """(names written, names read, assignment kinds, forbidden constructs) extracted directly from the syntax tree.
+    Given tasks (name → argument directions), output arguments of task calls also count as writes."""
+    # range of the assignment target. Names inside are writes, but names in indexes (`[...]`) inside the target are reads.
+    # if the target is a concatenation (`{a, b} <= ...`) each element is a write.
     lhs: list[tuple[int, int]] = []
     selects: list[tuple[int, int]] = []
     writes, reads, kinds, forbidden = set(), set(), set(), []
@@ -503,7 +503,7 @@ def _block_usage(node, tasks: dict[str, list[str]] | None = None) -> tuple[set[s
             r = n.left.sourceRange
             lhs.append((r.start.offset, r.end.offset))
         elif k == "InvocationExpression" and tasks and hasattr(n.left, "identifier") and n.left.identifier.valueText in tasks:
-            kinds.add("blocking")   # task의 출력 인자는 task가 끝날 때 blocking으로 복사된다
+            kinds.add("blocking")   # a task output argument is copied blocking when the task ends
             for e in task_outputs(n, tasks[n.left.identifier.valueText]):
                 lhs.append((e.sourceRange.start.offset, e.sourceRange.end.offset))
         elif k == "ElementSelect" and within(n.sourceRange.start.offset, lhs):
@@ -571,7 +571,7 @@ def v3_v4(m: Module, library: dict[str, Module]) -> list[Issue]:
         return pyslang.VisitAction.Skip
 
     tree.root.visit(visit)
-    # FSM 조건식도 reads 안에서만 읽어야 한다.
+    # FSM conditions must also read only within reads.
     for b in m.blocks:
         if b["kind"] != "fsm":
             continue
@@ -583,7 +583,7 @@ def v3_v4(m: Module, library: dict[str, Module]) -> list[Issue]:
             undeclared = sorted((reads & signal_names) - set(b["reads"]))
             if undeclared:
                 out.append(Issue("V4", f'blocks/{b["id"]}/transitions/{tr["id"]}', f"reads에 없는 신호를 읽음: {undeclared}"))
-    # SVA 식: 대입 없이 reads 안에서만 읽는다
+    # SVA expressions: no assignment, read only within reads
     for a in m.assertions:
         node = f'assertions/{a["id"]}'
         t = pyslang.SyntaxTree.fromText(f"module __a; logic __c; assert property (@(posedge __c) ({a['expr']})); endmodule")
@@ -599,7 +599,7 @@ def v3_v4(m: Module, library: dict[str, Module]) -> list[Issue]:
 
 
 def _function_checks(m: Module, node: str, idx: int, f: dict, n, order: dict[str, int], tasks: dict, module_names: set[str]) -> list[Issue]:
-    """function/task 본문: 금지 구문, blocking만, 모듈 신호를 직접 읽거나 쓰지 않음, 앞에 정의한 function만 부름 (재귀 없음)."""
+    """function/task body: no forbidden constructs, blocking only, no direct read or write of module signals, call only functions defined earlier (no recursion)."""
     out = []
     writes, reads, kinds, forbidden = _block_usage(n, tasks)
     for x in forbidden + _kinds_in(n, _FN_FORBIDDEN):
@@ -627,7 +627,7 @@ def _function_checks(m: Module, node: str, idx: int, f: dict, n, order: dict[str
 # ---------------------------------------------------------------- V5
 def v5_drivers(m: Module, library: dict[str, Module]) -> list[Issue]:
     if m.role == "external":
-        return []  # 동작은 등록된 RTL에 있다. 파이프라인은 외부 모듈 자체를 검증하지 않는다.
+        return []  # behavior is in registered RTL. The pipeline does not verify external modules themselves.
     out: list[Issue] = []
     writers: dict[str, list[tuple[str, dict | None]]] = {}
 
@@ -651,16 +651,16 @@ def v5_drivers(m: Module, library: dict[str, Module]) -> list[Issue]:
     for c in m.connections:
         ends = [_endpoint_ports(m, c[k], library) for k in ("from", "to")]
         if not all(ends):
-            continue  # V2가 보고함
+            continue  # V2 reports it
         for (da, na), (db, nb) in zip(*ends, strict=False):
-            # 같은 위치의 두 신호 중 값을 내는 쪽이 다른 쪽을 구동한다.
+            # of two signals at the same position, the one producing a value drives the other.
             a_self, b_self = c["from"].startswith("self."), c["to"].startswith("self.")
             src_a = (da == "input") if a_self else (da == "output")
             src_b = (db == "input") if b_self else (db == "output")
             if src_a == src_b and "signal" not in (da, db):
                 out.append(Issue("V5", f'connections/{c["id"]}', f"{na}와 {nb}의 방향이 맞지 않음"))
                 continue
-            # 내부 신호 끝점은 반대쪽이 정한다: 인스턴스 입력으로 가면 신호가 값을 냄 (동기화 셀 출력 → 인스턴스 입력)
+            # an internal signal endpoint is decided by the other side: going to an instance input, the signal produces the value (synchronizer cell output → instance input)
             if da == "signal" and db != "signal":
                 src_a = not src_b
             elif db == "signal" and da != "signal":
@@ -701,15 +701,15 @@ def v5_drivers(m: Module, library: dict[str, Module]) -> list[Issue]:
 
 
 def validate(m: Module, library: dict[str, Module] | None = None, upto: int = 10) -> list[Issue]:
-    """모듈 하나에 V1부터 upto 단계(최대 10)까지 실행한다.
+    """Run steps V1 to upto (at most 10) on one module.
 
-    V1~V5는 앞 단계에서 오류가 나면 뒤 단계를 건너뛴다. V6~V10은 서로 독립이라 함께 실행한다.
-    V11(동결)은 설계 전체 단위라 `structure.v11_frozen`으로 따로 부른다.
+    For V1~V5, an error in an earlier step skips later ones. V6~V10 are independent and run together.
+    V11 (freeze) is per whole design and is called separately as `structure.v11_frozen`.
     """
     from pipeline.validator import structure as st
 
     library = {**(library or {}), m.name: m}
-    if m.lower_errors:   # lang: py 조각을 SV로 옮기지 못함 (조각 오류이므로 V4). 옮긴 뒤에야 reads/writes가 채워지므로 V1보다 먼저
+    if m.lower_errors:   # lang: py fragments that could not be lowered to SV (fragment error, so V4). Before V1 because reads/writes are filled only after lowering
         return [Issue("V4", node, msg) for node, msg in m.lower_errors]
     out = v1_schema(m)
     if out or upto < 2:

@@ -1,4 +1,4 @@
-"""벤치마크 결과 집계 및 마크다운·JSON 리포트 생성기 (BENCHMARK_PLAN 6절)."""
+"""Benchmark result aggregation and Markdown/JSON report generator (BENCHMARK_PLAN section 6)."""
 from __future__ import annotations
 
 import json
@@ -31,11 +31,11 @@ def summarize(results: list[BenchResult]) -> dict[str, Any]:
     pipe_ok = sum(1 for r in results if r.pipeline_status == "pass")
     chosen_ok = sum(1 for r in results if r.bench_pass_chosen)
     any_ok = sum(1 for r in results if r.bench_pass_any)
-    # 외부 TB 보정 뒤 (보정을 하지 않은 문제는 첫 결과와 같음). 외부 TB를 근거로 SPEC을 고쳤으므로 pass@1과 따로 센다
+    # after external TB correction (same as the first result for problems without correction). Since the SPEC was fixed based on the external TB, counted separately from pass@1
     chosen_final = sum(1 for r in results if r.bench_pass_chosen or r.bench_pass_chosen_final)
     any_final = sum(1 for r in results if r.bench_pass_any or r.bench_pass_any_final)
     ext_fixed = sum(1 for r in results if r.ext_fix)
-    # 채점 환경이 판정하지 못한 문제 (통과 후보 없이, 채점까지 간 후보가 모두 등가 도구 오류·시간 초과·정답 결함). 엔진 성능과 따로 센다
+    # problems the grading environment could not decide (no passing candidate, and every candidate that reached grading hit an equivalence tool error, timeout or reference defect). Counted separately from engine performance
     grader_defect = sum(1 for r in results if not r.bench_pass_any and _all_grader_defect(r))
 
     lang_stats: dict[str, dict[str, Any]] = {}
@@ -82,7 +82,7 @@ def summarize(results: list[BenchResult]) -> dict[str, Any]:
         },
         "avg_agent_runs": round(sum(r.agent_runs for r in results) / total, 2),
         "avg_minutes": round(sum(r.minutes for r in results) / total, 2),
-        # 토큰은 CLI가 JSON 결과를 낸 실행만 센다 (claude `--output-format json`). 없으면 0
+        # tokens are counted only for runs where the CLI produced a JSON result (claude `--output-format json`). 0 otherwise
         "tokens_total": {k: sum(int(r.tokens.get(k, 0)) for r in results)
                          for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "runs_with_usage")},
         "auto_approvals_total": sum(len(r.auto_approvals) for r in results),
@@ -92,7 +92,7 @@ def summarize(results: list[BenchResult]) -> dict[str, Any]:
 
 
 def _ext_cell(r: BenchResult) -> str:
-    """외부 TB 보정 칸: 회차 수(Repair 회차 포함), 마지막 계기와 상태, 외부 TB로 고른 golden 후보, 최종 외부 TB 결과."""
+    """External TB correction cell: number of rounds (including Repair rounds), last trigger and state, golden candidate chosen by external TB, final external TB result."""
     parts = []
     if r.ext_fix:
         last = r.ext_fix[-1]
@@ -107,7 +107,7 @@ def _ext_cell(r: BenchResult) -> str:
 
 
 def _lec_cell(r: BenchResult) -> str:
-    """첫 회차 선택 후보의 등가 채점 방식: 증명(equiv, comb_sat)인지 유한 깊이 BMC인지."""
+    """Equivalence grading method of the chosen candidate of the first round: proof (equiv, comb_sat) or bounded BMC."""
     idx = set((r.chosen or {}).values())
     ev = r.candidates.get(f"c{next(iter(idx))}", {}).get("bench_eval", {}) if len(idx) == 1 else {}
     if not ev.get("ok"):

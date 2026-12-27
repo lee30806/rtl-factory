@@ -1,42 +1,42 @@
-"""cocotb 하니스 라이브러리 (사람이 검증하는 부분). 생성된 하니스 설정과 Verifier의 참조 모델이 이것을 쓴다.
+"""cocotb harness library (the part a person verifies). Generated harness settings and the Verifier's reference model use it.
 
-한 사이클의 순서 (도메인마다, 리셋을 푼 하강 에지가 사이클 0):
-  1. 하강 에지: 드라이버가 입력을 바꾼다.
-  2. ReadOnly: 표본기가 정해진 순서(입력 모니터 → 출력 모니터 → 프로토콜 체커 → 속성 → 트레이스)로 값을 읽는다.
-  3. 다음 상승 에지에서 DUT가 그 값을 받는다. 2에서 valid && ready였던 번들은 그 에지에서 전송이 일어난다.
-표본을 한 코루틴에서 정해진 순서로 읽으므로 기댓값과 실제값의 도착 순서가 실행마다 같다.
+Order within one cycle (per domain, cycle 0 is the falling edge where reset is released):
+  1. Falling edge: drivers change the inputs.
+  2. ReadOnly: the sampler reads values in a fixed order (input monitors → output monitors → protocol checkers → properties → trace).
+  3. The DUT takes those values at the next rising edge. A bundle that had valid && ready in step 2 transfers at that edge.
+Samples are read in a fixed order in one coroutine, so expected and actual values arrive in the same order on every run.
 
-참조 모델(Verifier 작성)의 규약:
+Contract of the reference model (written by the Verifier):
     class Model:
         def on_input(self, stream: str, txn: dict) -> list[tuple[str, dict] | tuple[str, dict, str]]
-입력 번들의 전송마다 불리고, 기대하는 출력 (stream, txn[, 요구사항 ID 또는 ID 목록]) 목록을 돌려준다.
-모델에 `streams`(집합)가 있으면 그 출력만 스코어보드로 비교한다. 없으면 모든 출력 번들과 단독 출력을 비교한다.
-상태 출력처럼 모델이 예측하지 않는 출력은 streams에서 빼고 속성(T4)으로 본다.
-출력 stream은 출력 번들 이름이거나 단독 출력 이름이다. 1비트 단독 출력은 1인 사이클마다, 여러 비트 단독 출력은
-값이 바뀔 때마다 트랜잭션 하나가 된다.
+Called for every transfer of an input bundle; returns a list of expected outputs (stream, txn[, requirement ID or list of IDs]).
+If the model has `streams` (a set), only those outputs are compared by the scoreboard. Otherwise all output bundles and lone outputs are compared.
+Outputs the model does not predict, such as status outputs, are left out of streams and checked by properties (T4).
+An output stream is an output bundle name or a lone output name. A 1-bit lone output makes a transaction every cycle it is 1; a multi-bit lone output
+makes one every time its value changes.
 
-클럭: 분주 도메인(`clock_sync`)의 주기는 기준 클럭 주기(ps) × 분주비로 맞추고, 모든 클럭이 시각 0에 함께 올라가므로
-상승 에지가 정렬된다. 클럭 포트를 함께 쓰는 도메인은 클럭을 하나만 띄운다.
-하강 에지 도메인(`neg_edge`)은 위의 하강·상승을 바꿔 읽는다: 상승 에지에서 입력을 바꾸고, 하강 에지에서 DUT가 받는다.
-그 도메인의 사이클 0은 리셋을 푼 상승 에지다.
+Clocks: the period of a divided domain (`clock_sync`) is the reference period (ps) × divide ratio, and all clocks rise together at time 0, so
+rising edges are aligned. Domains that share a clock port start only one clock.
+Falling-edge domains (`neg_edge`) read the falling and rising above swapped: inputs change on the rising edge and the DUT takes them on the falling edge.
+Cycle 0 of such a domain is the rising edge where reset is released.
 
-inout 포트(`pads`, 패드 모델 포트 P_pad_o/P_pad_oe/P_pad_val)는 패드 체커가 본다: 바깥 장치가 구동하는데(P_pad_oe=1)
-패드 값이 바깥 장치의 값과 다르면 DUT가 같은 패드를 다른 값으로 구동한 것이다 (동시 구동 충돌, T2). 바깥 장치는
-약한 구동이라 충돌해도 DUT 값이 보이므로 2-state 시뮬레이터에서도 잡힌다. open-drain 버스에서 바깥 장치가 1을 낼 때는
-구동하지 않고(P_pad_oe=0) 풀업에 맡긴다.
-추가 동기 리셋(`extra_resets`)은 시작할 때 풀어 두고, 테스트가 걸면 주 리셋처럼 그 도메인의 입력 큐를 비운다.
+inout ports (`pads`, pad model ports P_pad_o/P_pad_oe/P_pad_val) are watched by the pad checker: if the outside device drives (P_pad_oe=1) and
+the pad value differs from the outside device's value, the DUT drove the same pad with another value (drive conflict, T2). The outside device
+drives weakly, so the DUT value shows even in a conflict and a 2-state simulator catches it too. When the outside device outputs 1 on an open-drain bus
+it does not drive (P_pad_oe=0) and leaves it to the pull-up.
+Extra synchronous resets (`extra_resets`) are released at start; when a test asserts one, that domain's input queues are emptied as with the main reset.
 
-번들이 없는 블록(단독 포트만)의 도우미 (지연을 사이클로 고정하지 않고 비교하기 위해)
-- valid 플래그 스트림(`flag_input`, `flag_output`): 단독 valid 포트가 1인 사이클의 data 포트 값을 트랜잭션 하나로 본다.
-  입력은 참조 모델의 `on_input`으로, 출력은 스코어보드로 가므로 지연과 상관없이 순서대로 비교한다.
-- 입력 열(`drive`): 단독 입력에 사이클마다 넣을 값을 큐에 넣는다. 하니스가 그 도메인의 입력 에지에서 하나씩 넣으므로
-  `start()` 바로 뒤에 넣은 첫 값은 사이클 0의 값이다 (테스트가 직접 에지를 기다려 바꾸면 첫 비트를 덮어쓰기 쉬움).
-- 속성 표본의 `__reset__`: 그 도메인의 리셋이 표본 시점에 걸려 있거나 직전 표본 뒤에 한 번이라도 걸렸으면 1. 사이클 중간에
-  건 비동기 리셋도 잡으므로, 직전 값을 기억하는 속성은 이 값이 1이면 기준을 다시 잡는다.
+Helpers for blocks without bundles (lone ports only), so that comparison does not fix the latency in cycles
+- valid flag streams (`flag_input`, `flag_output`): the data port value in each cycle where the lone valid port is 1 is one transaction.
+  Inputs go to the model's `on_input` and outputs go to the scoreboard, so they are compared in order regardless of latency.
+- input sequences (`drive`): queue one value per cycle for a lone input. The harness applies one at each input edge of the domain, so
+  the first value queued right after `start()` is the cycle 0 value (a test that waits for edges itself easily overwrites the first bit).
+- `__reset__` in property samples: 1 if that domain's reset is asserted at the sample or was asserted at any time since the previous sample. It also catches
+  an asynchronous reset asserted mid-cycle, so a property that remembers the previous value restarts its baseline when this is 1.
 
-Verify 툴은 환경 변수로 결과 위치를 준다.
-  TB_OUT    결과 디렉터리. 첫 불일치(mismatch.json), 트레이스(trace.json)를 쓴다.
-  TB_TRACE  트레이스할 내부 신호 목록(JSON). Verifier는 이 파일을 보지 못한다.
+The Verify tool gives result locations through environment variables.
+  TB_OUT    result directory. The first mismatch (mismatch.json) and trace (trace.json) are written there.
+  TB_TRACE  list of internal signals to trace (JSON). The Verifier cannot see this file.
 """
 from __future__ import annotations
 
@@ -52,14 +52,14 @@ from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Valu
 
 
 def _handle(dut, name: str):
-    """`u_x.port`처럼 인스턴스 아래 신호도 찾는다."""
+    """Also finds signals under instances, such as `u_x.port`."""
     for part in name.split("."):
         dut = getattr(dut, part)
     return dut
 
 
 def req_ids(*groups) -> list[str]:
-    """요구사항 ID 모음. 하나씩은 ID 하나(str)나 목록이다 (Verifier가 목록을 넘기면 집합에 넣을 수 없어 TB 오류가 났음)."""
+    """A collection of requirement IDs. Each item is one ID (str) or a list (a Verifier passing a list could not be added to a set and caused a TB error)."""
     out: set[str] = set()
     for g in groups:
         out |= {g} if isinstance(g, str) else set(g)
@@ -69,12 +69,12 @@ def req_ids(*groups) -> list[str]:
 def _int(h) -> int | None:
     try:
         return int(h.value)
-    except ValueError:  # X/Z (4-state 시뮬레이터)
+    except ValueError:  # X/Z (4-state simulator)
         return None
 
 
 class ValidReadyDriver:
-    """DUT가 sink인 번들에 트랜잭션을 넣는다. valid를 올리고 ready가 보일 때까지 유지한다."""
+    """Put transactions into a bundle where the DUT is the sink. Raise valid and hold it until ready is seen."""
 
     def __init__(self, dut, b: dict):
         self.valid, self.ready = getattr(dut, b["valid"]), getattr(dut, b["ready"])
@@ -92,7 +92,7 @@ class ValidReadyDriver:
         self.queue.append((idle, txn))
 
     def flush(self) -> None:
-        """도메인 리셋: 보내던 전송과 남은 큐를 버린다 (보내는 쪽도 함께 리셋된 것으로 본다)."""
+        """Domain reset: drop the transfer being sent and the remaining queue (the sender is considered reset too)."""
         self.queue.clear()
         self.cur, self.idle = None, 0
 
@@ -120,8 +120,8 @@ class ValidReadyDriver:
 
 
 class ReadyDriver:
-    """DUT가 source인 번들의 ready를 구동한다. pattern은 사이클마다 돌려 쓰는 ready 값 목록 (끝나면 처음부터 되풀이).
-    then을 주면 pattern을 한 번만 쓰고 그 뒤로는 then 값을 유지한다."""
+    """Drive ready of a bundle where the DUT is the source. pattern is a list of ready values used cycle by cycle (repeats from the start when done).
+    With then, pattern is used once and the then value is held afterwards."""
 
     def __init__(self, dut, b: dict, pattern=(1,)):
         self.ready, self.pattern, self.i = getattr(dut, b["ready"]), list(pattern), 0
@@ -155,7 +155,7 @@ class ValidReadyMonitor:
 
 
 class OutputMonitor:
-    """단독 출력. 1비트는 1인 사이클마다, 여러 비트는 값이 바뀔 때마다 트랜잭션."""
+    """Lone output. 1 bit: a transaction every cycle it is 1; multiple bits: every time the value changes."""
 
     def __init__(self, dut, o: dict, sink):
         self.name, self.sink, self.h, self.pulse = o["name"], sink, getattr(dut, o["name"]), o["width"] == 1
@@ -170,11 +170,11 @@ class OutputMonitor:
 
 
 class ValidReadyChecker:
-    """T2. DUT가 source인 번들: valid가 올라간 뒤 ready를 볼 때까지 valid와 data를 유지해야 한다.
-    리셋은 예외다: 리셋이 걸린 표본과 그 다음 표본(동기 리셋이 반영되는 사이클)에서는 보지 않고 기다리던 전송을 버린다."""
+    """T2. A bundle where the DUT is the source: once valid rises, valid and data must be held until ready is seen.
+    Reset is an exception: in the sample with reset asserted and the next one (the cycle where a synchronous reset takes effect) nothing is checked and the pending transfer is dropped."""
 
     def __init__(self, dut, b: dict, reset: tuple[str, int] | None = None, extra: list | tuple = ()):
-        """extra: 그 도메인의 추가 동기 리셋 [(포트, 활성 값)]. 주 리셋과 같이 다룬다."""
+        """extra: additional synchronous resets of the domain [(port, active value)]. Treated like the main reset."""
         self.name, self.domain = b["name"], b["domain"]
         self.rst, self.rst_active = (getattr(dut, reset[0]), reset[1]) if reset else (None, 1)
         self.extra = [(getattr(dut, p), a) for p, a in extra]
@@ -184,7 +184,7 @@ class ValidReadyChecker:
         self.pending = None
         self.violations: list[dict] = []
         self.handshakes = 0
-        self.overwrite_ok = False   # SPEC이 덮어쓰기를 허용한 번들: ready 전 data 변화는 보지 않음 (valid 유지는 봄)
+        self.overwrite_ok = False   # bundle for which the SPEC allows overwriting: data changes before ready are ignored (valid holding is still checked)
 
     def sample(self, cycle: int) -> None:
         v, r = _int(self.valid), _int(self.ready)
@@ -204,13 +204,13 @@ class ValidReadyChecker:
 
 
 class PadChecker:
-    """T2. inout 패드의 동시 구동 충돌: 바깥 장치가 구동하는 사이클에 패드 값이 바깥 장치의 값과 다른 비트."""
+    """T2. Drive conflict on an inout pad: bits where the pad value differs from the outside device's value in cycles where it drives."""
 
     def __init__(self, dut, pad: str, domain: str):
         self.name, self.domain = pad, domain
         self.o, self.oe, self.val = (getattr(dut, f"{pad}{s}") for s in ("_pad_o", "_pad_oe", "_pad_val"))
         self.violations: list[dict] = []
-        self.handshakes = 0   # 프로토콜 요구사항 집계(cover_protocol)와 같은 자리를 쓰려고 둠
+        self.handshakes = 0   # kept so it can use the same place as the protocol requirement count (cover_protocol)
 
     def sample(self, cycle: int) -> None:
         if _int(self.oe) != 1:
@@ -222,19 +222,19 @@ class PadChecker:
 
 
 class Scoreboard:
-    """T3. stream마다 기댓값과 실제값을 순서대로 비교하고 첫 불일치를 남긴다.
+    """T3. Compare expected and actual values per stream in order and keep the first mismatch.
 
-    기댓값과 실제값 중 먼저 온 쪽은 기다린다. 참조 모델은 입력을 더 받아야 출력을 알 수 있는 경우가 있어서
-    (프레임 끝에서 결정되는 값 등) 실제 출력이 기댓값보다 먼저 올 수 있다. 끝까지 짝이 없는 쪽은 finish에서
-    missing(기댓값만 있음)이나 unexpected(실제값만 있음)로 보고한다.
+    Whichever of expected and actual arrives first waits. A reference model may need more input before it knows the output
+    (values decided at the end of a frame, etc.), so the actual output can come before the expected one. Items still unpaired at the end are reported by finish
+    as missing (expected only) or unexpected (actual only).
     """
 
     def __init__(self):
         self.expected: dict[str, deque] = {}
         self.actual: dict[str, deque] = {}
-        self.seen: dict[str, list] = {}   # 스트림별 실제 출력 전부 (후보 간 차분 검사용)
+        self.seen: dict[str, list] = {}   # all actual outputs per stream (for differential checks between candidates)
         self.matched = 0
-        self.reqs: set[str] = set()   # 기댓값이 맞은 요구사항 ID (T5)
+        self.reqs: set[str] = set()   # requirement IDs whose expectations matched (T5)
         self.first: dict | None = None
 
     def expect(self, stream: str, txn: dict, req: str | None = None, cycle: int | None = None,
@@ -247,7 +247,7 @@ class Scoreboard:
 
     @property
     def pending(self) -> bool:
-        """실제 출력을 기다리는 기댓값이 있음."""
+        """There are expectations waiting for actual outputs."""
         return any(self.expected.values())
 
     def got(self, stream: str, txn: dict, cycle: int, domain: str | None = None) -> None:
@@ -270,7 +270,7 @@ class Scoreboard:
                 self.reqs.update([req] if isinstance(req, str) else req)
 
     def leftover(self) -> None:
-        """짝이 없는 기댓값(missing)과 실제값(unexpected). 사이클이 이른 것을 먼저 본다."""
+        """Unpaired expected (missing) and actual (unexpected) values. The earlier cycle is looked at first."""
         recs = []
         for stream, q in self.expected.items():
             if q:
@@ -291,7 +291,7 @@ class Scoreboard:
 
 
 class FlagMonitor:
-    """단독 valid 포트가 1인 사이클마다 data 포트 값으로 트랜잭션 하나."""
+    """One transaction from the data port value for each cycle where the lone valid port is 1."""
 
     def __init__(self, dut, stream: str, valid: str, data: list[str], sink):
         self.stream, self.sink, self.v = stream, sink, getattr(dut, valid)
@@ -308,7 +308,7 @@ class Harness:
         self.sb = Scoreboard()
         self.cycle = {d: 0 for d in cfg["clocks"]}
         self.drivers: dict[str, object] = {}
-        self.samplers: dict[str, list] = {d: [] for d in cfg["clocks"]}  # 도메인별, 정해진 순서
+        self.samplers: dict[str, list] = {d: [] for d in cfg["clocks"]}  # per domain, fixed order
         self.checkers: list[ValidReadyChecker] = []
         self.properties: list[tuple[str, str, object, str | None]] = []
         self.prop_fail: list[dict] = []
@@ -316,17 +316,17 @@ class Harness:
         self.protocol_reqs: dict[str, str] = {}
         self.trace: list[dict] = []
         self._trace_names = self._load_trace_names()
-        # 이 테스트가 넣은 자극을 `pl.py refsim` 형식으로 남긴다 (원본에서 실패한 테스트를 SpecWriter가 원본에 다시 넣어 봄)
+        # keep the stimulus this test applied in `pl.py refsim` format (the SpecWriter replays a test that failed on the original against the original)
         self.stim: dict = {"inputs": {}, "valid": {}, "ready": {}, "single": {}, "reset": {}}
-        self._waiting: dict[str, list[int]] = {}   # 입력 번들별, 마지막 전송 뒤 valid만 1이던 사이클
-        self.seqs: dict[str, deque] = {}   # 단독 입력 → 사이클마다 넣을 값 (drive)
-        self._rst_seen: dict[str, bool] = {d: False for d in cfg["clocks"]}   # 직전 표본 뒤 리셋이 걸렸는지 (__reset__)
+        self._waiting: dict[str, list[int]] = {}   # per input bundle, cycles with only valid=1 since the last transfer
+        self.seqs: dict[str, deque] = {}   # lone input → values to apply cycle by cycle (drive)
+        self._rst_seen: dict[str, bool] = {d: False for d in cfg["clocks"]}   # whether reset was asserted since the previous sample (__reset__)
         ins = [b for b in cfg["bundles"] if not b["dut_drives"]]
         outs = [b for b in cfg["bundles"] if b["dut_drives"]]
         for b in ins:
             self.drivers[b["name"]] = ValidReadyDriver(dut, b)
             self.samplers[b["domain"]].append(ValidReadyMonitor(dut, b, self._on_input))
-        # 참조 모델이 없으면(속성과 프로토콜만 보는 테스트) 출력을 스코어보드로 보내지 않는다.
+        # without a reference model (tests that only look at properties and protocol) outputs are not sent to the scoreboard.
         streams = getattr(model, "streams", None)
         if model is not None:
             for b in outs:
@@ -351,9 +351,9 @@ class Harness:
         p = os.environ.get("TB_TRACE")
         return json.loads(Path(p).read_text())["names"] if p and Path(p).exists() else {}
 
-    # -- 테스트가 쓰는 API --
+    # -- API used by tests --
     def periods_ps(self) -> dict[str, int]:
-        """도메인별 클럭 주기 (ps). 반주기가 정수가 되도록 짝수로 맞추고(cocotb Clock), 분주 도메인은 기준 주기 × 분주비."""
+        """Clock period per domain (ps). Made even so the half period is an integer (cocotb Clock); a divided domain is the reference period × divide ratio."""
         out = {d: max(2, round(period * 1000 / 2) * 2) for d, (_, period) in self.cfg["clocks"].items()}
         for d, (root, div) in self.cfg.get("clock_sync", {}).items():
             out[d] = out[root] * div
@@ -363,7 +363,7 @@ class Harness:
         started = set()
         for d, ps in self.periods_ps().items():
             port = self.cfg["clocks"][d][0]
-            if port not in started:   # 클럭 포트를 함께 쓰는 도메인 (같은 클럭)
+            if port not in started:   # domains sharing a clock port (the same clock)
                 started.add(port)
                 cocotb.start_soon(Clock(getattr(self.dut, port), ps, unit="ps").start())
         for drv in self.drivers.values():
@@ -384,9 +384,9 @@ class Harness:
             cocotb.start_soon(self._watch_reset(port, active, doms))
         for d, (clk, _) in self.cfg["clocks"].items():
             await ClockCycles(getattr(self.dut, clk), reset_cycles)
-        # 단일 클럭 도메인은 start()가 끝날 때 리셋 해제와 하강 에지 대기(_release)까지 마쳐,
-        # 테스트가 start() 직후 dut.<포트>.value와 await FallingEdge(clk)로 직접 자극을 넣어도 첫 입력이 덮이지 않게 한다.
-        # 다중 클럭 도메인은 start 바로 뒤의 send가 모든 도메인의 사이클 0 전에 큐에 들어가도록 뒤에서 푼다 (P11 R6 axis_async_fifo).
+        # a single clock domain finishes reset release and the falling-edge wait (_release) before start() returns,
+        # so a test that drives dut.<port>.value and await FallingEdge(clk) right after start() does not lose its first input.
+        # multiple clock domains are released afterwards so that a send right after start is queued before cycle 0 of every domain (P11 R6 axis_async_fifo).
         if len(self.cfg["clocks"]) <= 1:
             await self._release()
         else:
@@ -395,14 +395,14 @@ class Harness:
     async def _release(self) -> None:
         for d in self.cfg["clocks"]:
             await self._drive_edge(d)
-            if d in self.cfg["resets"]:   # 리셋 없는 도메인은 풀 리셋이 없음
+            if d in self.cfg["resets"]:   # domains without reset have no reset to release
                 getattr(self.dut, self.cfg["resets"][d][0]).value = 1 - self.cfg["resets"][d][1]
-            self._rst_seen[d] = False   # 시작 리셋은 __reset__에 넣지 않는다 (테스트 도중 건 리셋만)
-            # 리셋을 푼 바로 그 사이클부터 표본을 읽는다. 리셋이 빠진 레지스터의 초기값이 여기서 보인다(T1).
+            self._rst_seen[d] = False   # the initial reset is not counted in __reset__ (only resets asserted during the test)
+            # sample from the very cycle where reset is released. Initial values of registers missing a reset show up here (T1).
             cocotb.start_soon(self._loop(d))
 
     def _driver(self, bundle: str, dut_drives: bool, api: str):
-        """번들 이름의 드라이버. 없는 이름이면 고칠 방법을 담은 오류 (단독 포트를 번들 API로 다루려는 실수가 잦음)."""
+        """Driver for a bundle name. An unknown name raises an error saying how to fix it (using the bundle API on a lone port is a common mistake)."""
         names = [b["name"] for b in self.cfg["bundles"] if b["dut_drives"] == dut_drives]
         if bundle not in names:
             kind = "출력" if dut_drives else "입력"
@@ -414,43 +414,43 @@ class Harness:
         self._driver(bundle, False, "send").send(txn, idle)
 
     def set_ready(self, bundle: str, pattern, then: int | None = None) -> None:
-        """출력 번들의 ready. pattern은 끝나면 처음부터 되풀이한다. then을 주면 pattern을 한 번만 쓰고 then 값을 유지한다
-        (예: 처음 1500사이클 막았다가 계속 받기: `set_ready(b, [0] * 1500, then=1)`). P8a async_fifo: Verifier 둘이
-        `[0] * 1500 + [1]`을 "막았다가 계속 받기"로 써서, 1501사이클에 한 번만 받는 테스트가 됨."""
+        """ready of an output bundle. pattern repeats from the start when done. With then, pattern is used once and the then value is held
+        (for example, block for 1500 cycles and then accept: `set_ready(b, [0] * 1500, then=1)`). P8a async_fifo: two Verifiers wrote
+        `[0] * 1500 + [1]` meaning "block, then keep accepting", which made a test that accepts only once every 1501 cycles."""
         d = self._driver(bundle, True, "set_ready")
         d.pattern, d.then, d.i = list(pattern), then, 0
 
     def allow_overwrite(self, bundle: str) -> None:
-        """T2: 이 출력 번들은 valid가 1인 동안 ready 전에 data가 바뀌어도 위반으로 보지 않는다 (valid가 ready 전에 내려가는 것은
-        계속 본다). SPEC이 아직 받지 않은 값을 새 값으로 덮어쓰도록 정한 번들에만 쓴다 (예: UART 수신 overrun, P11 uart R6)."""
+        """T2: for this output bundle, data changing before ready while valid is 1 is not a violation (valid dropping before ready is
+        still checked). Use only for bundles where the SPEC says a value not yet accepted is overwritten (for example UART receive overrun, P11 uart R6)."""
         c = next((c for c in self.checkers if isinstance(c, ValidReadyChecker) and c.name == bundle), None)
         if c is None:
             self._driver(bundle, True, "allow_overwrite")
         c.overwrite_ok = True
 
     def cover_protocol(self, bundle: str, req: str | list[str]) -> None:
-        """T2 체커가 이 번들의 전송을 한 번 이상 검사했으면 req(ID 하나나 목록)를 실행된 요구사항으로 센다 (T5)."""
+        """If the T2 checker checked a transfer of this bundle at least once, count req (one ID or a list) as an exercised requirement (T5)."""
         self.protocol_reqs[bundle] = req
 
     def flag_input(self, stream: str, valid: str, data: list[str]) -> None:
-        """단독 입력 valid가 1인 사이클마다 data 값으로 참조 모델의 on_input(stream, txn)을 부른다. start() 전에 부른다."""
+        """Call the model's on_input(stream, txn) with the data value every cycle where the lone input valid is 1. Call before start()."""
         self.samplers[self.cfg["port_domains"][valid]].insert(0, FlagMonitor(self.dut, stream, valid, data, self._on_input))
 
     def flag_output(self, stream: str, valid: str, data: list[str]) -> None:
-        """단독 출력 valid가 1인 사이클마다 data 값을 stream의 실제 출력으로 스코어보드에 넣는다 (지연과 무관하게 순서대로 비교).
-        start() 전에 부른다. 모델의 streams에 있는 단독 출력은 따로 비교하므로, data 포트는 streams에 넣지 않는다."""
+        """Put the data value into the scoreboard as an actual output of stream every cycle where the lone output valid is 1 (compared in order regardless of latency).
+        Call before start(). Lone outputs in the model's streams are compared separately, so do not put the data port in streams."""
         mon = FlagMonitor(self.dut, stream, valid, data, self._on_output)
         self.samplers[self.cfg["port_domains"][valid]].append(mon)
 
     def drive(self, port: str, values) -> None:
-        """단독 입력 port에 사이클마다 넣을 값을 큐 뒤에 붙인다. 하니스가 그 도메인의 입력 에지마다 하나씩 넣고, 다 넣으면
-        마지막 값을 유지한다. start() 바로 뒤에 부르면 첫 값이 사이클 0의 값이다. drain()은 큐가 빌 때까지도 기다린다."""
+        """Append values to apply cycle by cycle to the lone input port. The harness applies one at each input edge of the domain and, when all are applied,
+        holds the last value. Called right after start(), the first value is the cycle 0 value. drain() also waits until the queue is empty."""
         self.seqs.setdefault(port, deque()).extend(int(v) for v in values)
 
     def add_property(self, name: str, domain: str, fn, req: str | list[str] | None = None) -> None:
-        """T4. fn(sample: dict[str, int], cycle) -> None 또는 실패 사유 문자열. sample은 L1 포트 값 (모든 도메인의 리셋 포트 포함, 클럭 제외)과
-        `__reset__` (이 도메인의 리셋이 지금 걸렸거나 직전 표본 뒤에 걸렸으면 1). 다른 도메인의 포트도 들어 있다
-        (이 도메인 표본 시점의 값). fn은 보통 함수다 (async 함수는 표본 루프에서 기다릴 수 없음)."""
+        """T4. fn(sample: dict[str, int], cycle) -> None or a failure reason string. sample holds the L1 port values (including reset ports of all domains, excluding clocks) and
+        `__reset__` (1 if this domain's reset is asserted now or was asserted since the previous sample). Ports of other domains are included too
+        (their values at this domain's sample time). fn is usually a plain function (an async function cannot be awaited in the sample loop)."""
         if domain not in self.cfg["clocks"]:
             raise ValueError(f"add_property({name!r}): 없는 도메인 {domain!r} (도메인: {', '.join(self.cfg['clocks'])})")
         if inspect.iscoroutinefunction(fn):
@@ -458,8 +458,8 @@ class Harness:
         self.properties.append((name, domain, fn, req))
 
     async def drain(self, extra: int = 5, timeout: int = 10000) -> None:
-        """입력 드라이버가 비고 기다리던 출력이 모두 올 때까지(최대 timeout 사이클) 기다린 뒤, 모든 도메인에서
-        extra 사이클을 더 돈다. 끝까지 오지 않은 출력은 finish()가 missing으로 보고한다."""
+        """Wait until the input drivers are empty and all awaited outputs have arrived (at most timeout cycles), then run
+        extra more cycles in all domains. Outputs that never arrive are reported as missing by finish()."""
         clk = getattr(self.dut, next(iter(self.cfg["clocks"].values()))[0])
         for _ in range(timeout):
             if not any(d.busy for d in self.drivers.values()) and not any(self.seqs.values()) and not self.sb.pending:
@@ -472,7 +472,7 @@ class Harness:
         await FallingEdge(clk)
 
     def finish(self) -> None:
-        """결과를 TB_OUT에 쓰고, 실패가 있으면 AssertionError를 던진다."""
+        """Write the results to TB_OUT and raise AssertionError if there is any failure."""
         self.sb.leftover()
         out = os.environ.get("TB_OUT")
         problems = []
@@ -484,7 +484,7 @@ class Harness:
         problems += [f'T4 {p["property"]} at cycle {p["cycle"]}: {p["reason"]}' for p in self.prop_fail[:1]]
         if out:
             Path(out).mkdir(parents=True, exist_ok=True)
-            # 실행된 요구사항: 기댓값이 맞은 것과, 한 번이라도 평가된 속성의 요구사항 (T5)
+            # exercised requirements: those whose expectations matched and those of properties evaluated at least once (T5)
             reqs = req_ids(self.sb.reqs, *[req for _, _, _, req in self.properties if req and self.prop_evals],
                            *[r for c in self.checkers if (r := self.protocol_reqs.get(c.name)) and c.handshakes])
             rec = {"test": self.name, "scoreboard": self.sb.first, "matched": self.sb.matched, "reqs": reqs,
@@ -495,7 +495,7 @@ class Harness:
             (Path(out) / f"{name}.trace.json").write_text(json.dumps(self.trace))
         assert not problems, "; ".join(problems)
 
-    # -- 내부 --
+    # -- internals --
     async def _watch_reset(self, port: str, active: int, domains: list[str]) -> None:
         h = getattr(self.dut, port)
         while True:
@@ -515,18 +515,18 @@ class Harness:
         self.sb.got(stream, txn, cycle, domain)
 
     def _drive_edge(self, domain: str):
-        """입력을 바꾸는 에지: 상승 에지 도메인은 하강 에지, 하강 에지 도메인은 상승 에지."""
+        """Edge on which inputs change: the falling edge for rising-edge domains, the rising edge for falling-edge domains."""
         clk = getattr(self.dut, self.cfg["clocks"][domain][0])
         return RisingEdge(clk) if domain in self.cfg.get("neg_edge", ()) else FallingEdge(clk)
 
     async def _loop(self, domain: str) -> None:
         drivers = [d for n, d in self.drivers.items() if self._domain_of(n) == domain]
-        # 속성 표본에는 리셋 포트도 넣는다 (테스트가 중간에 리셋을 걸면 체커가 알아야 함). 다른 도메인의 리셋 포트도 넣는다:
-        # 리셋을 함께 거는 다중 클럭 SPEC의 속성은 두 리셋을 같이 본다 (P11 R6). 클럭은 넣지 않는다.
+        # reset ports are included in property samples too (a checker must know if a test asserts reset midway). Reset ports of other domains are included:
+        # properties of a multi-clock SPEC that resets together look at both resets (P11 R6). Clocks are not included.
         extra = self.cfg.get("extra_resets", {}).get(domain, [])
         rst = self.cfg["resets"].get(domain)
         rports = list(dict.fromkeys(p for p, _ in self.cfg["resets"].values()))
-        # 다른 도메인의 포트도 넣는다: 출력과 입력이 다른 도메인인 블록의 속성이 이 도메인 표본에서 읽으면 KeyError였다
+        # ports of other domains are included too: a property of a block whose output and input are in different domains raised KeyError when reading them in this domain's sample
         clocks = {port for port, _ in self.cfg["clocks"].values()}
         ports = list(dict.fromkeys([n for n, dom in self.cfg["port_domains"].items() if dom == domain]
                                    + [n for n in self.cfg["port_domains"] if n not in clocks] + rports + [p for p, _ in extra]))
@@ -546,8 +546,8 @@ class Harness:
             c = self.cycle[domain]
             for d in drivers:
                 d.on_sample()
-            # 테스트가 도중에 리셋을 걸면 그 도메인의 입력 큐를 비운다. 리셋 뒤에도 남은 전송이 들어가면
-            # 테스트가 리셋 전 프레임의 나머지를 리셋 뒤 출력으로 오해한다 (P8a async_fifo sc02, 두 번)
+            # when a test asserts reset midway, empty that domain's input queues. If transfers left over go in after reset,
+            # the test mistakes the rest of the pre-reset frame for post-reset output (P8a async_fifo sc02, twice)
             flushed = any(_int(getattr(self.dut, p)) == a for p, a in [*([rst] if rst else []), *extra])
             if flushed:
                 for d in drivers:
@@ -575,8 +575,8 @@ class Harness:
             self.cycle[domain] = c + 1
 
     def _record_stim(self, domain: str, rst, flushed: bool) -> None:
-        """사이클마다 입력 번들의 valid, 출력 번들의 ready, 단독 입력, 리셋(걸림 1)을 남긴다. 리셋으로 버려져 받히지 않은
-        전송의 valid는 0으로 고친다 (refsim은 받힌 전송만 차례로 넣으므로, 남겨 두면 다음 전송이 앞당겨 들어감)."""
+        """Record, every cycle, valid of input bundles, ready of output bundles, lone inputs and reset (asserted = 1). Valid of transfers dropped by reset
+        and never accepted is changed to 0 (refsim applies only accepted transfers in order, so leaving them would pull the next transfer earlier)."""
         clocks = {port for port, _ in self.cfg["clocks"].values()}
         resets = {port for port, _ in self.cfg["resets"].values()}
         for b in self.cfg["bundles"]:

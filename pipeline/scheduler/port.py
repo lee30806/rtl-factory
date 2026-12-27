@@ -1,14 +1,14 @@
-"""P11 실행기: 원본 RTL → 이식 IR(원본과 1:1, 사이클 등가) → SPEC → SPEC 충실도 검사 → golden 묶음.
+"""P11 runner: original RTL → ported IR (1:1 with the original, cycle equivalent) → SPEC → SPEC fidelity check → golden bundle.
 
-    R1 구조 추출 → R2 사용자 확정(여기서 멈추고 답을 기다림) → 모듈마다 아래에서 위로 [R3 Porter → R4 원본과 사이클 비교
-    (다르면 Porter 고치기, 상한 porter_fix)] → R5 SpecWriter(SPEC 게이트, 2~4절 왕복) → R6 [SPEC만으로 일반 파이프라인 실행 →
-    재생성 RTL과 원본의 트랜잭션 비교 → 다르면 차이를 줄여 Arbiter 판정 → spec_gap이면 SpecWriter가 SPEC을 고치고 다시
-    (상한 spec_revise), regen_defect면 검토 항목] → 묶음(`package/`)
+    R1 structure extraction → R2 user confirmation (stops here and waits for answers) → per module bottom-up [R3 Porter → R4 cycle comparison with the original
+    (if different, Porter fixes, limit porter_fix)] → R5 SpecWriter (SPEC gate, section 2-4 round trip) → R6 [run the normal pipeline from the SPEC only →
+    transaction comparison of regenerated RTL and original → if different, reduce the difference and let the Arbiter judge → for spec_gap the SpecWriter fixes the SPEC and repeats
+    (limit spec_revise); regen_defect is a review item] → bundle (`package/`)
 
-상태는 `state.json`에 저장하고, 끝난 단계와 모듈은 다시 실행할 때 건너뛴다.
+State is saved in `state.json`, and finished stages and modules are skipped on rerun.
 
-    python3 -m pipeline.scheduler.port start <파일...> --top <모듈> [-f 목록] [-I dir] [-D N=V] [-G N=V] [--lang verilog|sv] --run-dir <dir>
-    python3 -m pipeline.scheduler.port answer --run-dir <dir> <항목=값>... [--file answers.json]
+    python3 -m pipeline.scheduler.port start <file...> --top <module> [-f list] [-I dir] [-D N=V] [-G N=V] [--lang verilog|sv] --run-dir <dir>
+    python3 -m pipeline.scheduler.port answer --run-dir <dir> <item=value>... [--file answers.json]
     python3 -m pipeline.scheduler.port resume --run-dir <dir> [--roles config/roles.json] [--until r4|r5|r6] [--no-isolate]
     python3 -m pipeline.scheduler.port status --run-dir <dir>
 """
@@ -28,7 +28,7 @@ from pipeline.importer.sources import Inputs
 from pipeline.scheduler.run import STUB_CELLS, Run
 
 STAGES = ("r1", "r2", "r3", "r5", "r6", "package", "done")
-RESUMABLE = ("waiting_approval", "paused_quota", "budget_exceeded")   # 재생성 실행을 같은 디렉터리에서 이어 갈 수 있는 상태
+RESUMABLE = ("waiting_approval", "paused_quota", "budget_exceeded")   # states from which a regeneration run can continue in the same directory
 
 
 class Budget(RuntimeError):
@@ -38,8 +38,8 @@ class Budget(RuntimeError):
 class PortRun:
     def __init__(self, run_dir: Path, roles: roles_mod.Roles | None = None, cells: list[Path] | None = None,
                  isolate: bool = True, lang: str = "sv", regen_fn=None, r4_kw: dict | None = None, r6_kw: dict | None = None):
-        self.regen_fn = regen_fn or self._regen   # (spec, regen_dir) → (상태, 재생성 IR, Verifier 테스트, 에이전트 실행 수)
-        self.r4_kw, self.r6_kw = r4_kw or {}, r6_kw or {}   # 시험에서 시드와 사이클을 줄일 때
+        self.regen_fn = regen_fn or self._regen   # (spec, regen_dir) → (state, regenerated IR, Verifier tests, number of agent runs)
+        self.r4_kw, self.r6_kw = r4_kw or {}, r6_kw or {}   # to reduce seeds and cycles in tests
         self.dir = Path(run_dir).resolve()
         self.dir.mkdir(parents=True, exist_ok=True)
         self.roles, self.cells, self.isolate, self.lang = roles, list(cells or STUB_CELLS), isolate, lang
@@ -47,7 +47,7 @@ class PortRun:
         self.state = json.loads(p.read_text(encoding="utf-8")) if p.exists() else \
             {"stage": "r1", "status": "new", "agent_runs": 0, "modules": {}, "review": [], "events": [], "r6": {"rounds": []}}
 
-    # ------------------------------------------------------------------ 기록
+    # ------------------------------------------------------------------ records
     def save(self) -> None:
         (self.dir / "state.json").write_text(json.dumps(self.state, ensure_ascii=False, indent=1), encoding="utf-8")
 
@@ -71,7 +71,7 @@ class PortRun:
     def limit(self, k: str, default: int) -> int:
         return (self.roles.limits.get(k, default) if self.roles else default)
 
-    # ------------------------------------------------------------------ 에이전트
+    # ------------------------------------------------------------------ agents
     def agent(self, role: str, task, check, name: str):
         if self.roles is None:
             raise RuntimeError("역할 설정이 없음 (--roles)")
@@ -84,7 +84,7 @@ class PortRun:
         self.save()
         res = run_task(cfg, task, work, check=check, retries=self.limit("agent_retries", 1), run_root=self.dir / "tasks")
         why = ""
-        if not res.ok:   # 실패 원인을 남긴다 (2026-10-20 axis_async_fifo judge_2가 3.6초 만에 실패했는데 원인이 남지 않음)
+        if not res.ok:   # keep the failure cause (2026-10-20 axis_async_fifo judge_2 failed after 3.6 s and no cause remained)
             last = res.runs[-1] if res.runs else {}
             why = " " + "; ".join([*res.errors[:2], (last.get("stderr_tail") or last.get("stdout_tail") or "").strip()[-300:]]).strip("; ")
         self.event("agent", f"{name}: {'ok' if res.ok else 'fail'} ({res.attempts}회, {res.duration_s}s){why}")
@@ -159,7 +159,7 @@ class PortRun:
         return True
 
     def ref_dir(self, r1: dict) -> Path:
-        """원본 시뮬레이션 묶음 (Porter의 `porteq`, SpecWriter의 `refsim`이 읽음)."""
+        """Original simulation bundle (read by the Porter's `porteq` and the SpecWriter's `refsim`)."""
         d = self.dir / "ref"
         return d if (d / "ref.json").exists() else porter.make_ref_dir(r1, d)
 
@@ -241,21 +241,21 @@ class PortRun:
 
     # ------------------------------------------------------------------ R6
     def step_r6(self) -> bool | None:
-        """True: 끝남 (같음 또는 regen_defect 판정), False: 실패, None: 재생성 실행이 사람 결정을 기다림."""
+        """True: finished (equal or regen_defect verdict), False: failed, None: the regeneration run is waiting for a human decision."""
         r1 = self.r1()
         ported = self.irs("ported")
         top = ported[r1["top"]]
         rounds = self.state["r6"]["rounds"]
         limit = self.limit("spec_revise", 3)
         while True:
-            # 재생성 실행이 사람 결정(기댓값 수정 승인, Repair 충돌)이나 한도 때문에 멈췄으면 같은 실행을 이어 간다
+            # if the regeneration run stopped on a human decision (expected value fix approval, Repair conflict) or a limit, continue the same run
             if rounds and rounds[-1]["regen_status"] in RESUMABLE:
                 rounds.pop()
             spec = self.dir / "spec.md"
             last = rounds[-1] if rounds else None
             if last and (last.get("verdict") or {}).get("verdict") == "spec_gap" \
                     and last.get("spec_version") == self.state.get("spec_version", 0):
-                # 앞 실행이 spec_gap 판정 뒤 SPEC을 고치기 전에 멈춤 (고치기 상한, SpecWriter 실패): 다시 만들지 않고 고치기부터
+                # the previous run stopped after a spec_gap verdict before fixing the SPEC (revision limit, SpecWriter failure): do not rebuild, start with the fix
                 k = last["round"]
                 judge = json.loads((self.dir / "r6" / f"judge_{k}.json").read_text(encoding="utf-8"))
                 if not self._revise_spec(last, judge, last["verdict"], limit):
@@ -263,7 +263,7 @@ class PortRun:
                 continue
             if last and ((last["regen_status"] != "pass" and not last.get("handled"))
                          or (last.get("judge_pending") and not last.get("verdict"))):
-                # 앞 실행에서 재생성 뒤 판정 전에 멈춤 (실패, 예산, 한도): 재생성을 다시 돌리지 않고 그 결과로 이어 감
+                # the previous run stopped after regeneration before the verdict (failure, budget, limit): do not rerun regeneration, continue with its result
                 rnd = last
                 k = rnd["round"]
                 status = rnd["regen_status"]
@@ -291,7 +291,7 @@ class PortRun:
             self.save()
             failed_ref = [v for v in rnd.get("verifier_on_ref", []) if not v["ok"]]
             if status != "pass" and not failed_ref:
-                # 재생성이 끝나지 않았는데 그 테스트가 원본에서 통과하면 SPEC이 아니라 재생성 쪽 문제
+                # if regeneration did not finish and the test passes on the original, the problem is on the regeneration side, not the SPEC
                 self.review("R6_REGEN_FAILED", f"SPEC으로 다시 만들기가 끝나지 않음 ({status}). {regen_dir}/report.json 참고")
                 return False
             if res["status"] == "equal" and not failed_ref:
@@ -300,7 +300,7 @@ class PortRun:
                 self.review("R6_ERROR", f"R6 비교 시뮬레이션 실패: {res.get('error', '')[:300]}")
                 return False
             rnd["handled"] = True
-            # 재생성이 실패했어도, SPEC만 보고 쓴 Verifier 테스트가 원본에서 실패하면 SPEC이 원본과 어긋난 것이므로 판정으로 넘긴다
+            # even if regeneration failed, a Verifier test written from the SPEC only that fails on the original means the SPEC disagrees with the original, so go to judging
             judge = r6.judge_input(res) if res["status"] == "differ" else \
                 {"verifier_failures_on_original": failed_ref, "regen_status": status,
                  "note": "SPEC만 보고 쓴 Verifier 테스트가 원본 RTL(기준)에서 실패함. 테스트의 기댓값이 SPEC 해석에서 나왔으므로, "
@@ -322,8 +322,8 @@ class PortRun:
                 return False
 
     def _revise_spec(self, rnd: dict, judge: dict, verdict: dict, limit: int) -> bool:
-        """한 회차의 spec_gap 판정으로 SPEC을 고친다. 상한에 걸리거나 SpecWriter가 실패하면 False.
-        원본에서 실패한 Verifier 테스트의 자극을 SpecWriter에 넘겨, refsim으로 원본에 다시 넣어 보게 한다."""
+        """Fix the SPEC with the spec_gap verdict of one round. False if the limit is hit or the SpecWriter fails.
+        Stimuli of Verifier tests that failed on the original are passed to the SpecWriter so it can feed them to the original with refsim."""
         k = rnd["round"]
         stims = {Path(f["stim"]).name: Path(f["stim"]) for v in rnd.get("verifier_on_ref", []) for f in v["findings"]
                  if f.get("stim") and Path(f["stim"]).exists()}
@@ -349,15 +349,15 @@ class PortRun:
         return True
 
     def _regen(self, spec: Path, regen_dir: Path):
-        """SPEC만 입력으로 일반 파이프라인을 돌린다. Architect의 하위 모듈 수는 원본 모듈 수(top 빼고, 적어도 1)를 넘지 않게 한다:
-        원본이 모듈 하나면 재생성도 하위 모듈 하나. 실제 실행(axis_cobs_decode, 2026-10-17)에서 작은 블록을 둘로 나눌 때마다
-        모듈 사이 계약이 어긋나 재구성이 필요했고, 하나로 둔 회차만 통과했다."""
+        """Run the normal pipeline with only the SPEC as input. The Architect's child module count must not exceed the original module count (excluding top, at least 1):
+        if the original is one module, regeneration has one child too. In a real run (axis_cobs_decode, 2026-10-17) every time a small block was split in two,
+        the contract between modules mismatched and a restructure was needed; only the round kept as one passed."""
         run = Run(regen_dir, spec, self.roles, self.cells, isolate=self.isolate, max_modules=max(1, len(self.r1()["order"]) - 1))
         rep = run.execute()
         regen = r6.load_regen(regen_dir) if rep["status"] == "pass" else {}
         return rep["status"], regen, run.state["steps"].get("verifiers") or [], rep.get("agent_runs", 0)
 
-    # ------------------------------------------------------------------ 묶음
+    # ------------------------------------------------------------------ bundle
     def step_package(self) -> None:
         from pipeline.ir.model import Module
         from pipeline.tb.gen import harness_source
@@ -383,7 +383,7 @@ class PortRun:
                   "r6": [{k: x.get(k) for k in ("round", "spec_version", "regen_status", "compare", "verdict")} for x in self.state["r6"]["rounds"]]}
         (pkg / "golden.json").write_text(json.dumps(golden, ensure_ascii=False, indent=1), encoding="utf-8")
 
-    # ------------------------------------------------------------------ 진행
+    # ------------------------------------------------------------------ progress
     def resume(self, until: str | None = None) -> dict:
         try:
             if self.state["stage"] in ("r1", "r2"):

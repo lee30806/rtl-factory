@@ -1,13 +1,13 @@
-"""P11 R1: 원본 RTL 소스를 읽어 컴파일 단위 하나로 elaborate한다.
+"""P11 R1: read original RTL sources and elaborate them as one compilation unit.
 
-- 파일 목록은 순서가 있다. `-f filelist.f`의 줄(파일, `+incdir+`, `-I`, `+define+`, `-D`, 주석 `//`, `#`)도 받는다.
-- 헤더(`.vh`, `.svh`, `.h`, `.inc`, 또는 다른 파일이 `` `include``하는 파일)는 따로 컴파일하지 않고 include 경로로만 찾는다.
-- 나머지 파일은 받은 순서대로 컴파일 단위 하나로 읽는다 (상용 시뮬레이터처럼 앞 파일의 매크로가 뒤 파일에 보임).
-  정의보다 먼저 쓰인 매크로는 정의한 파일을 알려 주고 거부한다.
-- Verilog 파일(`.v`, 또는 lang="verilog")은 먼저 그대로 읽고, 오류가 나면 `` `begin_keywords "1364-2005" ``로 감싸 다시 읽는다.
-  SV 예약어(`logic` 등)를 이름으로 쓴 원본도 읽힌다. 감싼 글자는 같은 줄 맨 앞에 붙여 줄 번호가 바뀌지 않는다. 감싼 파일은
-  `wrapped`에 남겨 R4가 원본을 시뮬레이션할 때도 같게 감싼다.
-- 원문 글자는 `text(node)`로 되찾는다 (매크로를 풀기 전의 글자).
+- The file list is ordered. Lines of `-f filelist.f` (file, `+incdir+`, `-I`, `+define+`, `-D`, comments `//`, `#`) are accepted too.
+- Headers (`.vh`, `.svh`, `.h`, `.inc`, or files another file `` `include``s) are not compiled separately and are found only through include paths.
+- The other files are read in the given order as one compilation unit (macros of earlier files are visible in later ones, like commercial simulators).
+  A macro used before its definition is rejected, naming the file that defines it.
+- Verilog files (`.v`, or lang="verilog") are first read as they are; on error they are read again wrapped in `` `begin_keywords "1364-2005" ``.
+  This also reads originals using SV reserved words (`logic`, etc.) as names. The wrapping text is put at the start of the same line so line numbers do not change. Wrapped files
+  are kept in `wrapped` so R4 wraps them the same way when simulating the original.
+- The original text is retrieved with `text(node)` (text before macro expansion).
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ CONST_EXPR_RE = re.compile(r"^[\s\d_'sSbBoOdDhHa-fA-FxXzZ?()+\-*/%<>&|^~`A-Za-z0
 
 
 class SourceError(Exception):
-    """R1이 읽기 전에 거부하는 경우 (파일 없음, 파일 순서 오류, 문법 오류)."""
+    """Cases rejected before R1 reads (missing file, file order error, syntax error)."""
 
     def __init__(self, items: list[dict]):
         super().__init__("; ".join(i["message"] for i in items))
@@ -46,7 +46,7 @@ class Inputs:
     params: dict[str, str] = field(default_factory=dict)
     incdirs: list[Path] = field(default_factory=list)
     defines: dict[str, str] = field(default_factory=dict)
-    lang: str | None = None          # None이면 확장자로 정함. "verilog" | "sv"
+    lang: str | None = None          # if None, decided by extension. "verilog" | "sv"
 
     def to_dict(self) -> dict:
         return {"files": [str(f) for f in self.files], "top": self.top, "params": self.params,
@@ -54,7 +54,7 @@ class Inputs:
 
 
 def read_filelist(path: Path) -> tuple[list[Path], list[Path], dict[str, str]]:
-    """`-f` 파일 목록 → (파일, include 경로, define). 상대 경로는 목록 파일의 폴더 기준."""
+    """`-f` file list → (files, include paths, defines). Relative paths are relative to the list file's folder."""
     base = path.parent
     files, incs, defs = [], [], {}
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -102,12 +102,12 @@ class Macro:
 
     @property
     def numeric(self) -> bool:
-        """숫자 상수 매크로인지 (인자 없음, 값이 리터럴이나 리터럴과 다른 숫자 매크로의 산술식)."""
+        """Whether it is a numeric constant macro (no arguments; the value is a literal or an arithmetic expression of literals and other numeric macros)."""
         return not self.args and bool(self.value) and bool(CONST_EXPR_RE.match(self.value)) and not re.search(r"\$|\b(begin|end|if|assign)\b", self.value)
 
 
 class Design:
-    """컴파일한 원본. sm으로 원문 위치를 되찾는다."""
+    """Compiled original. Original text positions are retrieved through sm."""
 
     def __init__(self, inp: Inputs):
         self.inp = inp
@@ -119,8 +119,8 @@ class Design:
         self.headers, self.units = self._classify()
         self.macros: dict[str, Macro] = {}
         self._scan_macros()
-        # Verilog 파일은 먼저 그대로 읽고(상용 툴처럼 SV 문법으로), 오류가 나면 1364-2005 키워드로 감싸 다시 읽는다.
-        # 감싸면 SV 예약어를 이름으로 쓴 원본이 읽히지만, `$error` 같은 SV 시스템 태스크는 Verilator가 거부하므로 필요할 때만 감싼다.
+        # Verilog files are first read as is (with SV syntax, like commercial tools); on error they are read again wrapped in 1364-2005 keywords.
+        # wrapping lets originals using SV reserved words as names be read, but Verilator rejects SV system tasks such as `$error`, so wrap only when needed.
         self.wrapped: set[str] = set()
         self._compile(wrap=False)
         if any(d.isError() for d in self.diags) and any(self.is_verilog(f) for f in self.units):
@@ -151,7 +151,7 @@ class Design:
         po.additionalIncludePaths = [str(d) for d in self.incdirs]
         co = pyslang.CompilationOptions()
         co.topModules = {inp.top}
-        # 일부 파일에만 `timescale이 있으면 slang은 나머지를 MissingTimeScale로 거부한다 (CVDP 제공 셀). 없는 파일의 기본값을 준다
+        # if only some files have `timescale, slang rejects the rest with MissingTimeScale (CVDP provided cells). Give files without it a default
         co.defaultTimeScale = pyslang.TimeScale.fromString("1ns/1ps")
         co.paramOverrides = [f"{k}={v}" for k, v in inp.params.items()]
         bag.preprocessorOptions, bag.compilationOptions = po, co
@@ -161,7 +161,7 @@ class Design:
         self.diags = list(self.comp.getAllDiagnostics())
         self._bytes = {}
 
-    # -- 파일 --
+    # -- files --
     def is_verilog(self, f: Path) -> bool:
         if self.inp.lang:
             return self.inp.lang == "verilog"
@@ -175,7 +175,7 @@ class Design:
                 if p:
                     included.add(p)
         headers = [f for f in self.files if f.suffix.lower() in HEADER_EXT or f in included]
-        # 목록에 없는 헤더도 include 경로에서 찾으므로, 그 폴더를 include 경로 뒤에 더한다
+        # headers not in the list are also found on include paths, so add their folder after the include paths
         for h in headers:
             if h.parent not in self.incdirs:
                 self.incdirs.append(h.parent)
@@ -190,9 +190,9 @@ class Design:
                 return
             seen.add(f)
             text = f.read_text(encoding="utf-8", errors="replace")
-            # 주석 속 지시문은 보지 않는다 (줄 번호가 유지되게 줄바꿈은 남김)
+            # directives inside comments are not looked at (newlines kept so line numbers stay)
             text = COMMENT_RE.sub(lambda m: m.group(1) or "\n" * m.group(0).count("\n"), text)
-            conds: list[tuple[bool, bool]] = []   # `ifdef 층마다 (지금 갈래가 켜짐, 이 층에서 켜진 갈래가 있었음)
+            conds: list[tuple[bool, bool]] = []   # per `ifdef level (current branch on, some branch on at this level)
             pos = 0
             while d := DIRECTIVE_RE.search(text, pos):
                 pos = d.end()
@@ -210,7 +210,7 @@ class Design:
                 elif not (outer and all(c[0] for c in conds[-1:])):
                     continue
                 elif kind == "define" and (m := DEFINE_RE.match(text, text.rfind("\n", 0, d.start()) + 1)):
-                    pos = m.end()   # 여러 줄 본문 안의 지시문은 건너뜀
+                    pos = m.end()   # skip directives inside a multi-line body
                     defined.add(m.group(1))
                     if m.group(1) not in self.macros or self.macros[m.group(1)].file != "-D":
                         value = re.sub(r"\\\n", " ", m.group(3)).strip()
@@ -256,7 +256,7 @@ class Design:
         m = re.match(r"`([A-Za-z_][A-Za-z0-9_$]*)", text)
         return m.group(1) if m else None
 
-    # -- 위치와 원문 --
+    # -- positions and source --
     def where(self, loc) -> tuple[str, int]:
         try:
             loc = self.sm.getFullyOriginalLoc(loc)
@@ -265,14 +265,14 @@ class Design:
             return "?", 0
 
     def text(self, node) -> str:
-        """구문 노드의 원문 (매크로를 풀기 전). 앞뒤 공백을 지운다."""
+        """Original text of a syntax node (before macro expansion). Surrounding whitespace removed."""
         if node is None:
             return ""
         r = self.sm.getFullyOriginalRange(node.sourceRange)
         return self._slice(r.start.buffer, r.start.offset, r.end.offset).strip()
 
     def _slice(self, buf, a: int, b: int) -> str:
-        """버퍼의 바이트 위치 [a, b) 글자. pyslang 위치는 바이트 단위라 한글 주석이 있으면 문자열 인덱스와 다르다."""
+        """Text of byte positions [a, b) of a buffer. pyslang positions are in bytes, so with non-ASCII comments they differ from string indices."""
         key = buf.id if hasattr(buf, "id") else buf
         cache = self.__dict__.setdefault("_bytes", {})
         if key not in cache:
@@ -290,7 +290,7 @@ class Design:
         return out
 
     def module_source(self, defn) -> dict:
-        """모듈 정의의 원문(파일, 시작·끝 줄, 글자). 감싼 키워드 글자는 지운다."""
+        """Original text of a module definition (file, start and end lines, text). The wrapping keyword text is removed."""
         syn = defn.syntax
         r = self.sm.getFullyOriginalRange(syn.sourceRange)
         text = self._slice(r.start.buffer, r.start.offset, r.end.offset)

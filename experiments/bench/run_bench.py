@@ -1,4 +1,4 @@
-"""벤치마크 통합 실행 CLI 진입점 (BENCHMARK_PLAN 3절, B0, B1).
+"""Entry point of the integrated benchmark CLI (BENCHMARK_PLAN section 3, B0, B1).
 
     python3 -m experiments.bench.run_bench --bench rtllm [--dataset <dir>] [--mode harness|standalone|both] [--workers 4] [--resume]
     python3 -m experiments.bench.run_bench --bench rtl_benchls --dataset <slice_XX.jsonl> [--filter ...] [--limit N]
@@ -14,8 +14,8 @@ import sys
 import threading
 from pathlib import Path
 
-# 벤치 설계는 작아서 시뮬레이션이 몇 분을 넘기면 멈춘 것이다. 기본 감시 시간(900초)은 멈춤 한 번에 15분을 쓰므로 줄인다.
-# 환경 변수로 이미 정했으면 그 값을 따른다. pipeline을 import하기 전에 정해야 한다.
+# bench designs are small, so a simulation running for more than a few minutes is hung. The default watch time (900 s) costs 15 minutes per hang, so it is reduced.
+# if already set by an environment variable, follow it. Must be set before importing pipeline.
 os.environ.setdefault("CHIPDEPT_SIM_TIMEOUT", "180")
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,7 +33,7 @@ from experiments.bench.common.runner import run_bench_item, run_spec_item, run_s
 from experiments.bench.common.schema import BenchItem, BenchResult  # noqa: E402
 from pipeline.agents import roles as roles_mod  # noqa: E402
 
-MANIFEST = Path(__file__).resolve().parent / "datasets.json"   # 평가 데이터셋 4종의 출처·채점기·제외 문제
+MANIFEST = Path(__file__).resolve().parent / "datasets.json"   # sources, graders and excluded problems of the 4 evaluation datasets
 
 
 def manifest(bench: str) -> dict:
@@ -181,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
         roles.tb_lang = args.tb_lang
     out_dir = args.out.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    # 데이터셋과 결과(정답 사본 _src, 채점 로그)를 저장소 밖에 두어도 에이전트가 읽지 못하게 한다
+    # keep agents from reading datasets and results (reference copies _src, grading logs) even if they are outside the repository
     outside = [os.environ.get("CHIPDEPT_DENY", ""), str(out_dir), str(args.dataset.resolve()) if args.dataset else ""]
     os.environ["CHIPDEPT_DENY"] = os.pathsep.join(p for p in outside if p)
 

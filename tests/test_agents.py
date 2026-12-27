@@ -1,4 +1,4 @@
-"""P4: 작업 실행기, 역할 설정, 에이전트 도구 CLI."""
+"""P4: task runner, role settings, agent tool CLI."""
 import json
 import re
 import subprocess
@@ -18,7 +18,7 @@ def _cfg(mode, **env):
 
 def _task(**kw):
     return Task("author", "author/x/c0", "과제", inputs={"input.txt": "원본"}, tools=False, outputs=["out/result.txt"],
-                isolate=False, **kw)  # 가짜 agent는 저장소 안의 파이썬과 스크립트를 쓰므로 격리 없이
+                isolate=False, **kw)  # the fake agent uses Python and scripts inside the repository, so no isolation
 
 
 def test_task_collects_outputs_and_records(tmp_path):
@@ -34,7 +34,7 @@ def test_task_rejects_writes_outside_scope(tmp_path):
 
 
 def test_snapshot_ignores_simulator_build_outputs(tmp_path):
-    """에이전트가 돌린 시뮬레이터의 빌드 산출물은 쓰기 범위 위반이 아니다 (RTLLM adder_pipe_64bit)."""
+    """Build outputs of a simulator the agent ran are not a write scope violation (RTLLM adder_pipe_64bit)."""
     from pipeline.agents.runner import scope_violations, snapshot
 
     (tmp_path / "ir.json").write_text("{}")
@@ -47,7 +47,7 @@ def test_snapshot_ignores_simulator_build_outputs(tmp_path):
 
 
 def test_verifier_check_rejects_harness_api_misuse():
-    """번들이 없는 블록에서 h.send/h.set_ready에 단독 포트 이름을 넘기면 시뮬레이션 전에 Verifier 재시도로 돌린다."""
+    """Passing a lone port name to h.send/h.set_ready in a block without bundles turns into a Verifier retry before simulation."""
     import ast
     from pipeline.agents.verifier import api_misuse
 
@@ -61,12 +61,12 @@ def test_verifier_check_rejects_harness_api_misuse():
 
 
 def test_task_restores_stray_writes_and_retries(tmp_path):
-    """입력 파일을 고치거나 범위 밖에 파일을 만든 시도는 되돌리고 오류를 붙여 다시 시킨다 (재시도가 남았을 때만)."""
+    """An attempt that edited input files or made files outside the scope is reverted and rerun with the error attached (only if retries remain)."""
     r = run_task(_cfg("task_escape_once"), _task(), tmp_path / "w", retries=1)
     assert r.ok and r.attempts == 2 and r.violations == [], r
     assert any("쓰기 범위 밖 변경 (되돌림): 수정: input.txt" in e for e in r.runs[0]["errors"])
     assert (tmp_path / "w" / "input.txt").read_text() == "원본" and not (tmp_path / "w" / "notes.txt").exists()
-    r = run_task(_cfg("task_escape"), _task(), tmp_path / "w2", retries=1)   # 계속 고치면 마지막 시도의 위반으로 실패
+    r = run_task(_cfg("task_escape"), _task(), tmp_path / "w2", retries=1)   # if it keeps editing, fails with the violation of the last attempt
     assert not r.ok and r.attempts == 2 and r.violations == ["수정: input.txt"]
 
 
@@ -89,11 +89,11 @@ def test_roles_warn_on_same_family():
     from pipeline.agents.roles import load
 
     roles = load()
-    assert roles.agents["author"].model == "qwen3.5-9b:q4" and roles.counts["author"] == 2   # 2026-12-04 Pi + Kapitsa, 모든 역할 같은 모델
+    assert roles.agents["author"].model == "qwen3.5-9b:q4" and roles.counts["author"] == 2   # 2026-12-04 Pi + Kapitsa, same model for all roles
     assert roles.warnings() and "Qwen" in roles.warnings()[0]
 
 
-# ---------------------------------------------------------------- 도구 CLI (작업 디렉터리에 설치된 사본)
+# ---------------------------------------------------------------- tool CLI (copy installed in the work directory)
 def _installed(tmp_path):
     w = tmp_path / "w"
     raw = LIB["pkt_parser"].raw
@@ -112,10 +112,10 @@ def test_tools_cli_in_workdir(tmp_path):
     w = _installed(tmp_path)
     assert _pl(w, "validate", "in/ir.json", "--l1", "in/l1.json") == (0, {"ok": True, "errors": [], "warnings": []})
     raw = json.loads((w / "in/ir.json").read_text())
-    raw["ports"][1]["reset"] = "1'b1"          # 출력의 리셋값은 Author가 정함 (동결 아님)
+    raw["ports"][1]["reset"] = "1'b1"          # the output reset value is decided by the Author (not frozen)
     (w / "in/ok.json").write_text(json.dumps(raw))
     assert _pl(w, "validate", "in/ok.json", "--l1", "in/l1.json")[0] == 0
-    raw["ports"][1]["type"] = "logic [1:0]"    # 포트 타입은 동결
+    raw["ports"][1]["type"] = "logic [1:0]"    # port types are frozen
     (w / "in/bad.json").write_text(json.dumps(raw))
     rc, out = _pl(w, "validate", "in/bad.json", "--l1", "in/l1.json")
     assert rc == 1 and any("[동결] ports" in e for e in out["errors"])
@@ -135,7 +135,7 @@ def test_tools_cli_in_workdir(tmp_path):
 
 
 def test_model_check_without_input_bundles(tmp_path):
-    # 단독 포트만 있는 블록(fn_top, od_top): 넣을 트랜잭션이 없어도 실패가 아니고, 테스트가 import하는 harness/를 찾는다
+    # blocks with lone ports only (fn_top, od_top): not a failure even with no transactions to feed, and the harness/ the test imports is found
     w = _installed(tmp_path)
     (w / "in/fn.json").write_text((ROOT / "tests/fixtures/v1ext/fn_mod.ir.json").read_text())
     (w / "in/harness").mkdir()
@@ -152,7 +152,7 @@ def test_agent_can_call_tools(tmp_path):
     assert r.ok and json.loads(Path(r.outputs["out/result.txt"]).read_text())["ok"] is True
 
 
-# ---------------------------------------------------------------- 격리
+# ---------------------------------------------------------------- isolation
 import shutil  # noqa: E402
 
 import pytest  # noqa: E402
@@ -182,7 +182,7 @@ def test_sandbox_blocks_repo_and_sibling_candidates(tmp_path):
 
 @pytest.mark.skipif(not shutil.which("sandbox-exec"), reason="macOS sandbox-exec 없음")
 def test_deny_paths_cover_datasets_and_sibling_repos(tmp_path, monkeypatch):
-    """패키지가 저장소 하위 폴더(src/x)여도 저장소의 데이터셋, 형제 저장소, CHIPDEPT_DENY를 막고 .venv는 읽게 둔다."""
+    """Even if the package is a subfolder of a repository (src/x), block the repository's datasets, sibling repositories and CHIPDEPT_DENY and leave .venv readable."""
     proj = tmp_path / "proj"
     for rel in ("repo/.git", "repo/src/x", "repo/build/datasets", "repo/.venv", "sibling", "extra"):
         (proj / rel).mkdir(parents=True)
@@ -216,7 +216,7 @@ def test_profile_and_missing_isolation(monkeypatch):
         isolate(["true"], [], [])
 
 
-# ---------------------------------------------------------------- 차분 검사
+# ---------------------------------------------------------------- differential check
 def test_verifier_and_candidate_diff(tmp_path):
     from pipeline.scheduler.run import candidate_diff, verifier_diff
 
@@ -235,19 +235,19 @@ def test_verifier_and_candidate_diff(tmp_path):
 
 
 def test_claude_code_session_limit_is_quota(tmp_path):
-    """Claude Code의 세션 한도 안내는 Repair 실패가 아니라 사용량 한도로 멈춰야 한다 (P8a async_fifo)."""
+    """Claude Code's session limit notice must stop as a usage limit, not a Repair failure (P8a async_fifo)."""
     with pytest.raises(QuotaExceeded):
         run_task(_cfg("quota_cc"), _task(), tmp_path / "w", retries=1)
 
 
 def test_claude_code_hour_limit_is_quota(tmp_path):
-    """시간 단위 한도 안내도 에이전트 실패가 아니라 사용량 한도로 멈춰야 한다."""
+    """An hourly limit notice must also stop as a usage limit, not an agent failure."""
     with pytest.raises(QuotaExceeded):
         run_task(_cfg("quota_cc_hours"), _task(), tmp_path / "w", retries=1)
 
 
 def test_architect_rejects_packed_word_between_modules():
-    """하위 모듈끼리 여러 필드를 묶은 워드를 넘기면 거부한다. 자식 파라미터 하나에 합을 바인딩해 숨겨도 잡는다 (P8a async_fifo)."""
+    """Passing a word bundling several fields between child modules is rejected. Also caught when hidden by binding the sum to one child parameter (P8a async_fifo)."""
     from pipeline.agents.architect import packed_ports
 
     def mod(name, port, typ, d, params=()):
@@ -260,15 +260,15 @@ def test_architect_rejects_packed_word_between_modules():
     kids = {"w": mod("w", "word", "logic [DW+IW:0]", "output", ("DW", "IW")), "r": mod("r", "word", "logic [WW-1:0]", "input", ("WW",))}
     errs = packed_ports(top, kids)
     assert len(errs) == 2 and all("[묶음 워드]" in e for e in errs)
-    kids["w"]["ports"][0]["type"] = kids["r"]["ports"][0]["type"] = "logic [DW-1:0]"   # 필드 하나
+    kids["w"]["ports"][0]["type"] = kids["r"]["ports"][0]["type"] = "logic [DW-1:0]"   # one field
     top["instances"][1]["params"] = {"WW": "DW"}
     kids["r"]["ports"][0]["type"] = "logic [WW-1:0]"
     assert packed_ports(top, kids) == []
 
 
 def test_architect_contracts_and_module_limit(tmp_path):
-    """하위 모듈끼리 잇는 연결마다 계약(carries, timing)이 있어야 하고, 계약은 그 연결의 양쪽 모듈에게 간다.
-    max_modules(P11 R6 재생성)를 넘으면 거부한다."""
+    """Every connection between child modules needs a contract (carries, timing), and the contract goes to the modules on both sides.
+    Exceeding max_modules (P11 R6 regeneration) is rejected."""
     from pipeline.agents import architect
 
     top = {"instances": [{"name": "u_a", "module": "a"}, {"name": "u_b", "module": "b"}, {"name": "u_c", "module": "c"}],
@@ -308,7 +308,7 @@ def test_author_gets_contracts():
 
 
 def test_emit_lib_uses_cell_for_external_and_reuse_cells(tmp_path):
-    """제공 셀과 같은 이름의 하위 모듈은 external(셀 파일)로 바뀌고, 방출 목록에는 셀 파일 하나만 들어간다."""
+    """A child with the same name as a provided cell becomes external (cell file), and only one cell file goes into the emission list."""
     from pipeline.scheduler.run import cell_modules, emit_lib
     cell = tmp_path / "data_mem.v"
     cell.write_text("module data_mem(input clk, input [3:0] a, output [7:0] d);\n  assign d = 8'd0;\nendmodule\n")
@@ -321,7 +321,7 @@ def test_emit_lib_uses_cell_for_external_and_reuse_cells(tmp_path):
 
 
 def test_single_module_block_top_is_authored_and_not_frozen_by_its_signals(tmp_path):
-    """기본은 단일 모듈: 인스턴스 없는 Block Top은 로직을 가질 수 있고 Author가 직접 쓴다. 인스턴스가 있으면 로직을 둘 수 없다."""
+    """Default is a single module: a Block Top without instances may hold logic and the Author writes it directly. With instances logic is not allowed."""
     from pipeline.agents import architect
     from pipeline.ir.model import Module
     from pipeline.patch.apply import apply as apply_patches
@@ -347,7 +347,7 @@ def test_single_module_block_top_is_authored_and_not_frozen_by_its_signals(tmp_p
 
     wrapper = {**authored, "instances": [{"name": "u", "module": "m", "params": {}, "domain_map": {}}]}
     assert any(i.stage == "V1" for i in errors(validate(Module(wrapper), {}, upto=1)))
-    # Repair는 단일 모듈 Block Top의 동작을 고칠 수 있다
+    # Repair can fix the behavior of a single-module Block Top
     fix = [{"op": "set", "target": "blocks/b0", "field": "body", "value": "t = a;"}]
     assert apply_patches(authored, fix).ok
     assert not apply_patches(wrapper, fix).ok

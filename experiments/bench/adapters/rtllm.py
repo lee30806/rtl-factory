@@ -1,4 +1,4 @@
-"""B1 RTLLM 2.0 어댑터 및 내장 파일럿 예제 로더 (BENCHMARK_PLAN B1)."""
+"""B1 RTLLM 2.0 adapter and built-in pilot example loader (BENCHMARK_PLAN B1)."""
 from __future__ import annotations
 
 import re
@@ -11,7 +11,7 @@ from experiments.bench.common.to_spec import CLK_RE
 
 MODULE_RE = re.compile(r"^\s*module\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:#\s*\([\s\S]*?\)\s*)?\([\s\S]*?\)\s*;", re.M)
 
-# BENCHMARK_PLAN B1 파일럿 대표 동기식 블록 1: pulse_detect (RTLLM 2.0 표준 명세·헤더·testbench.v)
+# BENCHMARK_PLAN B1 pilot representative synchronous block 1: pulse_detect (RTLLM 2.0 standard specification, header, testbench.v)
 PILOT_PULSE_DETECT_DESC = """\
 Please act as a professional verilog designer.
 
@@ -107,7 +107,7 @@ endmodule
 
 
 def _extract_header_from_desc(desc: str, fallback_file: Path | None = None, fallback_name: str = "") -> tuple[str, str]:
-    """design_description.txt 또는 참조 .v 파일의 포트·파라미터 심볼에서 (top 모듈 이름, 표준 ANSI 모듈 헤더 SV)를 뽑는다."""
+    """Extract (top module name, standard ANSI module header SV) from design_description.txt or the port and parameter symbols of a reference .v file."""
     m_name = re.search(r"Module\s+name\s*:\s*([A-Za-z_][A-Za-z0-9_]*)", desc, re.I)
     desc_top = m_name.group(1) if m_name else fallback_name
     m = MODULE_RE.search(desc)
@@ -127,7 +127,7 @@ def _extract_header_from_desc(desc: str, fallback_file: Path | None = None, fall
             for sym in inst.body:
                 if sym.kind == pyslang.SymbolKind.Parameter and not sym.isLocalParam:
                     val_str = str(sym.value).strip()
-                    # 내부 FSM 상태 상수(비트 리터럴) 제외
+                    # exclude internal FSM state constants (bit literals)
                     if "'" in val_str:
                         continue
                     params.append((sym.name, val_str))
@@ -156,7 +156,7 @@ def _extract_header_from_desc(desc: str, fallback_file: Path | None = None, fall
 
 
 def is_sequential_header(header_sv: str, top: str) -> bool:
-    """클럭 입력 포트가 있는 동기식(Sequential) 설계인지 판별한다."""
+    """Determine whether it is a synchronous (sequential) design with a clock input port."""
     tree = pyslang.SyntaxTree.fromText(header_sv if "endmodule" in header_sv else header_sv + "\nendmodule\n")
     comp = pyslang.Compilation()
     comp.addSyntaxTree(tree)
@@ -170,7 +170,7 @@ def is_sequential_header(header_sv: str, top: str) -> bool:
 
 
 def load_rtllm_dir(dataset_dir: Path, subset: str = "sequential") -> list[BenchItem]:
-    """RTLLM 2.0 디렉터리를 순회하며 문제별 design_description.txt와 testbench.v를 BenchItem으로 로드한다."""
+    """Walk the RTLLM 2.0 directory and load design_description.txt and testbench.v of each problem as BenchItem."""
     dataset_dir = Path(dataset_dir).resolve()
     items: list[BenchItem] = []
     for desc_path in sorted(dataset_dir.rglob("design_description.txt")):
@@ -211,7 +211,7 @@ def load_rtllm_dir(dataset_dir: Path, subset: str = "sequential") -> list[BenchI
 
 
 def materialize_builtin_pilot(work_dir: Path) -> BenchItem:
-    """외부 데이터셋 폴더가 없을 때도 즉시 실행·검증할 수 있는 RTLLM 2.0 `pulse_detect` 파일럿 예제를 생성한다."""
+    """Create the RTLLM 2.0 `pulse_detect` pilot example so it can be run and verified immediately even without the external dataset folder."""
     prob_dir = Path(work_dir).resolve() / "rtllm_pilot" / "pulse_detect"
     prob_dir.mkdir(parents=True, exist_ok=True)
     desc_path = prob_dir / "design_description.txt"

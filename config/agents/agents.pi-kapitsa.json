@@ -1,7 +1,7 @@
 {
   "agents": [
     {
-      "_note": "2026-12-04 사용자 지정: Pi(brew pi-coding-agent 1.7.0) + Kapitsa(brew kapitsa 0.2.42) 로컬 모델 qwen3.5-9b:q4. Kapitsa 서버는 brew services(kapitsa serve, ~/.cache/kapitsa/serve.json: --private --model 9b:q4 --context 128k --slots 2)로 127.0.0.1:8000에 상시 실행. Pi provider는 PI_CODING_AGENT_DIR의 models.json(원본: config/agents/pi-kapitsa.models.json, 저장소는 샌드박스가 막으므로 저장소 밖에 복사). Author와 Verifier가 같은 모델이라 MODEL_FAMILY 경고가 난다",
+      "_note": "2026-12-04 user choice: Pi (brew pi-coding-agent 1.7.0) + Kapitsa (brew kapitsa 0.2.42) local model qwen3.5-9b:q4. The Kapitsa server runs permanently at 127.0.0.1:8000 with brew services (kapitsa serve, ~/.cache/kapitsa/serve.json: --private --model 9b:q4 --context 128k --slots 2). The Pi provider is models.json of PI_CODING_AGENT_DIR (source: config/agents/pi-kapitsa.models.json; the sandbox blocks the repository, so it is copied outside). Author and Verifier use the same model, so a MODEL_FAMILY warning appears",
       "name": "pi-kapitsa-author",
       "family": "Qwen",
       "runtime": "pi",
@@ -13,7 +13,7 @@
       "timeout_s": 3600
     },
     {
-      "_note": "Verifier, Architect, Arbiter, SpecWriter용. pi-kapitsa-author와 같은 설정",
+      "_note": "For Verifier, Architect, Arbiter, SpecWriter. Same settings as pi-kapitsa-author",
       "name": "pi-kapitsa-verifier",
       "family": "Qwen",
       "runtime": "pi",

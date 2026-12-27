@@ -1,4 +1,4 @@
-// P11 시험용 원본: 클럭이 없는 조합 모듈(dec)과 리셋이 없는 파이프라인(pipe)
+// P11 test original: a combinational module without clock (dec) and a pipeline without reset (pipe)
 module dec (
     input  wire [1:0] sel,
     output reg  [3:0] onehot

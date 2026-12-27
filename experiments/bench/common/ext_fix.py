@@ -1,12 +1,12 @@
-"""외부 TB 보정: 외부 테스트벤치 결과를 근거로 SPEC을 고친다. 고친 SPEC으로 파이프라인을 다시 돌리는 것은 runner가 한다.
+"""External TB correction: fix the SPEC based on external testbench results. The runner reruns the pipeline with the corrected SPEC.
 
-외부 테스트벤치가 설계의 최종 기준이다. 두 경우에 SPEC을 고친다.
-- external_fail: 모든 후보가 외부 TB에서 실패함. 외부 TB가 기대하는 동작을 SPEC이 정하지 않았거나 다르게 정했다.
-- internal_mismatch: 외부 TB를 통과한 후보가 있는데 내부 검증(Verifier 테스트, Arbiter 판정)이 그 후보를 통과시키지 못함.
-  내부 테스트가 외부 기준과 다르게 SPEC을 읽었다.
-고친 SPEC은 파이프라인이 RTL과 내부 테스트를 처음부터 다시 만드는 기준이 되므로, 내부 검증과의 불일치도 함께 풀린다.
-바꾼 요구사항마다 수정 사유(`changes.json`)와 10절 `[SPEC 재검토 알람]`을 남긴다.
-정답 RTL(reference_rtl)은 주지 않는다. 외부 TB와 그 데이터 파일, 후보 RTL, 채점 로그만 준다.
+The external testbench is the final criterion of the design. The SPEC is corrected in two cases.
+- external_fail: all candidates failed the external TB. The behavior the external TB expects is not defined by the SPEC or defined differently.
+- internal_mismatch: a candidate passed the external TB but internal verification (Verifier tests, Arbiter verdict) did not pass it.
+  The internal tests read the SPEC differently from the external criterion.
+The corrected SPEC is the basis on which the pipeline rebuilds RTL and internal tests from scratch, so mismatches with internal verification are resolved too.
+For every changed requirement a reason (`changes.json`) and a section 10 `[SPEC 재검토 알람]` are left.
+The reference RTL (reference_rtl) is not given. Only the external TB and its data files, candidate RTL and grading logs are given.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from pipeline.spec.parse import load as load_spec
 OUT = "out/spec.md"
 CHANGES = "out/changes.json"
 ALARM = "[SPEC 재검토 알람]"
-_SECTION_REF = re.compile(r"(?:10|[1-9])절")   # 표·본문처럼 ID가 없는 곳의 수정
+_SECTION_REF = re.compile(r"(?:10|[1-9])절")   # fixes in places without IDs such as tables and body text
 
 _HOST_DATASET_PATH_RE = re.compile(
     r"/(?:[^\s\"'`()\[\]{}:;,]*/)*(?:datasets|ChipVerilog|Des|RealBench|RTLLM|cvdp_datasets)(?:/[^\s\"'`()\[\]{}:;,]*)*"
@@ -34,7 +34,7 @@ _HOST_DATASET_PATH_RE = re.compile(
 
 
 def sanitize_log_text(text: str, item: BenchItem | None = None) -> str:
-    """로그 텍스트에서 정답 RTL(reference_rtl) 및 호스트 데이터셋 경로를 <REDACTED_REF>로 마스킹하여 유출을 차단한다."""
+    """Mask the reference RTL (reference_rtl) and host dataset paths in log text with <REDACTED_REF> to block leakage."""
     if not text:
         return text
     if item is not None:
@@ -117,7 +117,7 @@ def make_task(item: BenchItem, trigger: str, spec_path: Path, tables: str, heade
               tb_dir: Path, candidates: dict[str, dict[str, Any]], internal: dict[str, Any]) -> Task:
     """candidates: {"c0": {"rtl": [Path], "result": dict, "logs": [Path]}}."""
     inputs: dict[str, str | Path] = {
-        "spec.md": strip_prompt_appendix(Path(spec_path).read_text(encoding="utf-8")),   # 부록이 있으면 agent가 10절 항목을 그 뒤에 적는다
+        "spec.md": strip_prompt_appendix(Path(spec_path).read_text(encoding="utf-8")),   # with an appendix the agent writes section 10 items after it
         "prompt.txt": item.prompt_text,
         "header.sv": header_text,
         "tables.md": tables,
@@ -142,7 +142,7 @@ def make_task(item: BenchItem, trigger: str, spec_path: Path, tables: str, heade
 
 
 def check(top_l1: dict, prev_text: str, item: BenchItem | None = None):
-    """SPEC 게이트, SPEC이 바뀌었는지, 수정 사유(changes.json)와 재검토 알람이 있는지, 호스트 데이터셋 경로 유출이 없는지."""
+    """SPEC gate, whether the SPEC changed, whether there are reasons (changes.json) and review alarms, and no leak of host dataset paths."""
     spec_check = spec_writer.check(top_l1, prev_text, allow_domain_refine=True)
 
     def _check(work: Path) -> list[str]:
@@ -168,7 +168,7 @@ def check(top_l1: dict, prev_text: str, item: BenchItem | None = None):
                         errs.append(f"격리 위반 (Zero-Leakage): {doc_name}에 정답 RTL 절대 경로 참조가 포함됨")
                         break
         known = {r.id for r in spec.requirements} | {x["id"] for x in spec.scenarios + spec.questions}
-        known |= set(re.findall(r"^###\s+(SC-\d+)\b", spec_raw, re.M))   # 제목에 정상·코너를 빠뜨린 시나리오
+        known |= set(re.findall(r"^###\s+(SC-\d+)\b", spec_raw, re.M))   # scenarios whose title omits normal/corner
         for i, c in enumerate(changes):
             if not isinstance(c, dict):
                 errs.append(f"{CHANGES}[{i}]가 객체가 아님")
@@ -189,7 +189,7 @@ def check(top_l1: dict, prev_text: str, item: BenchItem | None = None):
 def revise_spec(item: BenchItem, work_dir: Path, trigger: str, spec_path: Path, top_l1: dict, tables: str, header_text: str,
                 tb_dir: Path, candidates: dict[str, dict[str, Any]], internal: dict[str, Any], roles: roles_mod.Roles,
                 isolate: bool = True) -> tuple[Path | None, list[dict], list[str], TaskResult]:
-    """SPEC을 고쳐 work_dir/spec.md에 쓴다. 돌려주는 것: (고친 SPEC 또는 None, 수정 사유, 오류, 실행 결과)."""
+    """Correct the SPEC and write work_dir/spec.md. Returns (corrected SPEC or None, reasons, errors, run result)."""
     work_dir = Path(work_dir).resolve()
     work_dir.mkdir(parents=True, exist_ok=True)
     task = make_task(item, trigger, spec_path, tables, header_text, tb_dir, candidates, internal)
@@ -223,15 +223,15 @@ _TB_FAIL_TOKEN = re.compile(r"fail|error|mismatch|wrong|incorrect", re.I)
 
 
 def tb_is_self_checking(text: str) -> bool:
-    """공식 도구(`formal_equivalence.tb_is_self_checking`)와 같은 규칙: 주석을 뺀 문자열 상수 중 하나라도 실패 판정을 말할 수 있으면 자체 검사 TB.
-    출력만 하는 TB는 공식 채점이 판정에 쓰지 않고 등가 검사로 넘어가므로, 그 TB의 결과는 Repair·SPEC 보정의 근거가 되지 못한다."""
+    """Same rule as the official tool (`formal_equivalence.tb_is_self_checking`): a self-checking TB if any string constant (comments removed) can state a failure verdict.
+    A TB that only prints is not used by official grading, which goes to equivalence checking, so its results cannot be a basis for Repair or SPEC correction."""
     text = re.sub(r"//.*", "", re.sub(r"/\*.*?\*/", "", text, flags=re.S))
     return any(_TB_FAIL_TOKEN.search(s) for s in _TB_STRING.findall(text))
 
 
 def chipverilog_tb_files(item: BenchItem) -> list[Path]:
-    """ChipVerilog 공식 채점이 판정에 쓰는 자체 검사 TB (정답 디렉터리의 *TB*.v / *tb*.v). 정답 RTL과 출력만 하는 TB는 제외.
-    없으면 등가 채점만 하는 문제."""
+    """Self-checking TB the official ChipVerilog grading uses for its verdict (*TB*.v / *tb*.v in the reference directory). The reference RTL and print-only TBs are excluded.
+    None means a problem graded by equivalence only."""
     if item.eval.kind != "chipverilog" or not item.reference_rtl:
         return []
     des = Path(item.reference_rtl[0]).parent
@@ -241,7 +241,7 @@ def chipverilog_tb_files(item: BenchItem) -> list[Path]:
 
 
 def tb_bundle(item: BenchItem, dst: Path, prepare) -> Path:
-    """외부 TB와 데이터 파일을 dst에 모은다 (채점에 쓴 것과 같은 보정을 거침). 정답 RTL은 넣지 않는다."""
+    """Collect the external TB and data files into dst (with the same adjustments used for grading). The reference RTL is not included."""
     dst = Path(dst)
     dst.mkdir(parents=True, exist_ok=True)
     if item.eval.kind == "chipverilog":

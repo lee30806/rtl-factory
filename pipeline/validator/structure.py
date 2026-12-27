@@ -1,6 +1,6 @@
-"""Validator V6~V11: 래치와 루프, 리셋, 도메인, FSM, 계층, 동결.
+"""Validator V6~V11: latches and loops, reset, domains, FSM, hierarchy, freeze.
 
-V1~V5를 통과한 IR만 받는다고 가정한다. 동결(V11)은 모듈 하나가 아니라 설계 전체(라이브러리) 단위다.
+Assumes it receives only IR that passed V1~V5. Freeze (V11) is per whole design (library), not per module.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from pipeline.validator.cdc import safe_crossings
 from pipeline.validator.checks import Issue, _block_usage, _endpoint_ports, call_args, task_outputs
 
 
-# ---------------------------------------------------------------- 공통: 조합 경로
+# ---------------------------------------------------------------- common: combinational paths
 def _ids(node) -> set[str]:
     out: set[str] = set()
 
@@ -29,11 +29,11 @@ def _ids(node) -> set[str]:
 
 
 def assign_deps(body: str, tasks: dict[str, list[str]] | None = None) -> dict[str, set[str]]:
-    """comb 조각의 대입 대상별 의존 신호: 오른쪽 식의 신호와 블록 안 조건식(if, case)의 신호.
+    """Signals each assignment target of a comb fragment depends on: signals of the right-hand side and of conditions (if, case) in the block.
 
-    조건식은 블록 전체에서 모아 모든 대입에 붙인다(보수적). 블록 단위 reads→writes보다 정밀해서,
-    `s_ready = 1'b1`처럼 입력에 의존하지 않는 대입에는 경로를 만들지 않는다.
-    task 호출(tasks: 이름 → 인자 방향)은 출력 인자마다 입력 인자의 신호에 의존한다.
+    Conditions are collected over the whole block and attached to every assignment (conservative). More precise than block-level reads→writes, so
+    an assignment such as `s_ready = 1'b1` that does not depend on inputs creates no path.
+    A task call (tasks: name → argument directions) makes each output argument depend on the signals of the input arguments.
     """
     t = pyslang.SyntaxTree.fromText(f"module __d; always_comb begin\n{body}\nend endmodule")
     conds: set[str] = set()
@@ -72,7 +72,7 @@ def assign_deps(body: str, tasks: dict[str, list[str]] | None = None) -> dict[st
 
 
 def _comb_edges(m: Module, library: dict[str, Module]) -> dict[str, set[str]]:
-    """조합 의존 그래프: 읽는 신호 → 쓰는 신호. 인스턴스는 자식의 입력→출력 조합 경로로 관통한다."""
+    """Combinational dependency graph: signal read → signal written. Instances are passed through by the child's input→output combinational paths."""
     edges: dict[str, set[str]] = {}
     for b in m.blocks:
         if b["kind"] == "comb":
@@ -92,12 +92,12 @@ def _comb_edges(m: Module, library: dict[str, Module]) -> dict[str, set[str]]:
 
 
 def _inst_nets(m: Module, inst: str, library: dict[str, Module]) -> dict[str, str]:
-    """인스턴스 포트 → 부모 쪽 이름 (self 끝점만, 인스턴스끼리는 `<inst>_<port>`)."""
-    from pipeline.emitter.sv import _instance_nets   # 방출기와 같은 넷 이름 (인스턴스 출력이 부모 포트로도 나가는 경우 포함)
+    """Instance port → parent name (only self endpoints; between instances `<inst>_<port>`)."""
+    from pipeline.emitter.sv import _instance_nets   # same net names as the emitter (including instance outputs that also leave through parent ports)
 
     try:
         nets, _ = _instance_nets(m, library)
-    except Exception:  # noqa: BLE001  끝점을 해석할 수 없으면 V2가 보고한다
+    except Exception:  # noqa: BLE001  if endpoints cannot be interpreted, V2 reports it
         return {}
     return {port: net for (i, port), (net, _) in nets.items() if i == inst}
 
@@ -106,7 +106,7 @@ _PATH_CACHE: dict[tuple[str, int], set[tuple[str, str]]] = {}
 
 
 def comb_paths(m: Module, library: dict[str, Module]) -> set[tuple[str, str]]:
-    """모듈의 (입력 포트, 출력 포트) 조합 경로 요약."""
+    """Summary of (input port, output port) combinational paths of a module."""
     key = (m.name, id(m))
     if key in _PATH_CACHE:
         return _PATH_CACHE[key]
@@ -136,20 +136,20 @@ _FEED_PAIR = re.compile(r"(\w+?)_?\*\s*포트에서\s*(\w+?)_?\*\s*포트로")
 
 
 def feedthrough_rule(spec_text: str) -> list[tuple[str, str]] | None:
-    """SPEC 9절(구현 제약)의 입력→출력 조합 경로 금지. None이면 제약 없음, [("", "")]이면 모든 입력→출력
-    (출력 레지스터, feedthrough 차단 같은 일반 문장), 아니면 (입력 접두사, 출력 접두사) 목록
-    (예: "s_axis_* 포트에서 m_axis_* 포트로의 순수 조합 통과 경로"만 있을 때)."""
+    """Prohibition of input→output combinational paths in SPEC section 9 (implementation constraints). None means no constraint; [("", "")] means all input→output
+    (general sentences such as output registers or feedthrough blocking); otherwise a list of (input prefix, output prefix)
+    (for example when only "pure combinational pass-through paths from s_axis_* ports to m_axis_* ports" exists)."""
     m = re.search(r"^##\s*9\..*?(?=^##\s*\d+\.|\Z)", spec_text, re.S | re.M)
     sec = m.group(0) if m else ""
-    general = "\n".join(ln for ln in sec.splitlines() if not _FEED_PAIR.search(ln))   # 접두사를 정한 문장은 빼고 본다
-    if _FEED_GENERIC.search(general):   # 입출력 전체 (P8 첫 실행의 fail에는 m_axis_tready → s_axis_tready도 있었음)
+    general = "\n".join(ln for ln in sec.splitlines() if not _FEED_PAIR.search(ln))   # leave out sentences that specify prefixes
+    if _FEED_GENERIC.search(general):   # all inputs and outputs (the fail of the first P8 run also had m_axis_tready → s_axis_tready)
         return [("", "")]
     pairs = [(a.rstrip("_") + "_", b.rstrip("_") + "_") for a, b in _FEED_PAIR.findall(sec)]
     return pairs or None
 
 
 def feedthrough_paths(m: Module, library: dict[str, Module], rule: list[tuple[str, str]]) -> list[tuple[str, str]]:
-    """규칙에 걸리는 (입력 포트, 출력 포트) 조합 경로 (P8: pi.lead가 RTL을 읽어 찾은 위반을 E1에서 찾음)."""
+    """(input port, output port) combinational paths caught by the rules (P8: a violation pi.lead found by reading RTL is found at E1)."""
     return sorted((i, o) for i, o in comb_paths(m, library) if any(i.startswith(a) and o.startswith(b) for a, b in rule))
 
 
@@ -169,8 +169,8 @@ def _top_level_items(body: str):
 
 
 def _first_full_writes(body: str, tasks: dict[str, list[str]]) -> dict[str, bool]:
-    """신호 → 처음 쓰는 최상위 문장이 무조건 전체 대입인지. task 호출의 출력 인자(이름 하나)도 전체 대입이다
-    (task 본문이 출력 인자를 먼저 무조건 대입하는지는 task 쪽에서 본다)."""
+    """Signal → whether the first top-level statement writing it is an unconditional full assignment. An output argument (a single name) of a task call is a full assignment too
+    (whether the task body first assigns the output argument unconditionally is checked on the task side)."""
     first: dict[str, bool] = {}
     for item in _top_level_items(body):
         writes, _, _, _ = _block_usage(item, tasks)
@@ -197,13 +197,13 @@ def v6_latch_loop(m: Module, library: dict[str, Module]) -> list[Issue]:
         for w in b["writes"]:
             if not first.get(w, False):
                 out.append(Issue("V6", f'blocks/{b["id"]}', f"래치 위험: {w}에 본문 최상위의 무조건 대입이 먼저 있어야 함"))
-    for f in m.functions:   # task의 출력 인자도 같은 규칙 (comb 블록에서 부르므로)
+    for f in m.functions:   # output arguments of tasks follow the same rule (they are called from comb blocks)
         if f["kind"] == "task":
             first = _first_full_writes(f["body"], tasks)
             for a in f["args"]:
                 if a["dir"] == "output" and not first.get(a["name"], False):
                     out.append(Issue("V6", f'functions/{f["name"]}', f'래치 위험: 출력 인자 {a["name"]}에 본문 최상위의 무조건 대입이 먼저 있어야 함'))
-    # 조합 루프
+    # combinational loops
     edges = _comb_edges(m, library)
     color: dict[str, int] = {}
     stack: list[str] = []
@@ -246,7 +246,7 @@ def v7_reset(m: Module) -> list[Issue]:
                 out.append(Issue("V7", f'blocks/{b["id"]}', f'리셋 없는 도메인 {b["domain"]}에는 fsm을 둘 수 없음 (리셋 상태가 없음). seq로 씀'))
             elif any(storage[w].reset is not None for w in b["writes"] if w in storage):
                 out.append(Issue("V7", f'blocks/{b["id"]}', f'리셋 없는 도메인 {b["domain"]}의 레지스터에 리셋값이 있음'))
-    for b in m.blocks:   # 동기화 셀이 받는 쪽 리셋이 없으면 셀 리셋을 1로 묶음 (리셋 직후 값이 정해지지 않음)
+    for b in m.blocks:   # if the receiving side of a synchronizer cell has no reset the cell reset is tied to 1 (values right after reset are undefined)
         if b["kind"] in ("cdc_sync", "cdc_fifo") and b.get("dst_domain") in m.domains and not m.reset_of(b["dst_domain"]):
             out.append(Issue("V7", f'blocks/{b["id"]}', f'동기화 셀의 받는 쪽 도메인 {b["dst_domain"]}에 리셋이 없음', severity="warning"))
     return out
@@ -258,17 +258,17 @@ ASYNC = "<async>"
 
 
 def signal_domains(m: Module, library: dict[str, Module]) -> tuple[dict[str, set[str]], list[Issue]]:
-    """신호별 도메인 집합. wire는 팬인에서 유도한다."""
+    """Set of domains per signal. Wires are derived from their fan-in."""
     out: list[Issue] = []
     dom: dict[str, set[str]] = {}
     for p in m.ports:
         if p.dir == "input" and not p.derived:
-            # 도메인이 없는 조합 모듈의 입력은 비동기가 아니라 부모가 정하는 도메인이다 (None)
+            # inputs of a combinational module without domains are not asynchronous; their domain is decided by the parent (None)
             dom[p.name] = {p.domain or (ASYNC if m.domains else None)}
     for name, s in m.storage().items():
         if s.kind == "reg":
             dom[name] = {s.domain}
-    for name in m.memories():   # comb로 읽은 값은 읽기 포트 도메인의 신호다
+    for name in m.memories():   # a value read by comb is a signal of the read port domain
         dom[name] = set(m.memory_domains(name, "read"))
     for b in m.blocks:
         if b["kind"] == "cdc_sync":
@@ -276,9 +276,9 @@ def signal_domains(m: Module, library: dict[str, Module]) -> tuple[dict[str, set
         elif b["kind"] == "cdc_fifo":
             dom[b["src"]["ready"]] = {b["src_domain"]}
             dom[b["dst"]["valid"]] = dom[b["dst"]["data"]] = {b["dst_domain"]}
-        elif b["kind"] == "tristate":   # 패드 입력은 tristate 도메인의 신호로 본다 (원본의 관행)
+        elif b["kind"] == "tristate":   # a pad input is treated as a signal of the tristate domain (practice of the original)
             dom[b["i"]] = {b["domain"]}
-    comb_insts = []   # 도메인이 없는 조합 모듈 인스턴스: (입력 넷, 출력 넷). 출력은 입력 넷의 도메인을 물려받음
+    comb_insts = []   # instances of combinational modules without domains: (input nets, output nets). Outputs inherit the domains of the input nets
     for inst in m.instances:
         child = library.get(inst["module"])
         if not child:
@@ -295,7 +295,7 @@ def signal_domains(m: Module, library: dict[str, Module]) -> tuple[dict[str, set
             if cp and cp.dir == "output":
                 dom[net] = {inst["domain_map"].get(cp.domain, cp.domain) if cp.domain else ASYNC}
     combs = [b for b in m.blocks if b["kind"] == "comb"] + comb_insts
-    for _ in range(len(combs) + 1):  # 고정점까지 전파
+    for _ in range(len(combs) + 1):  # propagate to a fixed point
         changed = False
         for b in combs:
             src: set[str] = set()
@@ -311,14 +311,14 @@ def signal_domains(m: Module, library: dict[str, Module]) -> tuple[dict[str, set
 
 
 def _one_group(m: Module, ds: set) -> bool:
-    """도메인 집합이 한 클럭 그룹 안에 있는지 (비동기 신호 제외)."""
+    """Whether a set of domains is within one clock group (asynchronous signals excluded)."""
     ds = [d for d in ds if d is not None]
     return ASYNC not in ds and all(m.same_clock(ds[0], d) for d in ds[1:])
 
 
 def v8_domain(m: Module, library: dict[str, Module]) -> list[Issue]:
-    """도메인 교차. 같은 클럭 그룹(기준 도메인과 그 분주 도메인) 안에서는 동기화 셀 없이 읽는다.
-    리셋 포트는 comb만 읽고, 도메인을 만들지 않는다 (리셋이 걸린 동안의 출력을 정하는 데 씀)."""
+    """Domain crossing. Within one clock group (a base domain and its divided domains) signals are read without synchronizer cells.
+    Reset ports are read only by comb and create no domain (used to decide outputs while reset is asserted)."""
     dom, out = signal_domains(m, library)
     storage = m.storage()
     for name, ds in sorted(dom.items()):
@@ -372,7 +372,7 @@ def v8_domain(m: Module, library: dict[str, Module]) -> list[Issue]:
             for r in reads:
                 if ASYNC in dom.get(r, set()):
                     out.append(Issue("V8", node, f"비동기 신호는 cdc_sync의 src로만 읽을 수 있음: {r}"))
-    for a in m.assertions:   # SVA는 도메인 클럭으로 표본을 뜨므로 같은 클럭 그룹의 신호만 읽는다 (리셋 포트는 예외)
+    for a in m.assertions:   # SVA samples with the domain clock, so it reads only signals of the same clock group (reset ports excepted)
         node = f'assertions/{a["id"]}'
         for r in a["reads"]:
             ds = dom.get(r, set())
@@ -384,8 +384,8 @@ def v8_domain(m: Module, library: dict[str, Module]) -> list[Issue]:
 
 
 def _rdc(m: Module, node: str, r: str, ds: set, here: str, storage: dict) -> list[Issue]:
-    """리셋 도메인 교차 (경고): 같은 클럭 그룹이라도 비동기 리셋이 다른 도메인의 레지스터를 읽으면, 그 리셋이
-    걸리는 순간 값이 이 도메인의 클럭과 무관하게 바뀐다. 실제 블록에서 본 뒤 오류로 할지 정한다."""
+    """Reset domain crossing (warning): even within one clock group, if an asynchronous reset reads a register of another domain, the value changes
+    at the moment that reset is asserted, independent of this domain's clock. Whether to make it an error is decided after seeing real blocks."""
     out = []
     s = storage.get(r)
     for d in sorted(ds - {None, here}):
@@ -433,7 +433,7 @@ def v10_hierarchy(m: Module, library: dict[str, Module]) -> list[Issue]:
         names = [c[k].split(".", 1)[1] for k in ("from", "to")]
         if not all(ends):
             continue
-        # 번들 호환: 프로토콜이 같고, 부모-자식은 같은 역할, 인스턴스끼리는 반대 역할
+        # bundle compatibility: same protocol, parent-child have the same role, instance-instance opposite roles
         bundles = []
         for o, n in zip(owners, names):
             mod = m if o == "self" else library[next(i["module"] for i in m.instances if i["name"] == o)]
@@ -448,13 +448,13 @@ def v10_hierarchy(m: Module, library: dict[str, Module]) -> list[Issue]:
                 out.append(Issue("V10", node, f'번들 역할이 {want} 함: {ba["role"]} vs {bb["role"]}'))
         elif any(bundles):
             out.append(Issue("V10", node, "번들과 단독 포트를 연결함"))
-        # 인스턴스 입력은 정확히 한 번 연결
+        # instance inputs are connected exactly once
         for o, e in zip(owners, ends):
             if o != "self":
                 for d, n in e:
                     if d == "input":
                         driven[(o, n)] = driven.get((o, n), 0) + 1
-        # 도메인 교차: 양쪽 클럭이 다르면 수신 측이 비동기 포트여야 함
+        # domain crossing: if the two clocks differ the receiving side must be an asynchronous port
         for (da, na), (db, nb) in zip(*ends):
             def port_dom(owner, d, n):
                 if owner == "self":
@@ -462,7 +462,7 @@ def v10_hierarchy(m: Module, library: dict[str, Module]) -> list[Issue]:
                 inst = next(i for i in m.instances if i["name"] == owner)
                 child = library[inst["module"]]
                 cp = child.port(n)
-                if not child.domains:   # 조합 모듈: 연결한 넷의 도메인을 물려받으므로 여기서 보지 않음
+                if not child.domains:   # combinational module: inherits the domains of connected nets, so not checked here
                     return None
                 return inst["domain_map"].get(cp.domain) if cp.domain else ASYNC
             pa, pb = port_dom(owners[0], da, na), port_dom(owners[1], db, nb)
@@ -482,10 +482,10 @@ def v10_hierarchy(m: Module, library: dict[str, Module]) -> list[Issue]:
 
 # ---------------------------------------------------------------- V11
 def frozen_scope(library: dict[str, Module]) -> dict[str, str]:
-    """동결 범위의 해시: 모든 모듈의 L1과 인스턴스 목록, top/block_top의 연결, 동기화 셀, 신호, 타입.
+    """Hash of the freeze scope: L1 and instance list of all modules, and connections, synchronizer cells, signals and types of top/block_top.
 
-    top/block_top의 신호는 연결과 동기화 셀에만 쓰이므로, 신호의 타입이나 도메인이 바뀌면 동결된 연결이
-    바뀐 것과 같다. 그래서 신호와 타입도 함께 동결한다.
+    Signals of top/block_top are used only in connections and synchronizer cells, so a change of signal type or domain is the same as a change of the
+    frozen connections. So signals and types are frozen together.
     """
     out: dict[str, str] = {}
     for name, m in sorted(library.items()):
@@ -493,15 +493,15 @@ def frozen_scope(library: dict[str, Module]) -> dict[str, str]:
             "l1": frozen_l1(m.raw),
             "instances": m.raw.get("instances", []),
         }
-        # 인스턴스가 없는 단일 모듈 설계의 신호와 타입은 Author가 채우는 L2라 동결하지 않는다
+        # signals and types of a single-module design without instances are L2 filled by the Author, so they are not frozen
         if m.role in ("top", "block_top") and m.raw.get("instances"):
             parts["connections"] = m.raw.get("connections", [])
             parts["signals"] = m.raw.get("signals", [])
             parts["types"] = m.raw.get("types", [])
-            # 해석에 실패한 IR에서도 같은 값이 나오도록 raw에서 직접 읽는다.
+            # read directly from raw so the same value comes out even for IR that failed to resolve.
             parts["cdc_sync"] = [b for b in m.raw.get("blocks", []) if isinstance(b, dict) and b.get("kind") == "cdc_sync"]
             fifos = [b for b in m.raw.get("blocks", []) if isinstance(b, dict) and b.get("kind") == "cdc_fifo"]
-            if fifos:   # 없으면 키를 만들지 않음 (이전 실행의 동결 기준선과 해시가 같도록)
+            if fifos:   # do not create the key if empty (so the hash equals freeze baselines of previous runs)
                 parts["cdc_fifo"] = fifos
             tris = [b for b in m.raw.get("blocks", []) if isinstance(b, dict) and b.get("kind") == "tristate"]
             if tris:

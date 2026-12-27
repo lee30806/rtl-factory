@@ -1,13 +1,13 @@
-"""타이밍 다이어그램 → WaveJSON. 비전 모델을 쓰는 coding agent가 변환하고 사람이 대조한다.
+"""Timing diagram → WaveJSON. A coding agent using a vision model converts and a person cross-checks.
 
-- 그림: PDF 쪽에서 `Figure N` 캡션 위의 그림 영역을 잘라 PNG로 만든다 (Word는 원본 그림 파일을 씀)
-- 변환: 그림과 TASK.md를 작업 디렉터리에 두고 coding agent를 headless로 실행해 `out/wave.json`을 받는다
-- 캐시: 키는 그림 바이트의 해시와 모델. 그림이 바뀌지 않으면 다시 변환하지 않는다
-- 대조: 변환 결과를 다시 그려(`wavejson.render`) 원본과 나란히 둔 검토 페이지를 만든다 (사람이 전부 확인)
-- 태그: 그림마다 작성자가 규범/예시, 설명, 요구사항 ID(규범) 또는 시나리오 ID(예시)를 붙인다.
-  수정할 수 없는 PDF 원본은 그림별 주석 파일(JSON)에 쓴다. 규범인데 6번 섹션의 요구사항이 없으면 오류
+- Figures: cut the figure area above the `Figure N` caption from the PDF page into PNG (Word uses the original figure file)
+- Conversion: put the figure and TASK.md in the work directory, run a coding agent headless and receive `out/wave.json`
+- Cache: the key is the hash of the figure bytes and the model. An unchanged figure is not converted again
+- Cross-check: redraw the conversion result (`wavejson.render`) and make a review page next to the original (a person checks everything)
+- Tags: the author attaches per figure normative/example, description, requirement ID (normative) or scenario ID (example).
+  Since the PDF original cannot be edited they go into a per-figure annotation file (JSON). Normative without a requirement in section 6 is an error
 
-    python3 -m pipeline.spec.waveform <spec.pdf> --figures 14,16 --agents <agents.json> --agent <이름> -o <dir>
+    python3 -m pipeline.spec.waveform <spec.pdf> --figures 14,16 --agents <agents.json> --agent <name> -o <dir>
         [--spec spec.md --annotations figures.json]
 """
 from __future__ import annotations
@@ -47,7 +47,7 @@ def image_key(image: Path, cfg: AgentConfig) -> str:
 
 
 def lint_wavejson(wj: dict) -> list[str]:
-    """형식 확인: 신호 목록, 이름, 같은 길이."""
+    """Format check: signal list, names, same length."""
     sigs = list(flatten(wj).values())
     if not sigs:
         return ["신호가 없음"]
@@ -61,7 +61,7 @@ def lint_wavejson(wj: dict) -> list[str]:
 
 
 def convert(image: Path, cfg: AgentConfig, cache: Path) -> dict:
-    """그림 하나를 변환한다. 캐시에 있으면 에이전트를 부르지 않는다."""
+    """Convert one figure. If cached, the agent is not called."""
     cache.mkdir(parents=True, exist_ok=True)
     key = image_key(image, cfg)
     hit = cache / f"{key}.json"
@@ -87,12 +87,12 @@ def convert(image: Path, cfg: AgentConfig, cache: Path) -> dict:
     if res["wavejson"] and not res["issues"]:
         render(res["wavejson"], cache / f"{key}.png")
         res["render"] = str(cache / f"{key}.png")
-        hit.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")  # 성공한 것만 캐시
+        hit.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")  # cache only successes
     return {**res, "cached": False}
 
 
 def extract_figure(pdf: Path, page_no: int, caption_y: float, out_png: Path, zoom: float = 2.0) -> Path:
-    """캡션 바로 위의 그림 영역을 잘라 PNG로 만든다. 캡션에서 위로 붙어 있는 도형과 그 안의 글자를 모은다."""
+    """Cut the figure area directly above the caption into PNG. Collects shapes attached upward from the caption and the text inside them."""
     try:
         import pymupdf
     except ImportError:
@@ -103,13 +103,13 @@ def extract_figure(pdf: Path, page_no: int, caption_y: float, out_png: Path, zoo
     rects += [pymupdf.Rect(r) for img in page.get_images() for r in page.get_image_rects(img[0]) if r.y1 <= caption_y + 2]
     if not rects:
         raise ValueError(f"{page_no}쪽 캡션 위에 그림이 없음")
-    # 그림은 대부분 폭이나 높이가 0인 선이다. Rect의 합집합(|)은 넓이가 0인 사각형을 무시하므로 좌표로 직접 합친다.
+    # figures are mostly lines with zero width or height. Rect union (|) ignores zero-area rectangles, so merge by coordinates directly.
     rects.sort(key=lambda r: -r.y1)
     x0, y0, x1, y1 = rects[0].x0, rects[0].y0, rects[0].x1, rects[0].y1
-    for r in rects[1:]:  # 위로 30pt 이내로 이어지는 것만
+    for r in rects[1:]:  # only those continuing upward within 30pt
         if r.y1 >= y0 - 30:
             x0, y0, x1, y1 = min(x0, r.x0), min(y0, r.y0), max(x1, r.x1), max(y1, r.y1)
-    for b in page.get_text("dict")["blocks"]:  # 그림 안의 신호 이름 등
+    for b in page.get_text("dict")["blocks"]:  # signal names inside the figure, etc.
         bx0, by0, bx1, by1 = b["bbox"]
         if by0 >= y0 - 5 and by1 <= caption_y and bx1 >= x0 - 80 and bx0 <= x1:
             x0, y0, x1, y1 = min(x0, bx0), min(y0, by0), max(x1, bx1), max(y1, by1)
@@ -120,7 +120,7 @@ def extract_figure(pdf: Path, page_no: int, caption_y: float, out_png: Path, zoo
 
 
 def check_annotations(spec, annotations: list[dict], fname: str = "figures.json") -> list[SpecIssue]:
-    """규범 그림은 6번 섹션 요구사항과, 예시 그림은 8번 섹션 시나리오와 연결되어야 한다."""
+    """Normative figures must be linked to section 6 requirements and example figures to section 8 scenarios."""
     reqs = {r.id: r for r in spec.requirements}
     scs = {s["id"] for s in spec.scenarios}
     out = []
@@ -147,7 +147,7 @@ def check_annotations(spec, annotations: list[dict], fname: str = "figures.json"
 
 
 def review_page(items: list[dict], out: Path) -> Path:
-    """원본 그림과 다시 그린 그림을 나란히 둔 검토 페이지 (Markdown)."""
+    """Review page with original and redrawn figures side by side (Markdown)."""
     lines = ["# 타이밍 다이어그램 변환 검토", "", "원본(왼쪽)과 변환 결과를 다시 그린 그림(오른쪽)을 비교합니다. 모든 그림을 사람이 확인합니다.", ""]
     for it in items:
         lines += [f"## Figure {it['figure']}: {it.get('caption', '')}", "",

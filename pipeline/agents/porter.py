@@ -1,11 +1,11 @@
-"""Porter 에이전트 (P11 R3): 원본 RTL 모듈 하나의 동작을 IR의 L2, L3로 옮긴다. 모듈 구조는 원본과 1:1이다.
+"""Porter agent (P11 R3): port the behavior of one original RTL module into IR L2 and L3. The module structure is 1:1 with the original.
 
-볼 수 있는 것: 확정한 이 모듈의 IR 초안(L1, L0), 원본 모듈 글자와 헤더, 이식을 마친 하위 모듈 IR, 마무리할 연결과 R1 검토 내용,
-IR 안내서와 예시. SPEC은 없다 (원본이 기준).
-쓸 수 있는 것: `out/<모듈>.ir.json` 하나.
-도구: `pl.py validate`(Validator), `pl.py porteq`(원본 RTL과 방출 RTL의 사이클 비교, R4와 같은 판정).
-종료 게이트: Validator V1~V10 통과, L1과 인스턴스(이름, 모듈, 파라미터, domain_map)와 R2 연결이 초안 그대로, 조각 언어.
-고치기 과제(make_fix_task): R4가 원본과 다르다고 판정하면 첫 차이와 자극 정보를 받아 IR을 고친다.
+What it can see: the confirmed IR draft of this module (L1, L0), the original module text and header, IR of finished child modules, connections to complete and R1 review notes,
+IR guide and examples. There is no SPEC (the original is the criterion).
+What it can write: only `out/<module>.ir.json`.
+Tools: `pl.py validate` (Validator), `pl.py porteq` (cycle comparison of original and emitted RTL, same verdict as R4).
+Exit gate: Validator V1~V10 pass, L1 and instances (name, module, parameters, domain_map) and R2 connections unchanged from the draft, fragment language.
+Fix task (make_fix_task): when R4 judges it differs from the original, it receives the first difference and stimulus information and fixes the IR.
 """
 from __future__ import annotations
 
@@ -95,12 +95,12 @@ def make_task(name: str, draft: dict, source: Path, headers: list[Path], notes: 
 
 
 def frozen_l0(raw: dict) -> dict:
-    """R2에서 확정한 구조: 인스턴스 전체와 연결 (Porter가 연결을 더할 수는 있지만 지우거나 바꾸지 않음)."""
+    """Structure confirmed in R2: all instances and connections (the Porter may add connections but not delete or change them)."""
     return {"instances": raw.get("instances", []), "connections": raw.get("connections", [])}
 
 
 def check(draft: dict, lib: dict[str, dict], lang: str = "sv"):
-    """종료 게이트: Validator, L1 동결, 인스턴스 동결, 초안 연결이 모두 남아 있음, 조각 언어."""
+    """Exit gate: Validator, L1 freeze, instance freeze, all draft connections remain, fragment language."""
     def _check(work: Path) -> list[str]:
         try:
             raw = json.loads((work / out_rel(draft["module"])).read_text(encoding="utf-8"))
@@ -123,7 +123,7 @@ def check(draft: dict, lib: dict[str, dict], lang: str = "sv"):
 
 
 def make_ref_dir(r1: dict, dest: Path) -> Path:
-    """에이전트 작업 디렉터리에 둘 원본 묶음 (`pl.py porteq`가 읽음): 원본 파일과 상대 경로로 쓴 r1 요약."""
+    """Original bundle put in the agent work directory (read by `pl.py porteq`): original files and r1 summary with relative paths."""
     import shutil
 
     dest.mkdir(parents=True, exist_ok=True)
@@ -132,7 +132,7 @@ def make_ref_dir(r1: dict, dest: Path) -> Path:
     units, headers, wrapped = [], [], []
     for k, u in enumerate(r1["units"]):
         name = f"{k:02d}_{Path(u).name}"
-        shutil.copy(r1.get("sim_units", {}).get(u, u), src / name)   # 시뮬레이션 사본이 있으면 그것
+        shutil.copy(r1.get("sim_units", {}).get(u, u), src / name)   # the simulation copy if there is one
         units.append(f"src/{name}")
         if u in r1.get("wrapped", []):
             wrapped.append(f"src/{name}")

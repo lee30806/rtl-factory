@@ -1,8 +1,8 @@
-"""시뮬레이션 모델 경로: SPEC 9절이 `구현 종류: 시뮬레이션 모델`로 밝힌 설계를 IR 없이 동작 모델로 만들고 검증한다.
+"""Simulation model path: designs whose SPEC section 9 states `구현 종류: 시뮬레이션 모델` are built and verified as behavioral models without IR.
 
-합성할 수 없는 시간 기반 동작(입력 없이 지연만으로 바뀌는 출력, `#` 지연, initial에 의존하는 동작)은 IR이 표현하지 못하고
-Verifier 하니스도 돌릴 수 없다. 이 경로는 Author가 동작 모델을, Verifier가 자체 판정 테스트벤치를 서로 보지 않고 쓰고,
-결정론적 도구(iverilog, vvp)가 판정한다. 합성과 PPA는 하지 않는다.
+Time-based behavior that cannot be synthesized (outputs changing by delay without input, `#` delays, behavior depending on initial) cannot be expressed in IR
+and the Verifier harness cannot run it. In this path the Author writes the behavioral model and the Verifier the self-checking testbench without seeing each other,
+and deterministic tools (iverilog, vvp) give the verdict. No synthesis or PPA.
 """
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ def verifier_task(name: str, top: str, spec: Path, l1_json: str) -> Task:
 
 
 def _compile(files: list[Path], top: str, out: Path) -> str | None:
-    """iverilog 컴파일. 오류 문구 또는 None."""
+    """iverilog compile. Error text or None."""
     if not shutil.which("iverilog") or not shutil.which("vvp"):
         return "iverilog/vvp가 설치되어 있지 않음"
     p = subprocess.run(["iverilog", "-g2012", "-s", top, "-o", str(out), *map(str, files)], capture_output=True, text=True, timeout=60)
@@ -97,7 +97,7 @@ def _interface(l1: dict) -> tuple[set, set]:
 
 
 def check_model(l1: dict):
-    """종료 게이트: 컴파일되고, 포트와 파라미터가 L1과 같고, 지시를 어긴 구문이 없다."""
+    """Exit gate: compiles, ports and parameters equal L1, and no construct violating the instructions."""
     def _check(work: Path) -> list[str]:
         top, f = l1["module"], work / model_rel(l1["module"])
         if err := _compile([f], top, work / "out" / "model.check"):
@@ -125,14 +125,14 @@ def check_model(l1: dict):
 
 
 def stub(l1: dict) -> str:
-    """출력을 구동하지 않는 가짜 모델."""
+    """Fake model that drives no output."""
     params = ", ".join(f"parameter {p['name']} = {p['default']}" for p in l1.get("params", []))
     ports = ", ".join(f"{s['dir']} {s['type']} {s['name']}" for p in l1["ports"] for s in (p["signals"] if "bundle" in p else [p]))
     return f"module {l1['module']} {f'#({params}) ' if params else ''}({ports});\nendmodule\n"
 
 
 def check_tb(l1: dict):
-    """종료 게이트: 가짜 모델로 돌려 컴파일되고, 시간 안에 끝나고, 실패로 판정하는지 본다. 가짜 모델이 통과하면 동작을 검사하지 않는 것이다."""
+    """Exit gate: run with the fake model and see that it compiles, ends in time and is judged a failure. If the fake model passes, behavior is not being checked."""
     def _check(work: Path) -> list[str]:
         top, tb = l1["module"], work / tb_rel(l1["module"])
         text = tb.read_text(encoding="utf-8")
@@ -150,7 +150,7 @@ def check_tb(l1: dict):
 
 
 def run_tb(model: Path, tb: Path, top: str, build: Path) -> dict:
-    """모델을 테스트벤치 하나로 돌린다. 통과는 PASS 문구가 있고 FAIL 문구가 없고 시간 안에 끝난 경우뿐이다."""
+    """Run a model with one testbench. It passes only with a PASS phrase, no FAIL phrase, and finishing in time."""
     build.mkdir(parents=True, exist_ok=True)
     vvp = build / "sim.vvp"
     if err := _compile([model, tb], f"{top}_tb", vvp):

@@ -1,9 +1,9 @@
-"""외부 검사 리포트 파서. 툴마다 양식 파일(`config/report_formats/<이름>.json`)로 정한다.
+"""Parser of external check reports. Each tool is defined by a format file (`config/report_formats/<name>.json`).
 
-양식 파일만 더하거나 고치면 새 툴의 리포트를 받을 수 있다. 코드를 고칠 필요가 없다. 형식은 README.md를 본다.
-결과는 Verify와 같은 `Finding`(툴, 규칙, 파일, 줄, 메시지, 심각도)이므로 Classifier가 소스맵으로 IR 노드에 대응시킨다.
+Adding or editing a format file is enough to accept reports of a new tool, with no code change. See README.md for the format.
+Results are the same `Finding` as Verify (tool, rule, file, line, message, severity), so the Classifier maps them to IR nodes with the source map.
 
-    python3 -m pipeline.feedback.reports <양식 이름> <리포트 파일>
+    python3 -m pipeline.feedback.reports <format name> <report file>
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def formats(root: Path = FORMATS) -> dict[str, dict]:
 
 
 def check_format(fmt: dict) -> list[str]:
-    """양식 파일의 형식 오류."""
+    """Format error of a format file."""
     errs = []
     if not isinstance(fmt.get("tool"), str) or not fmt["tool"]:
         errs.append("tool(툴 이름)이 필요함")
@@ -57,8 +57,8 @@ def check_format(fmt: dict) -> list[str]:
 
 
 def parse(fmt: dict, text: str) -> list[Finding]:
-    """리포트 텍스트 → Finding 목록. 줄마다 patterns를 순서대로 맞춰 보고, 처음 맞은 것을 쓴다.
-    continuation이 있으면 그 정규식에 맞는 줄을 직전 결과의 메시지에 이어 붙인다."""
+    """Report text → list of Findings. For each line the patterns are tried in order and the first match is used.
+    With continuation, lines matching that regex are appended to the message of the previous result."""
     errs = check_format(fmt)
     if errs:
         raise FormatError("; ".join(errs))

@@ -1,4 +1,4 @@
-"""벤치마크 입력 변환기 (BENCHMARK_PLAN 4.2절): 모듈 헤더 SV + 자연어 프롬프트 → L1 추출 → 2~4절 표 → 10개 섹션 spec.md."""
+"""Benchmark input converter (BENCHMARK_PLAN section 4.2): module header SV + natural-language prompt → L1 extraction → tables of sections 2-4 → 10-section spec.md."""
 from __future__ import annotations
 
 import json
@@ -14,12 +14,12 @@ from pipeline.agents.task import ROOT, Task, TaskResult, run_task
 from pipeline.importer import r1 as r1_mod, r2 as r2_mod, spec_tables
 from pipeline.importer.sources import Design, Inputs
 
-TEMPLATE = ROOT / "docs" / "SPEC 작성 템플릿.md"
+TEMPLATE = ROOT / "docs" / "spec_template.md"
 OUT = "out/spec.md"
 
-# 앞 글자 하나 붙은 버스 클럭(pclk, hclk, aclk)도 클럭 이름으로 본다. 1비트 입력 포트에만 쓴다
+# a bus clock with one leading letter (pclk, hclk, aclk) also counts as a clock name. Used only for 1-bit input ports
 CLK_RE = re.compile(r"(?:^[a-z]?|_|w|r)(clk|clock)(?:$|_|\d|[a-z])", re.I)
-# 앞 글자 하나 붙은 버스 리셋(presetn, hresetn)은 n으로 끝날 때만 (preset 같은 값 적재 신호와 구분)
+# a bus reset with one leading letter (presetn, hresetn) counts only when it ends in n (to tell it apart from value load signals such as preset)
 RST_RE = re.compile(r"(?:^|_|w|r|a|b|n)(a?rst_?n?|a?reset_?n?|clr|clear)(?:$|_|\d)|^[a-z](?:rst|reset)_?n$", re.I)
 
 
@@ -30,16 +30,16 @@ _ANNOT_RST = re.compile(r"//\s*@reset\s+([A-Za-z_]\w*)((?:\s+[\w-]+)*)", re.I)
 
 
 def _strip_md(text: str) -> str:
-    """마크다운 강조·인라인 코드 기호(`*`, `` ` ``)만 제거하고 식별자 밑줄(`_`)은 보존한다."""
+    """Remove only Markdown emphasis and inline code marks (`*`, `` ` ``) and keep identifier underscores (`_`)."""
     return re.sub(r"[*`]+", "", text)
 
 
 def clock_reset_evidence(ports: list[str], prompt_text: str, code_texts: list[str] = (), header_raw: str = "") -> dict:
-    """이름이 아니라 쓰임새로 클럭·리셋을 찾는다.
-    - 완성된 RTL 코드(`code_texts`)가 있는 경우: 코드의 감응 목록(`always @(posedge X or negedge Y)`)과 첫 if 조건에서 정규식으로 추출한다.
-    - 완성된 RTL 코드가 없는 경우: 헤더 주석(`// @clock`, `// @reset`)과 자연어 프롬프트·문서의 포트 설명 구조(`port_line`, `port_doc_blocks`)에서 추출한다.
-    정답 RTL과 테스트벤치는 보지 않는다. ports는 1비트 입력 포트.
-    → {"clocks": {포트: "pos"|"neg"}, "resets": {포트: {"active": "low"|"high"|None, "async": bool|None}}, "why": {포트: 근거}}"""
+    """Find clocks and resets by how they are used, not by name.
+    - With finished RTL code (`code_texts`): extract by regex from the sensitivity lists (`always @(posedge X or negedge Y)`) and the first if condition.
+    - Without finished RTL code: extract from header comments (`// @clock`, `// @reset`) and the port description structure of the prompt and documents (`port_line`, `port_doc_blocks`).
+    The reference RTL and testbench are not looked at. ports are the 1-bit input ports.
+    → {"clocks": {port: "pos"|"neg"}, "resets": {port: {"active": "low"|"high"|None, "async": bool|None}}, "why": {port: evidence}}"""
     clocks: dict[str, str] = {}
     resets: dict[str, dict] = {}
     why: dict[str, str] = {}
@@ -54,12 +54,12 @@ def clock_reset_evidence(ports: list[str], prompt_text: str, code_texts: list[st
             resets[m.group(1)] = {"active": "low" if "low" in words else ("high" if "high" in words else None),
                                   "async": True if "async" in words else (False if "sync" in words else None)}
             why[m.group(1)] = "헤더 주석 @reset"
-    # 감응 목록 정규식은 완성된 RTL 코드(code_texts)에만 적용한다 (자연어 프롬프트의 예시 문구는 코드가 아님)
+    # the sensitivity list regex applies only to finished RTL code (code_texts) (example phrases in a natural-language prompt are not code)
     for text in code_texts:
         text = re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?\*/", "", text, flags=re.S))
         for m in _SENS_RE.finditer(text):
-            # 클럭·리셋 구분은 감응 목록 전체로 하고, 결과는 최상위 포트와 이름이 같은 신호에만 쓴다
-            # (셀의 클럭 이름이 최상위와 달라도 리셋 이름만 같을 수 있다: e203 셀의 clk + rst_n)
+            # clock and reset are told apart with the whole sensitivity list, and the result is used only for signals with the same name as a top port
+            # (a cell's clock name may differ from the top while only the reset name matches: clk + rst_n of an e203 cell)
             edges = _EDGE_RE.findall(m.group(1))
             if not any(n in pset for _, n in edges):
                 continue
@@ -85,8 +85,8 @@ def clock_reset_evidence(ports: list[str], prompt_text: str, code_texts: list[st
         ln = port_line(prompt_text, n).lower()
         if not ln or n in clocks or n in resets:
             continue
-        # 설명의 첫 마디가 이 포트를 클럭·리셋이라고 말할 때만 ("System clock.", "Asynchronous active-low reset.").
-        # 문장 어딘가에 clock·reset이 나오는 것(SCL clock line, 리셋 뒤 값)은 근거로 보지 않는다
+        # only when the first clause of the description says this port is a clock or reset ("System clock.", "Asynchronous active-low reset.").
+        # clock or reset appearing somewhere in the sentence (SCL clock line, value after reset) is not evidence
         head = re.split(r"[.,;:(]", ln, maxsplit=1)[0].strip()
         head_words = head.split()
         if len(head_words) <= 6 and head_words and re.fullmatch(r"clock|clk", head_words[-1]) \
@@ -101,7 +101,7 @@ def clock_reset_evidence(ports: list[str], prompt_text: str, code_texts: list[st
 
 
 def port_line(prompt_text: str, port: str) -> str:
-    """프롬프트의 포트 설명 줄 (`    nReset: Asynchronous active-low reset.`, `- RST (input): ...`, `- `wb_rst_i`: ...`). 없으면 ""."""
+    """Port description line of the prompt (`    nReset: Asynchronous active-low reset.`, `- RST (input): ...`, `- `wb_rst_i`: ...`). "" if none."""
     p = re.escape(port)
     m = re.search(
         rf"^[ \t]*(?:[-*+]|\d+\.)?[ \t]*(?:(?:input|output|inout)\s+)?(?:reg\s+|wire\s+)?[*`]*{p}[*`]*"
@@ -113,7 +113,7 @@ def port_line(prompt_text: str, port: str) -> str:
 
 
 def port_doc_blocks(prompt_text: str, port: str) -> list[str]:
-    """자연어 문서·마크다운에서 특정 포트를 설명하는 구조적 단락(포트 설명 줄, 마크다운 표 행, 포트 제목/볼드 블록)을 추출한다."""
+    """Extract the structured passages of natural-language documents and Markdown that describe a given port (port description lines, Markdown table rows, port heading or bold blocks)."""
     p = re.escape(port)
     out: list[str] = []
     if ln := port_line(prompt_text, port):
@@ -164,8 +164,8 @@ def _parse_reset_traits_text(text: str, port: str = "") -> tuple[str | None, boo
 
 
 def port_reset_traits(prompt_text: str, port: str) -> tuple[str | None, bool | None]:
-    """포트 설명 줄 및 포트별 문서 블록이 말하는 리셋 (극성, 비동기 여부). 말하지 않으면 None. 리셋이 둘인 블록(동기 rst + 비동기 nReset)에서
-    문서 전체의 "asynchronous" 문구가 다른 리셋에 붙는 것을 막는다 (ChipVerilog i2c)."""
+    """Reset (polarity, asynchronous or not) as stated by port description lines and per-port document blocks. None if not stated. In blocks with two resets (synchronous rst + asynchronous nReset)
+    this prevents the word "asynchronous" elsewhere in the document from sticking to the other reset (ChipVerilog i2c)."""
     ln = port_line(prompt_text, port)
     active, is_async = _parse_reset_traits_text(ln, port) if ln else (None, None)
     if active is not None and is_async is not None:
@@ -323,8 +323,8 @@ PLAIN_DIRECTIVES = ("`define", "`include", "`timescale", "`default_nettype")
 
 
 def strip_to_header(sv_text: str, top: str, lessons: list[str] | None = None) -> str:
-    """모듈 선언 및 선행 컴파일러 지시문(`define, `include 등)부터 포트 목록 끝(`);`)까지만 남기고 본문은 비운 헤더 SV를 만든다.
-    조건부 지시문(`ifdef ~ `endif)은 중복을 지우지 않고 순서대로 둔다. 짝이 맞지 않는 지시문은 고쳐 넣고 그 사실을 lessons에 남긴다."""
+    """Build a header SV that keeps only the module declaration with its preceding compiler directives (`define, `include, etc.) up to the end of the port list (`);`), with an empty body.
+    Conditional directives (`ifdef ~ `endif) are kept in order without removing duplicates. Unbalanced directives are repaired and recorded in lessons."""
     pattern = re.compile(rf"\bmodule\s+{re.escape(top)}\b", re.M)
     m = pattern.search(sv_text)
     if m:
@@ -346,7 +346,7 @@ def strip_to_header(sv_text: str, top: str, lessons: list[str] | None = None) ->
             elif ls.startswith(PLAIN_DIRECTIVES) and ls not in pre_lines:
                 pre_lines.append(ls)
         directives = ("\n".join(pre_lines) + "\n\n") if pre_lines else ""
-        # 모듈 선언이 `ifdef 블록 안에 있으면 닫는 `endif가 모듈 뒤에 있어 잘린다: 헤더 끝에 닫아 준다
+        # if the module declaration is inside an `ifdef block, the closing `endif follows the module and gets cut off: close it at the end of the header
         closing = "`endif\n" * cond_depth
         if cond_depth and lessons is not None:
             lessons.append(f"헤더 지시문 결함: 모듈 {top} 선언이 닫히지 않은 조건부 지시문(`ifdef/`ifndef) {cond_depth}개 안에 있다. "
@@ -357,7 +357,7 @@ def strip_to_header(sv_text: str, top: str, lessons: list[str] | None = None) ->
         i = m.end()
         n = len(sv_text)
         while i < n:
-            # 주석 건너뛰기
+            # skip comments
             if sv_text[i : i + 2] == "//":
                 nl = sv_text.find("\n", i + 2)
                 i = n if nl == -1 else nl + 1
@@ -382,14 +382,14 @@ def strip_to_header(sv_text: str, top: str, lessons: list[str] | None = None) ->
 
 def infer_reset_and_clock_traits(prompt_text: str, clk_port: str, rst_port: str | None, ref_hint: str = "", top: str = "",
                                  lessons: list[str] | None = None) -> tuple[str, str, bool]:
-    """자연어 프롬프트·문서 구조·포트 이름·힌트에서 (clock_edge: 'pos'|'neg'|'both', reset_active: 'high'|'low', reset_async: bool)을 추출한다.
-    리셋 동기/비동기는 프롬프트·문서에 적힌 구조를 따르고, 모듈·포트 이름으로 한 추정은 프롬프트가 말하지 않을 때만 쓴다.
-    둘이 어긋나면 lessons에 남긴다."""
+    """Extract (clock_edge: 'pos'|'neg'|'both', reset_active: 'high'|'low', reset_async: bool) from the natural-language prompt, document structure, port names and hints.
+    Synchronous or asynchronous reset follows the structure written in the prompt and documents; guesses from module or port names are used only when the prompt says nothing.
+    Disagreements are recorded in lessons."""
     combined = _strip_md(prompt_text + "\n" + ref_hint).lower()
     text_low = _strip_md(prompt_text).lower()
     hint_low = _strip_md(ref_hint).lower()
     ck_l = re.escape(clk_port.lower())
-    # 클럭 에지 (양쪽 에지 사용 여부 포함)
+    # clock edge (including use of both edges)
     has_pos_hint = bool(re.search(rf"posedge\s+{ck_l}", hint_low))
     has_neg_hint = bool(re.search(rf"negedge\s+{ck_l}", hint_low))
     dual_in_prompt = bool(re.search(r"(both\s+(the\s+)?(rising|positive)\s+and\s+(falling|negative)\s+edges|(rising|positive)\s+and\s+(falling|negative)\s+edges\s+of\s+(the\s+)?clock)", text_low))
@@ -405,9 +405,9 @@ def infer_reset_and_clock_traits(prompt_text: str, clk_port: str, rst_port: str 
 
     p_active, p_async = port_reset_traits(prompt_text, rst_port)
     rl = re.escape(rst_port.lower())
-    # else if (rst == 0) 같은 비활성 분기 문구는 제거한 뒤 극성 판별
+    # drop phrases about inactive branches such as else if (rst == 0), then decide the polarity
     cleaned_combined = re.sub(rf"else\s+if\s*\(\s*{rl}\s*==\s*(?:1'b)?0\s*\)", "", combined)
-    # 리셋 극성: 무관한 데이터 포트의 "active low" 설명이 섞이지 않도록 리셋 관련 줄과 포트별 문서 블록에서만 극성을 판정한다
+    # reset polarity: decided only from reset-related lines and per-port document blocks so that "active low" descriptions of unrelated data ports do not mix in
     rst_lines = "\n".join(
         ln for ln in cleaned_combined.splitlines()
         if re.search(rf"\b(?:reset|rst|clear|clr|{rl})\b|극성|저활성|고활성", ln)
@@ -444,7 +444,7 @@ def infer_reset_and_clock_traits(prompt_text: str, clk_port: str, rst_port: str 
     else:
         active = "high"
 
-    # 동기 / 비동기 리셋: 포트별 문서 블록(p_async)이 명시하면 그것을 우선하고, 없으면 자연어 문서 문맥에서 추출한다
+    # synchronous / asynchronous reset: an explicit statement in the per-port document block (p_async) wins; otherwise extract from the natural-language context
     async_name = bool(re.match(r"^a(rst|reset)", rst_port, re.I))
     is_async_module = bool(re.search(r"(?:asyn|async|cdc)", top.lower())) if top else False
     explicit_async = (p_async is True) or (p_async is None and bool(
@@ -460,8 +460,8 @@ def infer_reset_and_clock_traits(prompt_text: str, clk_port: str, rst_port: str 
             combined,
         )
     ))
-    # 동기 명시는 "synchronous reset", "rst (..., Synchronous to clk)", "reset synchronized to the clock", "Type: Synchronous", "동기 리셋"처럼
-    # 동기라는 말이 있을 때만이다. "On rising edge of clk, if rst..." 같은 동작 서술은 명시로 보지 않는다 (ChipVerilog register_file: 정답은 비동기)
+    # synchronous counts as stated only when the word appears, as in "synchronous reset", "rst (..., Synchronous to clk)", "reset synchronized to the clock", "Type: Synchronous", or the Korean equivalent.
+    # behavioral text such as "On rising edge of clk, if rst..." is not a statement (ChipVerilog register_file: the reference is asynchronous)
     explicit_sync = (p_async is False) or (p_async is None and bool(re.search(
         rf"\bsync(?:hronous|hronously)?\s+(?:[\w-]+\s+){{0,2}}reset\b"
         rf"|\b(?:reset|rst|{rl})\b[^.\n]{{0,40}}\bsynchronous(?:ly)?\s+(?:to|with)\b"
@@ -476,7 +476,7 @@ def infer_reset_and_clock_traits(prompt_text: str, clk_port: str, rst_port: str 
             lessons.append(f"리셋 판정 충돌: 리셋 {rst_port}는 이름({top or rst_port})으로는 비동기로 보이지만 prompt.txt가 동기 리셋을 명시해 "
                            "프롬프트대로 동기로 썼다. 의도가 맞는지 사용자가 확인해야 한다.")
     else:
-        # 원문이 동기를 명시하지 않으면 비동기 리셋을 기본값으로 쓴다
+        # if the original does not say synchronous, asynchronous reset is the default
         is_async = True
         if not explicit_async and lessons is not None:
             lessons.append(f"리셋 판정 기본값: prompt.txt에 리셋 {rst_port}의 동기/비동기가 없어 비동기로 정했다. 사용자가 확인해야 한다.")
@@ -486,8 +486,8 @@ def infer_reset_and_clock_traits(prompt_text: str, clk_port: str, rst_port: str 
 def _inject_dummy_seq_if_empty(sv_text: str, top: str, prompt_text: str, incdirs: list[Path], defines: dict[str, str],
                                params: dict[str, str], tmp_dir: Path, ref_hint: str = "", lessons: list[str] | None = None,
                                code_texts: list[str] = (), header_raw: str = "") -> Path:
-    """완성된 RTL 본문이 있으면 그대로 반환하여 r1이 코드 기반으로 추출하게 하고,
-    완성된 RTL 코드가 없는 빈 모듈 헤더(`module top(...); endmodule`)일 때만 자연어 프롬프트·문서에서 추출한 클럭/리셋 구조를 반영한다."""
+    """Return finished RTL bodies unchanged so that r1 extracts from code, and apply the clock/reset structure extracted from the natural-language prompt and documents
+    only when the module header is empty (`module top(...); endmodule`) with no finished RTL code."""
     raw_file = tmp_dir / f"{top}_raw.sv"
     if "endmodule" not in sv_text:
         sv_text = sv_text.rstrip() + "\nendmodule\n"
@@ -504,8 +504,8 @@ def _inject_dummy_seq_if_empty(sv_text: str, top: str, prompt_text: str, incdirs
     param_names = [m.name for m in body if m.kind == SK.Parameter and not m.isLocalParam]
 
     width = {p.name: getattr(getattr(p, "type", None), "bitWidth", 1) for p in body.portList if p.kind == SK.Port}
-    # 여러 비트 포트는 클럭이 아니다 (ChipVerilog i2c clk_cnt[15:0]은 분주 값)
-    # 쓰임새 근거(헤더 주석, 감응 목록, 포트 설명)가 먼저고 이름 패턴은 근거가 없는 포트에만 쓴다
+    # multi-bit ports are not clocks (ChipVerilog i2c clk_cnt[15:0] is a divider value)
+    # usage evidence (header comments, sensitivity lists, port descriptions) comes first; name patterns are used only for ports without evidence
     one_bit = [p for p in in_ports if width.get(p, 1) == 1]
     ev = clock_reset_evidence(one_bit, prompt_text, list(code_texts), header_raw)
     clks = [p for p in one_bit if p in ev["clocks"] or (CLK_RE.search(p) and p not in ev["resets"])]
@@ -516,7 +516,7 @@ def _inject_dummy_seq_if_empty(sv_text: str, top: str, prompt_text: str, incdirs
             if p in ev["why"] and p not in named:
                 lessons.append(f"클럭·리셋 판정: {p}는 이름으로는 알 수 없지만 {ev['why'][p]}에 따라 {'클럭' if p in clks else '리셋'}으로 보았다.")
     if len(clks) == 1 and len(rsts) > 1:
-        # 클럭 하나에 리셋이 여럿 (동기 rst + 비동기 nReset): 포트 설명이 비동기라 한 리셋을 도메인 리셋으로, 나머지는 동기 입력으로
+        # several resets on one clock (synchronous rst + asynchronous nReset): the port description says asynchronous, so one is the domain reset and the rest are synchronous inputs
         asyncs = [r for r in rsts if (ev["resets"].get(r) or {}).get("async") or port_reset_traits(prompt_text, r)[1]]
         if asyncs:
             keep = asyncs[0]
@@ -536,7 +536,7 @@ def _inject_dummy_seq_if_empty(sv_text: str, top: str, prompt_text: str, incdirs
             return aug_file
         return raw_file
 
-    # 클럭-리셋 짝짓기
+    # pair clocks with resets
     pairs: list[tuple[str, str | None]] = []
     if len(clks) == 1:
         pairs.append((clks[0], rsts[0] if rsts else None))
@@ -567,13 +567,13 @@ def _inject_dummy_seq_if_empty(sv_text: str, top: str, prompt_text: str, incdirs
     for idx, (ck, rst) in enumerate(pairs):
         trait_lessons: list[str] = []
         edge, active, is_async = infer_reset_and_clock_traits(prompt_text, ck, rst, ref_hint=ref_hint, top=top, lessons=trait_lessons)
-        # 코드·헤더 주석 근거가 있으면 그것이 문장 추정보다 우선
+        # evidence from code or header comments overrides guesses from sentences
         if ev["clocks"].get(ck) == "neg" and ev["why"].get(ck, "").startswith(("감응", "헤더")):
             edge = "neg"
         if rst and (rv := ev["resets"].get(rst)) and ev["why"].get(rst, "").startswith(("감응", "헤더", "클럭 블록")):
             active = rv["active"] or active
             is_async = is_async if rv["async"] is None else rv["async"]
-            # 문장 추정이 남긴 리셋 LESSON("동기로 정했다" 등)은 최종 판정과 어긋나므로 근거 기반 문구로 바꾼다
+            # reset LESSONs left by sentence guesses ("decided as synchronous", etc.) contradict the final decision, so replace them with evidence-based wording
             trait_lessons = [x for x in trait_lessons if rst not in x]
             trait_lessons.append(f"리셋 판정: {rst}는 {ev['why'][rst]}에 따라 {'비동기' if is_async else '동기'}, "
                                  f"active-{active}로 보았다. 원문이 동기/비동기를 말하지 않으면 사용자가 확인해야 한다.")
@@ -626,8 +626,8 @@ _NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "s
 
 
 def prompt_param_conflicts(prompt_text: str, params: list[dict]) -> list[str]:
-    """헤더 파라미터 기본값과 프롬프트 본문의 같은 이름 수치가 어긋나는 것을 찾는다 (asyn_fifo: DEPTH = 16 대 "depth 8").
-    파라미터 이름(대소문자 무시)이 숫자와 함께 나오는 자리만 본다. 틀려도 LESSON만 내고 결정은 작성자가 한다."""
+    """Find numbers that disagree between header parameter defaults and the same name in the prompt body (asyn_fifo: DEPTH = 16 vs "depth 8").
+    Only places where the parameter name (case-insensitive) appears with a number are checked. Even if wrong, only a LESSON is emitted and the writer decides."""
     out: list[str] = []
     for p in params:
         name, default = str(p.get("name", "")), str(p.get("default", "")).strip()
@@ -651,8 +651,8 @@ _FIXED_LATENCY_RE = re.compile(r"fixed[- ]latency|고정\s*지연", re.I)
 
 
 def latency_hint(prompt_text: str) -> tuple[int | None, str | None]:
-    """SPEC 6절 지연의 근거가 될 원문 단 수 (깊이, 근거). 원문이 고정 지연이라고 말하거나, 레지스터마다 단 번호를 붙여 서술할 때만.
-    단 번호 없는 `_2` 접미 이름만으로는 정하지 않는다 (파이프라인이 아닌 블록의 source_1, source_2 같은 이름)."""
+    """Stage count of the original that can ground the latency in SPEC section 6 (depth, evidence). Only when the original says the latency is fixed or numbers each register by stage.
+    Names with only a `_2` suffix and no stage number do not decide it (names like source_1, source_2 in non-pipeline blocks)."""
     depth, why = prompt_stage_depth(prompt_text)
     if not depth:
         return None, None
@@ -662,8 +662,8 @@ def latency_hint(prompt_text: str) -> tuple[int | None, str | None]:
 
 
 def latency_hint_errors(spec_text: str, prompt_text: str) -> list[str]:
-    """원문이 단 수를 서술했는데 SPEC 6절이 지연을 '구현에 따름'으로 두거나 그 수를 쓰지 않으면 다시 쓰게 한다 (첫 작성 뒤 한 번).
-    값을 강제하지 않는다: 원문을 다시 대조해 다르게 정했으면 근거를 10절 LESSON에 남기면 된다."""
+    """If the original states a stage count but SPEC section 6 leaves the latency "implementation defined" or does not use that number, ask for a rewrite (once, after the first draft).
+    The value is not forced: if the writer re-reads the original and decides otherwise, leaving the reason in a section 10 LESSON is enough."""
     depth, why = latency_hint(prompt_text)
     if not depth:
         return []
@@ -679,8 +679,8 @@ def latency_hint_errors(spec_text: str, prompt_text: str) -> list[str]:
 
 
 def prompt_stage_depth(prompt_text: str) -> tuple[int | None, str | None]:
-    """고정 지연 설계에서 단 번호 레지스터 나열(sign_1 ~ sign_20)이나 "N-stage pipeline"으로 파이프라인 깊이를 추정한다.
-    고정 지연(fixed latency)이나 파이프라인이라는 말이 없으면 (None, None)."""
+    """Guess the pipeline depth of a fixed-latency design from a list of stage-numbered registers (sign_1 ~ sign_20) or "N-stage pipeline".
+    (None, None) if neither fixed latency nor pipeline is mentioned."""
     if not re.search(r"fixed[- ]latency|pipelin|고정\s*지연|파이프라인", prompt_text, re.I):
         return None, None
     best, why = 0, None
@@ -696,7 +696,7 @@ def prompt_stage_depth(prompt_text: str) -> tuple[int | None, str | None]:
             best, why = max(nums), f"prompt.txt의 단 번호 레지스터 {stem}_{min(nums)} ~ {stem}_{max(nums)}"
     stages = {int(m.group(1)) for m in _STAGE_ANNOT_RE.finditer(prompt_text)}
     if len(stages) >= 2:
-        n = max(stages) + (1 if min(stages) == 0 else 0)          # Stage-0 ~ Stage-2는 3단
+        n = max(stages) + (1 if min(stages) == 0 else 0)          # Stage-0 ~ Stage-2 is 3 stages
         if n > best:
             best, why = n, f"prompt.txt가 단 번호를 붙인 레지스터 (Stage-{min(stages)} ~ Stage-{max(stages)})"
     return (best, why) if best else (None, None)
@@ -706,7 +706,7 @@ _EDGE_DETECT_RE = re.compile(r"\b(edge[- ]detect\w*|positive\s*edge|negative\s*e
 
 
 def edge_detection_hint(prompt_text: str) -> str | None:
-    """에지 검출 또는 1사이클 펄스 출력을 요구하는 모듈인 경우 표준 동기 1사이클 등록 펄스 타이밍 힌트를 제공한다."""
+    """For modules that require edge detection or a one-cycle pulse output, give a standard synchronous one-cycle registered pulse timing hint."""
     if _EDGE_DETECT_RE.search(prompt_text):
         return ("에지 검출 타이밍: prompt.txt가 에지 검출 또는 1사이클 펄스 출력을 요구하므로, "
                 "표준 1사이클 동기 등록 펄스(천이를 샘플링한 클럭 에지 Tn에서 출력이 1로 등록되어 Tn+1까지 1사이클 유지)로 "
@@ -718,8 +718,8 @@ _UPPER_ID_RE = re.compile(r"\b([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)\b")
 
 
 def config_macros(prompt_text: str, incdirs: list[Path], defines: dict[str, str], header_text: str) -> dict[str, list[str]]:
-    """프롬프트가 말하는 구성 매크로 가운데 제공 include·헤더가 아는 것(`ifdef 검사나 주석 처리된 `define)을 정의 여부로 나눈다.
-    채점은 제공 include로 정답을 컴파일하므로 정의되지 않은 매크로의 구성이 정답이다 (ChipVerilog or1200_sb 등 30문제)."""
+    """Split the configuration macros the prompt mentions into defined and undefined according to what the provided includes and header know (`ifdef checks or commented-out `define).
+    Grading compiles the reference with the provided includes, so the configuration of an undefined macro is the correct one (30 problems such as ChipVerilog or1200_sb)."""
     texts = [header_text]
     for d in incdirs:
         for f in sorted(Path(d).glob("*")):
@@ -727,7 +727,7 @@ def config_macros(prompt_text: str, incdirs: list[Path], defines: dict[str, str]
                 texts.append(f.read_text(encoding="utf-8", errors="replace"))
     blob = "\n".join(texts)
     defined = set(re.findall(r"^\s*`define\s+(\w+)", blob, re.M)) | set(defines)
-    # 구성 매크로로 볼 근거: include가 `ifdef로 검사하거나 주석 처리한 이름, 또는 프롬프트가 "X is (not) defined/enabled/disabled"라고 말한 이름
+    # evidence that a name is a configuration macro: a name the include checks with `ifdef or comments out, or one the prompt calls "X is (not) defined/enabled/disabled"
     known = set(re.findall(r"`(?:ifdef|ifndef|elsif)\s+(\w+)", blob)) | set(re.findall(r"^\s*//\s*`define\s+(\w+)", blob, re.M)) | defined
     known |= set(re.findall(r"\b([A-Z][A-Z0-9_]+)\b[^.\n]{0,40}?\b(?:is|are|be|when|if|unless)\b[^.\n]{0,20}?"
                             r"\b(?:defined|undefined|enabled|disabled|commented out|not set|set)\b", prompt_text))
@@ -736,11 +736,11 @@ def config_macros(prompt_text: str, incdirs: list[Path], defines: dict[str, str]
 
 
 
-# ---- 원문 보존 (SPEC 압축 손실 보상) --------------------------------------------------------------------------------
-# ChipVerilog haiku 63건에서 SPEC은 원문보다 중간값 27% 짧고 비트 필드 표기의 절반 이상이 사라졌으며, 원문이 이름 붙인
-# 내부 레지스터(fpu_addsub_pipeline 208개 중 3개 남음)와 "미정의"로 둔 출력(or1200_sprs to_wbmux)이 등가 채점 실패로 이어졌다.
-# 보상: (1) 원문 전문을 SPEC 뒤에 부록으로 붙여 모든 에이전트가 보게 하고, (2) 출력의 미정의를 금지하고,
-# (3) 원문 식별자·비트·수치의 SPEC 잔존율을 재서 첫 작성 뒤 한 번 다시 쓰게 하며, (4) 이름 붙은 레지스터 목록을 notes에 준다.
+# ---- preserving the original (compensates SPEC compression loss) ----------------------------------------------------
+# In 63 ChipVerilog haiku problems the SPEC was a median 27% shorter than the original, over half of the bit-field notations disappeared, and internal registers
+# named by the original (3 of 208 left in fpu_addsub_pipeline) and outputs left "undefined" (or1200_sprs to_wbmux) led to equivalence failures.
+# Compensation: (1) append the whole original after the SPEC as an appendix so every agent sees it, (2) forbid undefined outputs,
+# (3) measure how many original identifiers, bit ranges and values survive in the SPEC and rewrite once after the first draft, and (4) give the list of named registers in notes.
 APPENDIX_HEAD = "## 부록 A. 원문 명세"
 APPENDIX_NOTE = """\
 This appendix is the benchmark's original specification (`prompt.txt`) copied verbatim. The SPEC in sections 1–10 is the contract; if the two conflict, SPEC sections 5–9 take precedence.
@@ -757,7 +757,7 @@ COVERAGE_MIN_TOKENS = 10
 
 
 def with_prompt_appendix(spec_text: str, prompt_text: str) -> str:
-    """SPEC 뒤에 원문 명세를 부록으로 붙인다 (이미 있으면 바꿔 넣는다: 멱등)."""
+    """Append the original specification after the SPEC as an appendix (replace it if present: idempotent)."""
     body = spec_text.split("\n" + APPENDIX_HEAD, 1)[0].rstrip()
     if body.startswith(APPENDIX_HEAD):
         body = ""
@@ -769,7 +769,7 @@ def strip_prompt_appendix(spec_text: str) -> str:
 
 
 def prompt_tokens(prompt_text: str, top: str = "") -> set[str]:
-    """원문에서 SPEC에 남아야 할 토큰: 밑줄 식별자, 비트 범위 표기, 크기 있는 수치 리터럴(1비트 제외)·16진수."""
+    """Tokens of the original that must remain in the SPEC: underscore identifiers, bit range notations, sized numeric literals (excluding 1-bit) and hex numbers."""
     toks = set(_IDENT_RE.findall(prompt_text)) | set(_BITS_RE.findall(prompt_text)) | set(_LIT_RE.findall(prompt_text))
     toks -= {top}
     return {t for t in toks if len(t) >= 3 and not re.fullmatch(r"[A-Za-z]_[A-Za-z]", t) and not t.endswith((".v", ".sv"))
@@ -779,14 +779,14 @@ def prompt_tokens(prompt_text: str, top: str = "") -> set[str]:
 def _token_present(tok: str, body: str) -> bool:
     if tok in body:
         return True
-    # `name[N:0]`는 포트 전체 폭 표기다. 3절 표가 폭을 `logic [N:0]`으로 따로 적으므로 이름이 있으면 남은 것으로 본다.
-    # 부분 범위(`doutb[19:1]`, `TTCR[31:28]`)는 그대로 있어야 한다
+    # `name[N:0]` notates the full port width. Table 3 writes the width separately as `logic [N:0]`, so the name being there counts as kept.
+    # partial ranges (`doutb[19:1]`, `TTCR[31:28]`) must remain as they are
     m = re.fullmatch(r"(\w+)\[(\d+):0\]", tok)
     return bool(m) and re.search(rf"(?<![A-Za-z0-9_]){re.escape(m.group(1))}(?![A-Za-z0-9_])", body) is not None
 
 
 def prompt_coverage(prompt_text: str, spec_text: str, top: str = "") -> dict[str, Any]:
-    """원문 토큰 가운데 SPEC(부록 제외)에 그대로 남은 비율과 빠진 목록."""
+    """Ratio of original tokens that remain verbatim in the SPEC (excluding the appendix), and the list of missing ones."""
     body = strip_prompt_appendix(spec_text)
     toks = prompt_tokens(prompt_text, top)
     missing = sorted(t for t in toks if not _token_present(t, body))
@@ -798,12 +798,12 @@ _NAMED_INST_RE = re.compile(r"\b(?:instantiated|instanced)\s+as\s+`?([A-Za-z_][A
 
 
 def named_instances(prompt_text: str) -> list[str]:
-    """원문이 이름을 말한 하위 모듈 인스턴스 ("the data_mem module is instantiated as dmem"). 원본 TB가 계층 경로로 읽는다."""
+    """Submodule instances the original names ("the data_mem module is instantiated as dmem"). The original TB reads them by hierarchical path."""
     return sorted({a or b for a, b in _NAMED_INST_RE.findall(prompt_text)})
 
 
 def named_registers(prompt_text: str, top: str = "") -> list[str]:
-    """원문이 이름 붙여 설명한 내부 레지스터·단 (숫자 접미 식별자: sum_2, exponent_3, sign_20). 포트 이름은 헤더가 따로 준다."""
+    """Internal registers and stages the original names and describes (identifiers with numeric suffix: sum_2, exponent_3, sign_20). Port names come from the header."""
     return sorted({t for t in _NAMED_REG_RE.findall(prompt_text) if t != top and len(t) >= 3})
 
 
@@ -812,8 +812,8 @@ _UNDEF_QUOTE_RE = re.compile(r'["“]([^"“”]*undefined[^"“”]*)["”]', r
 
 
 def undefined_output_errors(spec_text: str, top_l1: dict, prompt_text: str = "") -> list[str]:
-    """5~7절에서 출력 포트 값을 미정의로 둔 요구사항. 리셋 없는 도메인의 첫 값 전 출력, 리셋 포트를 말하는 문장(한쪽만 리셋 등),
-    원문의 "undefined" 구절을 그대로 인용한 문장은 예외다."""
+    """Requirements in sections 5-7 that leave an output port value undefined. Exceptions: outputs before the first value in domains without reset, sentences that mention reset ports (only one side reset, etc.),
+    and sentences quoting an "undefined" clause of the original."""
     from pipeline.spec.parse import parse
 
     outs: list[str] = []
@@ -850,7 +850,7 @@ def coverage_errors(prompt_text: str, spec_text: str, top: str, minimum: float =
 
 
 def bench_spec_check(top_l1: dict, prompt_text: str, top: str):
-    """SpecWriter 종료 검사: 기존 spec_gate(헤더 인터페이스 대조 + 2절 도메인 자연어 확정 허용) + 출력 미정의 금지(항상) + 원문 커버리지(첫 작성 뒤 한 번만 다시 쓰게 한다)."""
+    """SpecWriter exit check: the existing spec_gate (header interface comparison + natural-language domain decision allowed in section 2) + no undefined outputs (always) + original coverage (rewrite only once after the first draft)."""
     base = spec_writer.check(top_l1, allow_domain_refine=True)
     calls = [0]
 
@@ -917,7 +917,7 @@ def header_check(top: str):
 
 
 def attachment_inputs(attachments: list[str]) -> dict[str, Path]:
-    """명세가 참조하는 그림(attachments)을 figures/<이름> 및 원문 상대 경로(figures/<하위폴더>/<이름>, readme_files/..., docs/images/... 등)로 매핑한다."""
+    """Map the figures referenced by the specification (attachments) to figures/<name> and to their original relative paths (figures/<subfolder>/<name>, readme_files/..., docs/images/..., etc.)."""
     out: dict[str, Path] = {}
     for f in attachments:
         p = Path(f)
@@ -937,8 +937,8 @@ def attachment_inputs(attachments: list[str]) -> dict[str, Path]:
 
 
 def ensure_header(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isolate: bool = True) -> TaskResult | None:
-    """헤더가 없는 문제(CVDP)는 HeaderWriter 에이전트가 프롬프트만 보고 헤더를 쓴다. 한 번 쓴 헤더는 work_dir에 남겨 다시 쓰지 않는다.
-    테스트벤치(채점 기준)는 공식 설정대로 헤더 작성에 쓰지 않는다."""
+    """For problems without a header (CVDP), the HeaderWriter agent writes one from the prompt alone. A written header is kept in work_dir and not rewritten.
+    The testbench (grading criterion) is not used for header writing, following the official setup."""
     if item.header_sv.strip():
         return None
     out = Path(work_dir).resolve() / "header_writer" / "header.sv"
@@ -971,10 +971,10 @@ def ensure_header(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
 
 
 def add_table_ports(header: str, raw_header: str, prompt_text: str, top: str, lessons: list[str]) -> str:
-    """원문 입출력 표에는 있는데 헤더에 빠진 포트를 ANSI 헤더에 더한다 (RealBench sd_controller_wb: 채점 TB가 연결함).
+    """Add to the ANSI header the ports that are in the original IO table but missing from the header (RealBench sd_controller_wb: the grading TB connects them).
 
-    Block Top의 표일 때만: 표의 포트 80% 이상이 헤더에 있고, 헤더 포트의 절반 이상이 표에 있어야 한다 (하위 모듈 표는 거른다).
-    방향이 input/output이고 폭이 숫자인 행만 더한다. 원래 헤더에 이름이 있으면 (ifdef로 빠진 것) 더하지 않는다."""
+    Only for the Block Top's table: at least 80% of the table ports must be in the header and at least half of the header ports must be in the table (submodule tables are filtered out).
+    Only rows with direction input/output and a numeric width are added. Names already in the original header (dropped by ifdef) are not added."""
     m = re.search(rf"\bmodule\s+{re.escape(top)}\b.*?\n\s*\)\s*;", header, re.S)
     if not m:
         return header
@@ -1008,28 +1008,28 @@ def add_table_ports(header: str, raw_header: str, prompt_text: str, top: str, le
 
 
 def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]:
-    """모듈 헤더 SV와 프롬프트에서 Block Top L1과 2~4절 마크다운 표(`tables.md`), `notes.json`을 결정론적으로 추출한다."""
+    """Deterministically extract the Block Top L1, the Markdown tables of sections 2-4 (`tables.md`) and `notes.json` from the module header SV and the prompt."""
     work_dir = Path(work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
     raw_text = _read_header_text(item.header_sv)
-    lessons: list[str] = list(item.eval.extra.get("header_lessons", []))   # 어댑터가 헤더를 고친 기록 (ChipVerilog i2c)
+    lessons: list[str] = list(item.eval.extra.get("header_lessons", []))   # record of header fixes made by the adapter (ChipVerilog i2c)
     clean_hdr = strip_to_header(raw_text, item.top, lessons)
     incdirs = [Path(p).resolve() for p in item.incdirs]
     cells = [Path(p).resolve() for p in item.cells if Path(p).exists()]
-    # 제공 셀에 `timescale이 있는데 헤더에 없으면 slang이 MissingTimeScale로 거부한다 (CVDP gcd): 셀의 지시문을 헤더 앞에 둔다
+    # if a provided cell has `timescale and the header does not, slang rejects it with MissingTimeScale (CVDP gcd): put the cell's directive before the header
     if "`timescale" not in clean_hdr:
         for c in cells:
             if m := re.search(r"^\s*`timescale\b.*$", c.read_text(encoding="utf-8", errors="replace"), re.M):
                 clean_hdr = m.group(0).strip() + "\n" + clean_hdr
                 break
-    # 헤더가 매크로를 쓰는데 그 정의가 셀의 `include에만 있으면 (ChipVerilog IF_stage의 `PC_WIDTH, mips_16_defs.v) 셀이 빠진
-    # 추출 경로(셀만 slang이 거부할 때)에서 정의가 사라진다. 셀의 `include 줄 중 헤더에 없는 것을 헤더 앞에 둔다
+    # if the header uses a macro whose definition is only in a cell's `include (ChipVerilog IF_stage `PC_WIDTH, mips_16_defs.v), the definition disappears in the extraction path
+    # without cells (used only when slang rejects the cells). Put the cells' `include lines that the header lacks before the header
     if re.search(r"`(?!timescale|include|define|ifdef|ifndef|else|elsif|endif|undef)[A-Za-z_]\w*", clean_hdr):
         incs: list[str] = []
         for c in cells:
             for m in re.finditer(r'^\s*`include\s+"([^"]+)"', c.read_text(encoding="utf-8", errors="replace"), re.M):
                 ln = m.group(0).strip()
-                # 찾을 수 있는 파일만 (include 경로나 셀 옆). 못 찾는 include를 넣으면 멀쩡한 추출이 깨진다
+                # only files that can be found (include path or next to the cell). Adding an include that is not found breaks a working extraction
                 found = any((d / m.group(1)).is_file() for d in [*incdirs, c.parent])
                 if found and ln not in clean_hdr and ln not in incs:
                     incs.append(ln)
@@ -1038,8 +1038,8 @@ def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]
     clean_hdr = add_table_ports(clean_hdr, raw_text, item.prompt_text, item.top, lessons)
     (work_dir / "header.sv").write_text(clean_hdr, encoding="utf-8")
 
-    # 클럭 에지·리셋 극성/동기는 프롬프트와 헤더로만 정한다. 정답 RTL(reference_rtl)에서 힌트를 뽑지 않는다 (엔진 간 공정 비교)
-    # 감응 목록을 읽을 코드: 제공 셀과 CVDP 컨텍스트 RTL (정답 RTL은 넣지 않는다)
+    # clock edge and reset polarity/synchrony are decided only from the prompt and header. No hints are taken from the reference RTL (fair comparison between engines)
+    # code whose sensitivity lists are read: provided cells and CVDP context RTL (the reference RTL is not included)
     code_files = [*cells, *[Path(c) for c in item.eval.extra.get("context_rtl", [])]]
     code_texts = [f.read_text(encoding="utf-8", errors="replace") for f in code_files if Path(f).is_file()]
     aug_file = _inject_dummy_seq_if_empty(clean_hdr, item.top, item.prompt_text, incdirs, item.defines, item.params, work_dir, lessons=lessons,
@@ -1049,8 +1049,8 @@ def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]
     r1_res = r1_mod.run(inp, work_dir)
     cell_names = {c.name for c in cells}
     if cells and (rej := r1_res.get("rejects")) and all(r.get("file") in cell_names for r in rej):
-        # 제공 셀만 slang에서 거부됨 (ChipVerilog fpu: fpu_div.v의 ANSI 포트를 본문에서 다시 `reg`로 선언. iverilog·공식 채점은 받아들임).
-        # 헤더는 셀 없이도 추출되므로 셀을 빼고 다시 추출하고, 셀은 그대로 생성·채점에 쓴다
+        # only the provided cell is rejected by slang (ChipVerilog fpu: fpu_div.v re-declares an ANSI port as `reg` in the body; iverilog and official grading accept it).
+        # the header extracts without cells, so extract again without them and still use the cells for generation and grading
         lessons.append(f"[헤더 추출] 제공 셀 {sorted({r['file'] for r in rej})}을(를) slang이 거부해 셀 없이 헤더를 추출함: "
                        f"{rej[0].get('message', '')[:120]}")
         r1_res = r1_mod.run(Inputs([aug_file], item.top, dict(item.params), incdirs, dict(item.defines)), work_dir)
@@ -1061,7 +1061,7 @@ def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]
            for p in sorted((work_dir / "r1" / "ir").glob("*.ir.json"))}
     req = r2_mod.make_request(r1_res, irs)
 
-    # R2 무인 자동 응답
+    # R2 unattended automatic answers
     answers: dict[str, str] = {}
     top_doms = irs[item.top].get("domains", [])
     default_dom = top_doms[0]["name"] if top_doms else "async"
@@ -1088,12 +1088,12 @@ def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]
         raise RuntimeError(f"R2 적용 오류: {apply_errs}")
 
     top_ir = applied_irs[item.top]
-    # 헤더 `define 매크로는 R1에서 local 파라미터가 된다. SPEC 표(4절)는 local 파라미터를 담지 않으므로
-    # 포트 타입의 매크로 이름을 값으로 바꾼다 (ChipVerilog cordic `XY_BITS, or1200 `OR1200_OPERAND_WIDTH)
+    # header `define macros become local parameters in R1. SPEC tables (section 4) do not hold local parameters, so
+    # replace macro names in port types with their values (ChipVerilog cordic `XY_BITS, or1200 `OR1200_OPERAND_WIDTH)
     local_vals = {p["name"]: str(p["default"]) for p in top_ir.get("params", []) if p.get("local")}
 
     def _fold_widths(t: str) -> str:
-        # 매크로를 펼쳐 겹괄호가 길게 쌓인 상수 폭은 숫자로 접는다 (에이전트가 옮겨 쓰다 깨뜨림)
+        # fold constant widths where expanded macros pile up long nested parentheses into numbers (agents break them when copying)
         def fold(m: re.Match) -> str:
             expr = m.group(1)
             if "(" not in expr or "**" in expr:
@@ -1105,7 +1105,7 @@ def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]
         return re.sub(r"\[([0-9+\-*/() ]+):0\]", fold, t)
 
     def _resolve(t: str) -> str:
-        # local 파라미터는 참조되는 것이 앞에 온다. 뒤에서부터 바꿔야 값 안의 매크로 이름도 다시 바뀐다
+        # local parameters referenced come first. Substitute from the back so macro names inside values are substituted too
         for name, val in reversed(list(local_vals.items())):
             if re.search(rf"\b{re.escape(name)}\b", t):
                 t = re.sub(rf"\b{re.escape(name)}\b", val if re.fullmatch(r"\d+", val) else f"({val})", t)
@@ -1129,7 +1129,7 @@ def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]
         ],
     }
     tables = spec_tables.tables_md(top_l1)
-    # 프롬프트 본문과 헤더 파라미터의 충돌, 고정 지연 설계의 단 수 힌트는 결정론적으로 찾아 작성자가 놓치지 못하게 LESSON으로 둔다
+    # conflicts between the prompt body and header parameters and stage hints for fixed-latency designs are found deterministically and left as LESSONs so the writer cannot miss them
     conflicts = prompt_param_conflicts(item.prompt_text, top_l1["params"])
     lessons.extend(conflicts)
     depth, depth_why = latency_hint(item.prompt_text)
@@ -1167,7 +1167,7 @@ def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]
 
 
 def make_bench_spec_task(item: BenchItem, tables: str, header_text: str, notes: dict) -> Task:
-    """정답 RTL(reference_rtl)을 절대 노출하지 않고 프롬프트와 헤더, 2~4절 표만 주는 BenchSpecWriter Task."""
+    """BenchSpecWriter Task that never exposes the reference RTL and gives only the prompt, header and tables of sections 2-4."""
     inputs: dict[str, str | Path] = {
         "template.md": TEMPLATE,
         "tables.md": tables,
@@ -1181,7 +1181,7 @@ def make_bench_spec_task(item: BenchItem, tables: str, header_text: str, notes: 
 
 
 def generate_spec(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isolate: bool = True) -> tuple[Path | None, list[str], TaskResult]:
-    """BenchItem에서 L1 추출 → BenchSpecWriter 실행 → spec_gate 검증을 거쳐 고정된 spec.md를 생성한다."""
+    """From a BenchItem: L1 extraction → BenchSpecWriter run → spec_gate verification, producing a frozen spec.md."""
     work_dir = Path(work_dir).resolve()
     header_res = ensure_header(item, work_dir, roles, isolate=isolate)
     top_l1, tables, notes = extract_header_l1(item, work_dir / "l1_extract")
@@ -1204,12 +1204,12 @@ def generate_spec(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
                    retries=roles.limits.get("spec_retries", roles.limits.get("agent_retries", 2)), run_root=run_root)
     if header_res is not None:
         res.attempts += header_res.attempts
-    # 재시도를 다 쓰고 남은 것이 출력 미정의뿐이면 경고만 남기고 진행한다 (설계를 시험해 보지 못하고 끝나는 것보다 낫다)
+    # if only undefined outputs remain after all retries, proceed with a warning (better than finishing without trying the design)
     if not res.ok and not (res.errors and all(e.startswith(UNDEFINED_TAG) for e in res.errors)):
         return None, res.errors, res
 
     spec_out = work_dir / "spec.md"
-    # 원문 전문을 부록으로 붙여 Architect·Author·Verifier·Repair가 SPEC에서 빠진 세부를 원문에서 찾을 수 있게 한다
+    # append the full original text as an appendix so Architect, Author, Verifier and Repair can find in the original the details missing from the SPEC
     spec_out.write_text(with_prompt_appendix(Path(res.outputs[OUT]).read_text(encoding="utf-8"), item.prompt_text), encoding="utf-8")
     gate_errs = spec_writer.gate(spec_out, top_l1, allow_domain_refine=True)
     warns = undefined_output_errors(spec_out.read_text(encoding="utf-8"), top_l1, item.prompt_text)

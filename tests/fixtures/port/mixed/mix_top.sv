@@ -1,4 +1,4 @@
-// P11 시험용 SV top: package import, generate for/if, defparam, 상태 머신
+// P11 test SV top: package import, generate for/if, defparam, state machine
 module mix_top import mix_pkg::*; #(
   parameter int N = 2,
   parameter int MODE = 0
@@ -17,9 +17,9 @@ module mix_top import mix_pkg::*; #(
   st_t st;
 
   for (genvar i = 0; i < N; i++) begin : g_acc
-    acc #(.INIT(i)) u_acc (clk, rst, a, go, s[i]);   // acc의 포트 이름 logic은 SV 예약어라 위치로 연결
+    acc #(.INIT(i)) u_acc (clk, rst, a, go, s[i]);   // port name logic of acc is an SV reserved word, so connected by position
   end
-  // generate 배열 안 인스턴스의 defparam (Verilator 미지원이라 R1이 시뮬레이션 사본에서 인스턴스 파라미터로 옮김)
+  // defparam of instances inside a generate array (unsupported by Verilator, so R1 moves them to instance parameters in the simulation copy)
   defparam g_acc[1].u_acc.INIT = 6;
   logic [`DW-1:0] s_extra;
   acc u_extra (clk, rst, a, go, s_extra);

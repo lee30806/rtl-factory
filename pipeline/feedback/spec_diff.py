@@ -1,8 +1,8 @@
-"""SPEC 개정의 영향: 바뀐 요구사항 ID, 바뀐 예시 시나리오, Block Top L1이 바뀌었는지.
+"""Impact of a SPEC revision: changed requirement IDs, changed example scenarios, whether the Block Top L1 changed.
 
-L1(SPEC 2~4번 섹션 표)이 바뀌면 인터페이스가 바뀐 것이므로 처음부터 다시 실행한다.
-9번 섹션(구현 제약)이 바뀌어도 처음부터 다시 실행한다. 구조 제약은 테스트로 드러나지 않아 실패한 모듈만 고치는 경로로는 반영되지 않는다.
-L1이 같으면 Verifier가 바뀐 요구사항에 맞춰 테스트를 고치고, 선택된 RTL을 그 테스트로 다시 검증해 실패한 모듈만 고친다.
+If L1 (tables of SPEC sections 2-4) changes, the interface changed, so run again from the start.
+If section 9 (implementation constraints) changes, run again from the start too. Structural constraints do not show in tests, so the path of fixing only failed modules cannot reflect them.
+If L1 is the same, the Verifier updates the tests to the changed requirements and the chosen RTL is verified again with them, fixing only the failed modules.
 """
 from __future__ import annotations
 

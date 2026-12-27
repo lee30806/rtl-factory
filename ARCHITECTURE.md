@@ -1,43 +1,43 @@
 # ARCHITECTURE
 
-> 이 문서는 원본 저장소 [chip-design-department](https://github.com/lee30806/chip-design-department)에서 복사했습니다. rtl-factory에는 RTL 생성 파이프라인과 원본 RTL → IR·SPEC 변환만 있고, 부서 계층(gateway, department, API, EDA 래퍼)과 P0 실험, PROGRESS.md는 원본 저장소에 있습니다.
+> This document was copied from the original repository [chip-design-department](https://github.com/lee30806/chip-design-department). rtl-factory holds only the RTL generation pipeline and the original RTL → IR·SPEC conversion; the department layer (gateway, department, API, EDA wrappers), the P0 experiments and PROGRESS.md are in the original repository.
 
 Oct 8, 2026 · @Seungjoon Lee
 
-Chip Design Department의 아키텍처 개요입니다. 시스템은 SPEC에서 RTL Freeze까지를 수행합니다.
+Architecture overview of the Chip Design Department. The system goes from SPEC to RTL Freeze.
 
-이 문서는 두 설계 문서를 한곳에 모은 지도입니다. 세부 결정과 근거는 원문을 따릅니다.
+This document is a map gathering two design documents in one place. Detailed decisions and their basis follow the originals.
 
-- [Chip Design Department 설계](https://github.com/lee30806/chip-design-department/blob/main/docs/Chip%20Design%20Department%20설계.md): 부서 계층, Seat, 환류, 승인, 인프라, Web UI
-- [LLM 기반 RTL 생성 파이프라인 설계](./docs/LLM%20기반%20RTL%20생성%20파이프라인%20설계.md): SPEC 규격, 파이프라인, IR 스키마, Validator, 검증, 이식 시험
-- [RTL 코딩 규칙](./docs/RTL%20코딩%20규칙.md): 생성 RTL이 지키는 규칙과 어느 검사가 강제하는지
-- [용어집](./docs/용어집.md): 문서와 코드에서 쓰는 말
+- [Chip Design Department design](https://github.com/lee30806/chip-design-department/blob/main/docs/Chip%20Design%20Department%20%EC%84%A4%EA%B3%84.md): department layer, Seats, feedback, approval, infrastructure, Web UI
+- [LLM-based RTL generation pipeline design](./docs/llm_rtl_pipeline_design.md): SPEC format, pipeline, IR schema, Validator, verification, porting test
+- [RTL coding rules](./docs/rtl_coding_rules.md): rules generated RTL follows and which check enforces each
+- [Glossary](./docs/glossary.md): terms used in documents and code
 
 ---
 
-## 1. 핵심 원칙
+## 1. Core principles
 
-| 원칙 | 내용 |
+| Principle | Content |
 | --- | --- |
-| 두 계층 | 부서 계층(영속적 Seat)은 계획, 운영, 사람과의 대화, 독립 검증을 맡습니다. 실행 계층(파이프라인)은 결정론적 스케줄러와 단기 에이전트로 RTL을 생성하고 검증합니다. |
-| IR이 유일한 소스 | RTL은 항상 IR에서 방출합니다. RTL을 IR로 되돌리는 역파싱은 없습니다. 손으로 고친 RTL은 다음 방출에서 사라지므로, 모든 수정은 파이프라인 입력으로 들어갑니다. |
-| 구조는 툴, 동작은 LLM | 계층, 인터페이스, 상태 선언은 JSON입니다. 동작은 타입이 붙은 슬롯 안의 조각이고, 조각 언어는 모듈마다 SV 또는 Python(사이클 단위)입니다. Python 조각도 IR 슬롯 안에 두므로 소스맵은 SV 줄 → (IR 노드, 조각 줄) 한 번으로 끝납니다. 툴은 구조(포트, 리셋, 드라이버, 도메인)를 보장하고, 오류는 조각 하나로 국소화됩니다. |
-| 결정론적 제어 흐름 | 순서, 분기, 반복 상한, 게이트는 스케줄러가 정합니다. 에이전트끼리는 메시지를 주고받지 않고 산출물로만 통신합니다. |
-| 생성과 검증의 격리 | Author와 Verifier는 서로의 산출물을 보거나 고칠 수 없고, 서로 다른 계열의 모델을 권장합니다. 같은 계열이면 허용하되 스케줄러가 경고하고 검토 항목에 남깁니다. DV Pod는 파이프라인 테스트를 보지 않고 따로 검증합니다. |
-| coding agent 기반 | LLM은 모두 coding agent 세션으로 씁니다. Seat는 OpenRig가 관리하는 장기 세션이고, 파이프라인 에이전트는 스케줄러가 작업마다 띄우는 headless 단기 세션입니다. 모델 API를 직접 호출하는 코드는 두지 않습니다. 기본 런타임은 Claude Code입니다. |
-| 대화는 OpenRig로 | 사람의 대화는 Web UI → 게이트웨이 → OpenRig를 거쳐 각 Seat에 전달됩니다. |
-| 단일 수정 창구 | 다른 Pod에서 나온 수정 요구는 Design-lead를 거쳐 네 가지 환류 형태 중 하나로만 들어갑니다. |
-| 사람 승인 세 곳 | SPEC 고정, 최종 승인, RTL Freeze입니다. 실행 중의 게이트는 멈추지 않고 검토 항목으로 기록합니다. |
-| 폐쇄망 | 파이프라인을 포함한 전체를 폐쇄망과 로컬 모델(비전 모델 포함)로만 실행합니다. |
+| Two layers | The department layer (persistent Seats) does planning, operation, conversation with people and independent verification. The execution layer (pipeline) generates and verifies RTL with a deterministic scheduler and short-lived agents. |
+| IR is the only source | RTL is always emitted from IR. There is no reverse parsing of RTL back into IR. Hand-edited RTL disappears at the next emission, so every change goes into the pipeline input. |
+| Structure by tools, behavior by LLM | Hierarchy, interfaces and state declarations are JSON. Behavior is fragments inside typed slots, and the fragment language is SV or Python (cycle level) per module. Python fragments are also kept in IR slots, so the source map is a single step SV line → (IR node, fragment line). Tools guarantee structure (ports, reset, drivers, domains) and errors are localized to one fragment. |
+| Deterministic control flow | Order, branching, repetition limits and gates are decided by the scheduler. Agents do not exchange messages; they communicate only through artifacts. |
+| Isolation of generation and verification | Author and Verifier cannot see or edit each other's artifacts, and models of different families are recommended. The same family is allowed, but the scheduler warns and leaves it in the review items. The DV Pod verifies separately without seeing the pipeline tests. |
+| Based on coding agents | All LLM use is coding agent sessions. Seats are long sessions managed by OpenRig; pipeline agents are short headless sessions the scheduler starts per task. There is no code calling a model API directly. The default runtime is Claude Code. |
+| Conversation through OpenRig | A person's conversation goes Web UI → gateway → OpenRig to each Seat. |
+| Single change channel | Change requests from other Pods go through Design-lead in only one of four feedback forms. |
+| Three human approvals | SPEC freeze, final approval, RTL Freeze. Gates during a run do not stop it; they are recorded as review items. |
+| Closed network | Everything including the pipeline runs only on a closed network with local models (including vision models). |
 
-## 2. 시스템 구성
+## 2. System composition
 
 ```mermaid
 flowchart TB
-  Human([사람 · Web UI])
-  GW[게이트웨이<br/>Python · 다중 사용자 · 승인 기록]
+  Human([Person · Web UI])
+  GW[Gateway<br/>Python · multi-user · approval records]
 
-  subgraph DEPT[부서 계층 · OpenRig · coding agent 장기 세션]
+  subgraph DEPT[Department layer · OpenRig · long coding agent sessions]
     direction TB
     CL[Chip-lead]
     subgraph DP[Design Pod]
@@ -54,293 +54,293 @@ flowchart TB
     end
   end
 
-  subgraph EXEC[실행 계층 · RTL 생성 파이프라인]
-    SCH[결정론적 스케줄러]
-    AG[Architect · Author · Verifier · Repair · Arbiter<br/>이식: Porter · SpecWriter<br/>headless coding agent]
+  subgraph EXEC[Execution layer · RTL generation pipeline]
+    SCH[Deterministic scheduler]
+    AG[Architect · Author · Verifier · Repair · Arbiter<br/>porting: Porter · SpecWriter<br/>headless coding agent]
     TL[Validator · Emitter · Verify · Classifier]
   end
 
-  INFRA[(모델 서빙 · EDA 실행 환경 · Git 저장소)]
+  INFRA[(Model serving · EDA execution environment · Git repository)]
 
   Human --> GW
-  GW -- 대화 · OpenRig 메시지 --> DEPT
-  GW -- 승인 · 조회 --> SCH
-  RE -- 실행 제출 --> SCH
-  SCH -- 상태와 결과 --> DEPT
-  DL -- 환류 --> SCH
+  GW -- conversation · OpenRig messages --> DEPT
+  GW -- approval · query --> SCH
+  RE -- run submission --> SCH
+  SCH -- state and results --> DEPT
+  DL -- feedback --> SCH
   SCH --> AG & TL
-  DVP -- 수정 요구 --> DL
-  PIP -- 수정 요구 --> DL
-  SCH -- 승인된 RTL --> DVP & PIP
+  DVP -- change request --> DL
+  PIP -- change request --> DL
+  SCH -- approved RTL --> DVP & PIP
   EXEC --- INFRA
   DEPT --- INFRA
 ```
 
-| 계층 | 맡는 일 | 에이전트의 수명 | 제어 방식 |
+| Layer | Work | Agent lifetime | Control |
 | --- | --- | --- | --- |
-| 사람 인터페이스 (Web UI) | 상태 열람, Seat와의 대화, lead에게 작업 지시, 승인 | — | 게이트웨이의 역할별 권한. 대화는 OpenRig를 거쳐 Seat에 전달 |
-| 부서 계층 | 계획, 파이프라인 운영, 독립 검증, 구현 검증 | 영속적 Seat. 마일스톤 단위로 세션 초기화 | lead의 조율과 메시지 |
-| 실행 계층 | SPEC에서 RTL을 생성하고 검증 | 모듈 단위의 단기 에이전트 | 결정론적 스케줄러 |
-| 인프라 | 세션, 모델, EDA 툴, 저장소 | — | 폐쇄망 |
+| Human interface (Web UI) | view state, talk with Seats, give work to leads, approve | — | per-role permissions of the gateway. Conversation is delivered to Seats via OpenRig |
+| Department layer | planning, pipeline operation, independent verification, implementation verification | persistent Seats. Session reset per milestone | lead coordination and messages |
+| Execution layer | generate and verify RTL from SPEC | short-lived agents per module | deterministic scheduler |
+| Infrastructure | sessions, models, EDA tools, repository | — | closed network |
 
-## 3. 부서 계층
+## 3. Department layer
 
-총괄 1개와 Design, DV, PI 세 Pod로 이루어지며, Seat는 모두 15개입니다.
+One overall lead and three Pods (Design, DV, PI), 15 Seats in total.
 
-| Pod | Seat | 핵심 책임 |
+| Pod | Seat | Core responsibility |
 | --- | --- | --- |
-| 총괄 | Chip-lead | 마일스톤 계획, Block Top별 실행 순서, 최종 승인 자료 취합 |
-| Design | Design-lead | 수정 요구의 단일 창구. 환류 분류. Repair 충돌 결정 (고칠 모듈 지정 또는 Architect 재구성) |
-| | Architecture Engineer | SPEC 변환 결과 정리, 검사 질문의 답 초안. 정본은 사람이 확정 |
-| | RTL Engineer | 파이프라인 실행 제출과 감시, 멈춘 모듈의 1차 분류. IR과 RTL을 직접 고치지 않음 |
-| | Sanity Engineer | Lint(E3 결과를 넘겨받음), Superlint, Xprop, DFT, DCLint, IP-XACT, EPC |
-| DV | DV-lead, vPlan, TB, Checker/Assertion | 파이프라인 Verifier와 독립된 검증. 고정된 SPEC과 L1만 입력으로 받음 |
-| PI | PI-lead, Synthesis, LEC, Power Intent, STA, SDC Lint | 승인된 RTL의 구현 가능성 판정. UPF 작성 |
+| Overall | Chip-lead | milestone plan, run order per Block Top, collection of final approval material |
+| Design | Design-lead | single channel of change requests. Feedback classification. Repair conflict decisions (assign the module to fix or restructure with Architect) |
+| | Architecture Engineer | organize SPEC conversion results, draft answers to check questions. A person confirms the authoritative version |
+| | RTL Engineer | submit and watch pipeline runs, first classification of stopped modules. Does not edit IR or RTL directly |
+| | Sanity Engineer | Lint (receives E3 results), Superlint, Xprop, DFT, DCLint, IP-XACT, EPC |
+| DV | DV-lead, vPlan, TB, Checker/Assertion | verification independent of the pipeline Verifier. Takes only the frozen SPEC and L1 as input |
+| PI | PI-lead, Synthesis, LEC, Power Intent, STA, SDC Lint | judge implementability of approved RTL. Write UPF |
 
-이름이 비슷한 두 역할을 구분합니다.
+Two similarly named roles are distinguished.
 
-- **Architecture Engineer(Seat).** 실행 전에 SPEC을 다룹니다.
-- **Architect(파이프라인 에이전트).** 실행 중에 Block Top 내부를 모듈로 분해합니다.
+- **Architecture Engineer (Seat).** Handles the SPEC before the run.
+- **Architect (pipeline agent).** Decomposes the inside of Block Top into modules during the run.
 
-## 4. 실행 계층: RTL 생성 파이프라인
+## 4. Execution layer: RTL generation pipeline
 
-### 4.1 데이터 흐름
+### 4.1 Data flow
 
 ```mermaid
 flowchart LR
-  SRC[Word/PDF SPEC<br/>엑셀 레지스터 맵<br/>Visio/SVG 다이어그램] --> CONV[SPEC 변환<br/>툴 + 비전 coding agent]
-  CONV --> CHK{SPEC 검사<br/>툴 + LLM}
-  CHK -- 질문 --> SRC
-  CHK -- 사람 고정 --> ARCH[[Architect]]
-  ARCH -- L0/L1 동결 --> AUTH[[Author ×2<br/>SV 또는 Python 조각]]
+  SRC[Word/PDF SPEC<br/>Excel register map<br/>Visio/SVG diagrams] --> CONV[SPEC conversion<br/>tool + vision coding agent]
+  CONV --> CHK{SPEC check<br/>tool + LLM}
+  CHK -- question --> SRC
+  CHK -- human freeze --> ARCH[[Architect]]
+  ARCH -- L0/L1 frozen --> AUTH[[Author ×2<br/>SV or Python fragments]]
   ARCH --> VER[[Verifier ×2]]
-  AUTH -- py 조각 --> LOW[조각 번역기<br/>Python → SV]
+  AUTH -- py fragments --> LOW[fragment translator<br/>Python → SV]
   LOW --> VAL
   AUTH --> VAL[Validator V1~V11]
-  VAL --> EMIT[Emitter<br/>SV · 소스맵 · SDC 골격]
-  EMIT --> VFY[Verify E1~E3<br/>py: 번역기 검사]
-  VER -- 참조 모델 · 테스트 --> VFY
-  VFY -- 실패 --> CLS[Classifier]
+  VAL --> EMIT[Emitter<br/>SV · source map · SDC skeleton]
+  EMIT --> VFY[Verify E1~E3<br/>py: translator check]
+  VER -- reference model · tests --> VFY
+  VFY -- fail --> CLS[Classifier]
   CLS --> REP[[Repair]]
   REP -- patch --> VAL
-  REP -. 형제끼리 원인을 넘김 .-> DLD{Design-lead}
-  DLD -. 고칠 모듈 지정 .-> REP
-  DLD -. 근본 원인 수정 .-> ARCH
-  CLS -. 기댓값 의심 .-> ARB[[Arbiter]]
-  ARB -. 사람 승인 .-> VER
-  VFY -- 모든 모듈 PASS --> INT[통합 E1~E3<br/>Block Top · Top]
-  INT --> OUT[승인 대상 RTL<br/>소스맵 · 검증 결과 · 검토 항목]
+  REP -. siblings pass the cause .-> DLD{Design-lead}
+  DLD -. assign module to fix .-> REP
+  DLD -. fix root cause .-> ARCH
+  CLS -. expected value suspected .-> ARB[[Arbiter]]
+  ARB -. human approval .-> VER
+  VFY -- all modules PASS --> INT[integration E1~E3<br/>Block Top · Top]
+  INT --> OUT[RTL for approval<br/>source map · verification results · review items]
 ```
 
-이중 괄호 상자가 LLM 에이전트이고, 나머지는 결정론적 툴입니다. LLM 에이전트는 모두 스케줄러가 작업마다 headless로 띄우는 coding agent 세션입니다. 작업 디렉터리에 과제 파일, 입력 산출물, 도구를 두고 실행하며, 종료 후 정해진 경로의 산출물을 회수합니다.
+Double bracket boxes are LLM agents; the rest are deterministic tools. All LLM agents are coding agent sessions the scheduler starts headless per task. They run with the task file, input artifacts and tools in the work directory, and after they exit, artifacts at fixed paths are collected.
 
-### 4.2 구성요소
+### 4.2 Components
 
-| 구성요소 | 종류 | 입력 | 출력 |
+| Component | Kind | Input | Output |
 | --- | --- | --- | --- |
-| SPEC 변환 | 툴, 비전 coding agent | Word/PDF, 다이어그램 원본, 엑셀 | 10개 섹션 Markdown, WaveJSON, 경계 신호 목록 |
-| SPEC 검사 | 툴, LLM | Markdown 초안 | 고정된 SPEC, 또는 작성자에게 돌려줄 질문 목록 |
-| Architect | LLM | 고정된 SPEC, Block Top L1 | 모듈 트리, 하위 L1, `top`/`block_top` 연결, 가정 목록, 하위 모듈 사이 연결 계약 |
-| Author | LLM | SPEC 해당 부분, 동결된 L1, 연결 계약, 후보의 조각 언어 | 자기 모듈의 L2, L3 (SV 또는 Python 조각) |
-| 조각 번역기 | 툴 | `lang: py` IR | SV 조각 IR, 계산한 reads/writes, 문장별 줄 대응. 폭 확장과 절단은 파라미터 식 캐스트로 명시 |
-| Validator | 툴 | IR | 통과, 또는 노드가 지정된 오류 |
-| Emitter | 툴 | 검증된 IR | SV 파일, 소스맵, SDC 골격 |
-| Verifier | LLM | 고정된 SPEC, 동결된 L1 | Python 참조 모델, 시나리오, 속성 체커 |
-| 설계 모델 실행기 | 툴 | `lang: py` IR | 사이클 단위 실행 (RTL 없이 돌려 보기, 번역기 검사의 기준) |
-| Verify | 툴 | SV, 테스트 | E1 Verilator lint, 번역기 검사(`py` 모듈: 설계 모델 대 RTL), E2 Verilator sim, E3 VC SpyGlass |
-| Classifier | 툴 | 실패 결과, 소스맵 | 실패 유형(11종), 대상 노드 |
-| Repair | LLM | SPEC, IR, 실패 리포트, patch 이력 | `{op, target, field, value}` patch 목록 |
-| Arbiter | LLM | SPEC, 불일치 트레이스, 양쪽 기댓값 | 테스트 수정안. 사람 승인 필요 |
+| SPEC conversion | tool, vision coding agent | Word/PDF, diagram sources, Excel | 10-section Markdown, WaveJSON, boundary signal list |
+| SPEC check | tool, LLM | Markdown draft | frozen SPEC, or list of questions back to the author |
+| Architect | LLM | frozen SPEC, Block Top L1 | module tree, lower L1, `top`/`block_top` connections, assumption list, connection contracts between submodules |
+| Author | LLM | relevant part of SPEC, frozen L1, connection contracts, fragment language of the candidate | L2, L3 of its module (SV or Python fragments) |
+| Fragment translator | tool | `lang: py` IR | SV fragment IR, computed reads/writes, per-statement line mapping. Width extension and truncation made explicit by parameter expression casts |
+| Validator | tool | IR | pass, or errors with the node designated |
+| Emitter | tool | validated IR | SV files, source map, SDC skeleton |
+| Verifier | LLM | frozen SPEC, frozen L1 | Python reference model, scenarios, property checkers |
+| Design model executor | tool | `lang: py` IR | cycle-level execution (run without RTL, baseline of the translator check) |
+| Verify | tool | SV, tests | E1 Verilator lint, translator check (`py` modules: design model vs RTL), E2 Verilator sim, E3 VC SpyGlass |
+| Classifier | tool | failure results, source map | failure type (11 kinds), target node |
+| Repair | LLM | SPEC, IR, failure report, patch history | list of `{op, target, field, value}` patches |
+| Arbiter | LLM | SPEC, mismatch trace, expected values of both sides | test fix proposal. Needs human approval |
 
-### 4.3 실행 규칙
+### 4.3 Execution rules
 
-- **모듈 루프.** 트리 아래에서 위로 진행하고, 같은 레벨은 병렬로 실행합니다. 부모는 PASS한 실제 자식을 포함해 검증합니다.
-- **중복과 선택.** Author 후보는 모든 Verifier의 테스트를 통과해야 합니다. 그중 Repair 횟수와 lint 경고가 적은 후보를 고릅니다.
-- **차분 검사.** Verifier 간 차분은 SPEC의 모호함을 찾고 Arbiter로 보냅니다. Author 후보 간 차분은 테스트의 구멍을 찾고 Verifier로 보냅니다.
-- **루프 제어.** 반복 상한과 예산 상한을 둡니다. IR 해시로 진동을 감지합니다. patch 뒤에는 항상 Validator부터 다시 실행합니다.
-- **동결 해제.** 인터페이스 오류는 Architect로 올리고 영향 모듈만 다시 실행합니다. 같은 설계에서 두 번째 동결 해제가 필요해지면 실행을 중단합니다.
-- **실행 중 멈춤.** 기댓값 변경이 생기거나 실패를 사람에게 넘겨야 하면 해당 모듈만 멈춥니다. 사람에게 넘기는 실패는 생성기 버그, 자식 모듈 원인 의심, 진동, 모든 후보 탈락입니다. 나머지 모듈은 계속 진행합니다.
-- **Repair 충돌.** 형제 모듈의 Repair들이 같은 실패의 원인을 서로 넘기면 그 후보 묶음을 멈추고 Design-lead가 결정합니다. 고칠 모듈을 지정하면 그 모듈의 Repair만 돕니다. Architect에 근본 원인 수정을 요청하면 모듈 트리를 다시 정하고(Block Top L1과 Verifier 테스트는 그대로) 모든 후보를 Author부터 다시 돌립니다.
+- **Module loop.** Proceeds bottom-up in the tree, running the same level in parallel. A parent is verified including the real children that PASSed.
+- **Redundancy and selection.** An Author candidate must pass the tests of every Verifier. Among those, the candidate with fewer Repairs and lint warnings is chosen.
+- **Differential checks.** Differences between Verifiers find ambiguity in the SPEC and go to Arbiter. Differences between Author candidates find holes in the tests and go to Verifier.
+- **Loop control.** Repetition and budget limits. Oscillation detected by IR hash. After a patch it always runs again from the Validator.
+- **Unfreeze.** Interface errors are raised to Architect and only affected modules rerun. If a second unfreeze is needed for the same design, the run stops.
+- **Stops during a run.** When an expected value change arises or a failure must be passed to a person, only that module stops. Failures passed to a person are generator bugs, suspected child module causes, oscillation and elimination of all candidates. Other modules continue.
+- **Repair conflict.** When Repairs of sibling modules pass the cause of the same failure to each other, that candidate bundle stops and Design-lead decides. If the module to fix is assigned, only that module's Repair runs. If Architect is asked to fix the root cause, the module tree is redefined (Block Top L1 and Verifier tests unchanged) and all candidates rerun from Author.
 
-### 4.4 에이전트 경계
+### 4.4 Agent boundaries
 
-| 에이전트 | 인스턴스 | 볼 수 있는 것 | 쓸 수 있는 것 |
+| Agent | Instances | Can see | Can write |
 | --- | --- | --- | --- |
-| Architect | 설계당 1 | 고정된 SPEC, Block Top L1 | 모듈 트리, 하위 L1, 가정 목록, 연결 계약 |
-| Author | 모듈당 2 | SPEC 해당 부분, 동결된 L1, 연결 계약 | 자기 후보의 L2, L3 |
-| Verifier | Block Top당 2, 하위 모듈당 1 | 고정된 SPEC, 동결된 L1 | 참조 모델, 테스트 |
-| Repair | 후보당 1 | SPEC, 자기 후보 IR, 실패 리포트, patch 이력 | patch (L2, L3, 연결만. 동결 범위, 테스트, waiver는 불가) |
-| Arbiter | 불일치당 1 | SPEC, 트레이스, 양쪽 기댓값 | 수정 제안 |
+| Architect | 1 per design | frozen SPEC, Block Top L1 | module tree, lower L1, assumption list, connection contracts |
+| Author | 2 per module | relevant part of SPEC, frozen L1, connection contracts | L2, L3 of its candidate |
+| Verifier | 2 per Block Top, 1 per submodule | frozen SPEC, frozen L1 | reference model, tests |
+| Repair | 1 per candidate | SPEC, its candidate IR, failure report, patch history | patches (L2, L3, connections only. Frozen scope, tests and waivers not allowed) |
+| Arbiter | 1 per mismatch | SPEC, trace, expected values of both sides | fix proposal |
 
-쓰기 범위는 프롬프트가 아니라 patch 적용 툴, Validator V11(동결 해시 비교), 실행 전후의 작업 디렉터리 비교가 강제합니다.
+Write scope is enforced not by prompts but by the patch apply tool, Validator V11 (freeze hash comparison) and work directory comparison before and after the run.
 
-### 4.5 원본 RTL에서 IR과 SPEC 만들기 (이식 흐름)
+### 4.5 Making IR and SPEC from original RTL (porting flow)
 
-검증된 원본 RTL이 있는 블록은 이 흐름으로 IR과 SPEC을 함께 만듭니다. 결과는 golden 블록과 같은 묶음(`ir/*.ir.json`, `spec.md`, 생성 하니스, `golden.json`)입니다. 이 묶음은 일반 파이프라인에 그대로 넣을 수 있습니다. 묶음의 정본은 원본과 모듈 구조가 1:1인 이식 IR입니다. SPEC만으로 다시 만든 재생성 IR은 SPEC 충실도 판정에만 쓰고, 묶음에는 리포트로만 남깁니다. 세부는 [IMPLEMENTATION.md P11](./IMPLEMENTATION.md)을 따릅니다.
+For a block with verified original RTL, this flow makes IR and SPEC together. The result is the same bundle as a golden block (`ir/*.ir.json`, `spec.md`, generated harness, `golden.json`). This bundle can be put into the ordinary pipeline as is. The authoritative part of the bundle is the ported IR whose module structure is 1:1 with the original. The IR regenerated from the SPEC alone is used only for the SPEC fidelity judgment and kept in the bundle only as a report. Details follow [IMPLEMENTATION.md P11](./IMPLEMENTATION.md).
 
 ```mermaid
 flowchart LR
-  SRC[원본 RTL<br/>.v · .sv · 헤더 · define] --> R1[R1 구조 추출<br/>pyslang elaborate]
-  R1 --> R2{R2 L1 확정<br/>사용자 답}
-  R2 --> R3[[R3 Porter<br/>모듈별 1:1 이식]]
-  R3 --> R4[R4 사이클 등가<br/>원본 대 방출 RTL]
-  R4 -- 차이 --> R3
-  R4 -- 모든 모듈 같음 --> R5[[R5 SpecWriter<br/>2~4절은 L1에서]]
-  R5 --> R6[R6 SPEC만으로 재생성<br/>일반 파이프라인]
-  R6 --> CMP[원본과 트랜잭션 비교<br/>Verifier 테스트를 원본에]
-  CMP -- 차이 --> JUD[[Arbiter 판정]]
-  JUD -- spec_gap --> REV[[SpecWriter 고치기<br/>refsim · 실패 테스트 자극]]
+  SRC[original RTL<br/>.v · .sv · headers · define] --> R1[R1 structure extraction<br/>pyslang elaborate]
+  R1 --> R2{R2 L1 confirmation<br/>user answers}
+  R2 --> R3[[R3 Porter<br/>1:1 port per module]]
+  R3 --> R4[R4 cycle equivalence<br/>original vs emitted RTL]
+  R4 -- differ --> R3
+  R4 -- all modules same --> R5[[R5 SpecWriter<br/>sections 2~4 from L1]]
+  R5 --> R6[R6 regenerate from SPEC only<br/>ordinary pipeline]
+  R6 --> CMP[transaction comparison with original<br/>Verifier tests on original]
+  CMP -- differ --> JUD[[Arbiter judgment]]
+  JUD -- spec_gap --> REV[[SpecWriter fixes<br/>refsim · failed test stimuli]]
   REV --> R6
-  CMP -- 같음 --> PKG[묶음<br/>이식 IR · SPEC · 하니스]
+  CMP -- same --> PKG[bundle<br/>ported IR · SPEC · harness]
   JUD -- regen_defect --> PKG
 ```
 
-| 단계 | 하는 일 | 방식 | 통과 조건 |
+| Step | What it does | Method | Pass condition |
 | --- | --- | --- | --- |
-| R1 구조 추출 | 고정한 파라미터와 define으로 elaborate해 모듈 트리, 포트, 파라미터, 도메인 후보, 번들 후보를 뽑고, 모듈마다 L1과 L0 초안을 냅니다. Verilog와 SV를 섞어 받고, 헤더와 매크로, `generate`, Block Top 경계의 inout(`tristate`)을 처리합니다 | 결정론 | 초안 L1이 V1~V3 통과. 표현할 수 없는 구문은 거부 목록으로 |
-| R2 L1 확정 | 도구로 알 수 없는 것(주파수, 도메인 관계, 프로토콜 태그)과 R1 검토 항목을 사용자에게 묻고 멈춥니다. 에이전트는 추정하지 않습니다 | 사람 | 모든 항목에 답, 반영한 L1이 V1~V3 통과 |
-| R3 동작 이식 | Porter가 원본 모듈의 동작을 L2/L3으로 옮깁니다. 모듈 이름, 계층, 인스턴스, 포트는 원본과 1:1이고 Architect를 거치지 않습니다 | 에이전트 | Validator 통과, L1과 트리가 R2 결과와 같음 |
-| R4 이식 등가 | 아래 모듈부터 원본 RTL과 방출 RTL에 같은 자극을 넣고 모든 출력을 사이클 단위로 비교합니다. 차이는 Porter 고치기 과제로 돌아갑니다 | 결정론 + 에이전트 | 모든 모듈 `equal` (리셋 직후만 다르면 `reset_only`, 검토 항목) |
-| R5 SPEC 작성 | 2~4절은 L1에서 만들고, 나머지 절은 SpecWriter가 원본 RTL과 이식 IR을 읽고 씁니다. 원본을 읽어 짐작한 동작은 `refsim`으로 원본에서 확인한 값으로 씁니다 | 결정론 + 에이전트 | SPEC 검사 게이트, SPEC에서 만든 L1 = IR의 L1 |
-| R6 SPEC 충실도 | SPEC만 입력으로 일반 파이프라인을 돌려 재생성하고, 재생성 RTL과 원본 RTL을 트랜잭션 단위로 비교합니다. 재생성 실행의 Verifier 테스트도 원본에 돌립니다 | 일반 파이프라인 + 결정론 + 에이전트 | 트랜잭션 차분 없음, Verifier 테스트가 원본에서 통과 |
+| R1 structure extraction | elaborate with fixed parameters and defines to extract module tree, ports, parameters, domain and bundle candidates, and produce L1 and L0 drafts per module. Accepts mixed Verilog and SV; handles headers, macros, `generate` and inout (`tristate`) at the Block Top boundary | deterministic | draft L1 passes V1~V3. Inexpressible constructs go to a rejection list |
+| R2 L1 confirmation | ask the user about what tools cannot know (frequency, domain relations, protocol tags) and R1 review items, then stop. Agents do not guess | human | every item answered, L1 reflecting them passes V1~V3 |
+| R3 behavior porting | Porter moves the behavior of the original module into L2/L3. Module names, hierarchy, instances and ports are 1:1 with the original and do not go through Architect | agent | passes Validator, L1 and tree equal to R2 result |
+| R4 porting equivalence | from the lowest module up, apply the same stimulus to original and emitted RTL and compare all outputs cycle by cycle. Differences return to a Porter fix task | deterministic + agent | every module `equal` (`reset_only` if only right after reset differs, review item) |
+| R5 SPEC writing | sections 2~4 are made from L1; SpecWriter writes the rest reading the original RTL and ported IR. Behavior guessed from reading the original is written with values confirmed on the original by `refsim` | deterministic + agent | SPEC check gate, L1 from SPEC = L1 of IR |
+| R6 SPEC fidelity | run the ordinary pipeline with the SPEC only as input to regenerate, and compare regenerated and original RTL per transaction. The Verifier tests of the regeneration run are also run on the original | ordinary pipeline + deterministic + agent | no transaction difference, Verifier tests pass on the original |
 
-**R6 규칙.**
-- **재생성 분할 상한.** 재생성 실행의 Architect는 원본 모듈 수(top 빼고, 적어도 1)를 넘게 나누지 못합니다. 상한은 실행 상태에 남아 재구성과 이어 가기에도 같게 적용됩니다. 작은 블록을 둘로 나눌 때마다 모듈 사이 계약이 어긋났기 때문입니다.
-- **다중 클럭 리셋.** 리셋 도메인이 둘 이상이고 클럭이 다르면, SPEC은 리셋을 사용 조건으로 씁니다(모든 리셋을 함께, 가장 느린 클럭 N사이클 이상. 한쪽 리셋은 미정의). 두 클럭의 위상에 따라 달라지는 사이클 수는 범위와 "구현에 따름(검증하지 않음)"으로 씁니다. 비교도 이에 맞춰 모든 도메인에 같은 시각 구간으로 리셋을 걸고(`joint_reset`), 마지막 리셋이 풀린 뒤의 출력만 봅니다. 리셋마다 입력 순서를 처음부터 다시 쓰고, 앞부분이 같고 입력을 더 받은 쪽이 출력도 더 낸 끝 개수 차이는 ready 지연 차이로 봅니다. 한쪽 리셋과 위상까지 정확히 정하려던 SPEC은 고치기 5회 안에 끝나지 않았습니다 (2026-10-21~22 `axis_async_fifo`).
-- **판정.** 비교가 다르거나, 재생성이 실패했어도 그 Verifier 테스트가 원본에서 실패하면 Arbiter가 판정합니다. 판정은 둘 중 하나입니다.
-  - `spec_gap`: SPEC이 그 동작을 정하지 않았거나 두 가지로 읽힙니다. SPEC을 고칩니다.
-  - `regen_defect`: SPEC이 분명히 정했는데 재생성 설계가 어겼습니다. 일반 파이프라인 결함으로 리포트하고 끝냅니다.
-- **SPEC 고치기.** SpecWriter는 이전 SPEC, 판정, 원본에서 실패한 테스트의 자극을 받습니다. 자극은 하니스가 테스트마다 기록한 것으로, `refsim` 형식(받힌 입력, 사이클별 valid/ready/리셋)입니다. SpecWriter는 그 자극을 원본에 다시 넣어, 테스트 기대와 처음 어긋나는 출력이 어느 입력에서 나왔는지 찾은 뒤 문장을 고칩니다. 상한은 `spec_revise`이고, 남은 차이는 사람이 검토합니다.
-- **멈춤과 이어 가기.** 재생성 실행이 사람 결정(기댓값 수정, Repair 충돌)이나 한도로 멈추면 실패로 보지 않습니다. `waiting_regen`으로 두었다가 `resume`에서 같은 실행을 이어 갑니다. 판정 뒤 SPEC을 고치기 전에 멈춘 실행은 상한을 올려 이어 가면 SPEC 고치기부터 합니다.
+**R6 rules.**
+- **Regeneration split limit.** The Architect of the regeneration run cannot split into more than the number of original modules (excluding top, at least 1). The limit stays in the run state and applies the same to restructure and resume, because every time a small block was split in two, the contract between modules went wrong.
+- **Multi-clock reset.** When there are two or more reset domains with different clocks, the SPEC writes reset as a usage condition (all resets together, at least N cycles of the slowest clock; one-sided reset is undefined). Cycle counts that vary with the phase of the two clocks are written as ranges and "implementation dependent (not verified)". Comparison follows: reset is applied to all domains over the same time window (`joint_reset`) and only outputs after the last reset is released are viewed. Input order is rewritten from the start for each reset, and an end count difference where the front is the same and the side that received more input also produced more output is seen as a ready latency difference. SPECs that tried to fix one-sided reset and phase exactly did not finish within 5 fix rounds (2026-10-21~22 `axis_async_fifo`).
+- **Judgment.** If the comparison differs, or regeneration failed but its Verifier tests fail on the original, Arbiter judges. The verdict is one of two.
+  - `spec_gap`: the SPEC does not determine that behavior or can be read two ways. Fix the SPEC.
+  - `regen_defect`: the SPEC clearly determined it and the regenerated design violated it. Reported as an ordinary pipeline defect and done.
+- **Fixing the SPEC.** SpecWriter receives the previous SPEC, the verdict and the stimuli of the tests that failed on the original. The stimuli are what the harness recorded per test, in `refsim` format (accepted inputs, per cycle valid/ready/reset). SpecWriter feeds them back into the original to find which input the first output deviating from the test expectation came from, then fixes the sentences. The limit is `spec_revise`; a person reviews the remaining differences.
+- **Stop and resume.** If the regeneration run stops for a human decision (expected value change, Repair conflict) or a limit, it is not seen as failure. It is left as `waiting_regen` and `resume` continues the same run. A run stopped before fixing the SPEC after a verdict starts with the SPEC fix when resumed with a raised limit.
 
-**이식 흐름의 에이전트 경계.**
+**Agent boundaries of the porting flow.**
 
-| 에이전트 | 볼 수 있는 것 | 쓸 수 있는 것 | 도구 |
+| Agent | Can see | Can write | Tools |
 | --- | --- | --- | --- |
-| Porter | 확정한 L1 초안, 원본 모듈과 헤더, 이식한 자식 IR, R4 차이(고치기 때) | 자기 모듈 IR의 L2, L3 | `porteq` (원본과 사이클 비교) |
-| SpecWriter | 원본 RTL, 이식 IR, L1에서 만든 2~4절, 추출 메모, 원본 시뮬레이션 묶음. 고치기 때는 이전 SPEC, 판정, 실패한 테스트의 자극 | SPEC | `refsim` (원본에 정한 자극을 넣고 출력 트랜잭션과 사이클을 봄), `spec_gate` |
-| Arbiter (R6 판정) | SPEC, 비교 결과 또는 원본에서 실패한 Verifier 테스트 | 판정과 근거 요구사항 ID | 없음 |
+| Porter | confirmed L1 draft, original module and headers, ported child IR, R4 differences (when fixing) | L2, L3 of its module IR | `porteq` (cycle comparison with original) |
+| SpecWriter | original RTL, ported IR, sections 2~4 made from L1, extraction memo, original simulation bundle. When fixing: previous SPEC, verdict, stimuli of failed tests | SPEC | `refsim` (feed a chosen stimulus to the original and view output transactions and cycles), `spec_gate` |
+| Arbiter (R6 judgment) | SPEC, comparison results or Verifier tests that failed on the original | verdict and supporting requirement IDs | none |
 
-SpecWriter는 재생성 IR을 보지 않습니다. 판정 근거로 줄인 자극과 그때의 양쪽 출력만 받습니다. 재생성 실행은 SPEC만 보므로 원본 RTL을 볼 수 없습니다.
+SpecWriter does not see the regenerated IR. It only receives the reduced stimulus used as the basis of the verdict and both outputs at that time. The regeneration run sees only the SPEC and cannot see the original RTL.
 
-실제 에이전트(Claude Code, Haiku)로 `axis_cobs_decode`를 끝까지 돌렸습니다. SPEC을 다섯 번 고친 끝에 재생성 RTL이 원본과 같아졌습니다 (출력 644개, 지연 차이 0, 에이전트 실행 193회). 결정적이었던 것은 실패한 테스트의 자극을 SpecWriter가 원본에 다시 넣어 보게 한 것입니다.
+`axis_cobs_decode` was run to the end with real agents (Claude Code, Haiku). After fixing the SPEC five times the regenerated RTL became equal to the original (644 outputs, latency difference 0, 193 agent runs). What was decisive was having SpecWriter feed the stimuli of failed tests back into the original.
 
 ## 5. IR
 
-IR은 모듈당 JSON 파일 하나입니다. RTL의 유일한 소스이며, 다음 네 계층으로 이루어집니다.
+IR is one JSON file per module. It is the only source of RTL and consists of the four layers below.
 
-| 계층 | 필드 | 내용 |
+| Layer | Fields | Content |
 | --- | --- | --- |
-| L0 | `instances`, `connections` | 인스턴스(파라미터 바인딩, `domain_map`)와 연결 |
-| L1 | `params`, `domains`, `ports` | 파라미터, 클럭/리셋/전력 도메인, 포트 또는 프로토콜 번들 |
-| L2 | `types`, `signals` | enum/struct 타입, `reg`/`wire` 신호 |
-| L3 | `blocks`, `functions`, `assertions` | `comb`, `seq`, `fsm`, `cdc_sync`, `cdc_fifo`, `memory`, `tristate`. 도움 함수(function)와 SVA 속성(assert, assume, cover) |
+| L0 | `instances`, `connections` | instances (parameter bindings, `domain_map`) and connections |
+| L1 | `params`, `domains`, `ports` | parameters, clock/reset/power domains, ports or protocol bundles |
+| L2 | `types`, `signals` | enum/struct types, `reg`/`wire` signals |
+| L3 | `blocks`, `functions`, `assertions` | `comb`, `seq`, `fsm`, `cdc_sync`, `cdc_fifo`, `memory`, `tristate`. Helper functions (function) and SVA properties (assert, assume, cover) |
 
-- **모듈 role.** `top`, `block_top`, `module`, `external`의 네 가지입니다. `top`과 `block_top`은 인스턴스, 연결, 동기화 셀, 3상태 구동(`tristate`)만 가집니다. `external`은 L1만 가지며 등록된 RTL 파일을 그대로 참조합니다.
-- **동결 범위.** 모든 모듈의 L1과 인스턴스 목록, `top`과 `block_top`의 연결, 동기화 셀, 신호, 타입입니다.
-- **Validator.** V1 스키마부터 V11 동결까지 11단계로 검사합니다. 사용하는 수단은 JSON Schema, 심볼 테이블, pyslang AST, reads/writes 그래프입니다.
-- **조각 언어.** 모듈의 `lang`이 `sv`(기본)면 조각은 SystemVerilog, `py`면 Python 문법의 사이클 단위 기술입니다. `py` 모듈은 읽을 때 SV 조각으로 낮추므로 Validator, Emitter, 하니스는 같은 경로를 탑니다. 설계 모델(`py` 조각)과 참조 모델(Verifier)은 서로 다른 에이전트가 따로 씁니다. 같은 모델을 RTL의 원천과 기댓값에 함께 쓰지 않습니다 (검증이 순환하므로). 설계 모델 대 RTL 비교는 번역기 검사로만 쓰고, 판정은 늘 RTL 시뮬레이션으로 합니다.
-- **리셋 방식.** 한 설계의 리셋은 모두 비동기이거나 모두 동기입니다. 모듈 안의 도메인끼리, `domain_map`으로 잇는 부모와 자식 도메인끼리 같아야 합니다(V2). 블록 안 리셋 동기화(`reset.synchronize`, 비동기 assert와 동기 deassert)는 비동기로 셉니다. 추가 리셋(`reset.extra`, 소프트 리셋)은 동기 리셋이라 동기 설계에만 두고, 비동기 설계의 소프트 리셋은 동작으로 씁니다. 표준 셀(`sync_2ff`, `sync_pulse`, `cdc_fifo`)의 리셋도 설계의 방식을 따릅니다(`ASYNC_RST`). 원본 RTL을 이식할 때 리셋 방식이 섞여 있으면 R1이 거부하고(`mixed_reset`), 원본을 한 방식으로 고친 뒤 옮깁니다.
-- **도메인 에지.** 도메인은 상승 에지(`pos`)나 하강 에지(`neg`)입니다. 하강 에지 도메인은 같은 클럭의 상승 에지 도메인과 한 클럭 그룹으로 묶어(반주기 경로) 서로 읽을 수 있습니다. 분주 관계, 동기화 셀, 리셋 동기화는 상승 에지 도메인에만 둡니다. 하니스와 차분 시뮬레이션은 하강 에지 도메인의 입력을 상승 에지에서 바꾸고, 설계 모델 실행기는 하강 에지 시각에 그 도메인을 진행합니다.
-- **function과 SVA.** `functions`는 모듈 안의 automatic function입니다. 본문은 인자와 지역 변수만 읽고 쓰므로(모듈 신호는 인자로) 조각의 읽기·쓰기 분석이 그대로 맞습니다. `assertions`는 SVA 속성이고, Emitter가 도메인 클럭과 `disable iff`를 씌워 합성에서 빠지게 냅니다. 시뮬레이션에서 실패하면 멈추지 않고 보고 줄을 내며, Verify가 이를 그 테스트의 실패로 읽어 assert는 Repair로, assume은 Verifier로 보냅니다. **합성 RTL에는 task와 PLI를 쓰지 않습니다** (사내 규칙, 2026-10-22): `task`와 상수 함수(`$clog2`, `$bits`, `$signed` 등) 밖의 시스템 함수·task(`$display`, `$random`, DPI 등)는 Validator V4 오류입니다. SVA는 Emitter가 `` `ifndef SYNTHESIS ``로 감싸므로 이 규칙 밖입니다. 원본 RTL의 task는 Porter가 `comb` 블록이나 function으로 풀어 옮깁니다.
-- **inout 패드.** 하니스와 설계 모델 실행기는 inout 포트 P를 바깥 장치의 `P_pad_o`, `P_pad_oe`와 패드 값 `P_pad_val`로 다룹니다 (블록 구동 > 바깥 구동 > 풀업). 바깥 장치가 구동하는데 패드 값이 다르면 블록이 같은 패드를 다른 값으로 구동한 것이므로, 하니스가 동시 구동 충돌로 실패시킵니다 (2-state 시뮬레이터에서도 잡힘).
-- **v1 제외.** generate, 하위 모듈 사이의 3상태 버스, 의도적 래치는 아직 표현하지 못합니다. inout은 `top`/`block_top` 경계에서만 `tristate` 블록으로 표현하고, 하위 모듈은 `_o`, `_oe`, `_i` 포트로 나눕니다. 원본 RTL의 generate는 이식할 때 고정한 파라미터로 펼쳐 옮깁니다 (4.5).
+- **Module role.** Four kinds: `top`, `block_top`, `module`, `external`. `top` and `block_top` have only instances, connections, synchronizer cells and tristate drive (`tristate`). `external` has only L1 and refers to the registered RTL file as is.
+- **Frozen scope.** The L1 and instance lists of all modules, and the connections, synchronizer cells, signals and types of `top` and `block_top`.
+- **Validator.** Checks in 11 stages from V1 schema to V11 freeze, using JSON Schema, symbol table, pyslang AST and reads/writes graph.
+- **Fragment language.** If a module's `lang` is `sv` (default), fragments are SystemVerilog; if `py`, a cycle-level description in Python syntax. `py` modules are lowered to SV fragments when read, so Validator, Emitter and harness take the same path. The design model (`py` fragments) and the reference model (Verifier) are written separately by different agents. The same model is not used both as the source of the RTL and as the expected value (verification would be circular). Design model vs RTL comparison is used only as a translator check, and verdicts are always by RTL simulation.
+- **Reset style.** All resets of one design are asynchronous or all synchronous. Domains within a module, and parent and child domains linked by `domain_map`, must be the same (V2). In-block reset synchronization (`reset.synchronize`, asynchronous assert and synchronous deassert) counts as asynchronous. Additional reset (`reset.extra`, soft reset) is a synchronous reset, so it exists only in synchronous designs; soft reset of asynchronous designs is written as behavior. The reset of standard cells (`sync_2ff`, `sync_pulse`, `cdc_fifo`) also follows the design style (`ASYNC_RST`). When porting original RTL with mixed reset styles, R1 rejects it (`mixed_reset`), and it is moved after the original is fixed to one style.
+- **Domain edge.** A domain is rising edge (`pos`) or falling edge (`neg`). A falling edge domain is grouped with the rising edge domain of the same clock into one clock group (half cycle path) so they can read each other. Division relations, synchronizer cells and reset synchronization are only on rising edge domains. The harness and differential simulation change the inputs of falling edge domains at rising edges, and the design model executor advances that domain at falling edge times.
+- **function and SVA.** `functions` are automatic functions inside the module. The body reads and writes only arguments and local variables (module signals as arguments), so the read/write analysis of fragments stays correct. `assertions` are SVA properties; the Emitter wraps them with the domain clock and `disable iff` and emits them so they are excluded from synthesis. When one fails in simulation it does not stop but prints a report line, and Verify reads it as a failure of that test, sending assert to Repair and assume to Verifier. **Synthesis RTL uses no task or PLI** (in-house rule, 2026-10-22): `task` and system functions/tasks other than constant functions (`$clog2`, `$bits`, `$signed` etc.) (`$display`, `$random`, DPI etc.) are a Validator V4 error. SVA is wrapped by the Emitter in `` `ifndef SYNTHESIS ``, so it is outside this rule. Porter expands tasks of the original RTL into `comb` blocks or functions.
+- **inout pads.** The harness and design model executor handle an inout port P as the outside device's `P_pad_o`, `P_pad_oe` and the pad value `P_pad_val` (block drive > outside drive > pull-up). If the outside device drives but the pad value differs, the block drove the same pad with a different value, so the harness fails it as a simultaneous drive conflict (also caught in 2-state simulators).
+- **Excluded in v1.** generate, tristate buses between submodules and intentional latches cannot be expressed yet. inout is expressed by `tristate` blocks only at the `top`/`block_top` boundary; submodules split into `_o`, `_oe`, `_i` ports. generate of original RTL is moved by expanding with the parameters fixed at porting (4.5).
 
-## 6. 계층 간 인터페이스와 환류
+## 6. Inter-layer interfaces and feedback
 
-부서 계층과 파이프라인은 아래 세 인터페이스로만 만납니다. RTL이나 IR을 직접 고치는 경로는 없습니다.
+The department layer and the pipeline meet only through the three interfaces below. There is no path that edits RTL or IR directly.
 
-| 인터페이스 | 방향 | 내용 | 호출자 |
+| Interface | Direction | Content | Caller |
 | --- | --- | --- | --- |
-| 실행 제출 | 부서 → 파이프라인 | SPEC 버전과 설정(모델, 후보 개수, 예산)을 넘기고 실행 ID를 받음 | RTL Engineer |
-| 상태와 결과 조회 | 파이프라인 → 부서 | 모듈별 상태, 검토 항목, 최종 보고서, 승인된 RTL | RTL Engineer, Chip-lead, 각 lead |
-| 환류 | 부서 → 파이프라인 | 아래 네 형태의 수정 요구 | Design-lead |
+| Run submission | department → pipeline | pass SPEC version and settings (model, candidate count, budget) and receive a run ID | RTL Engineer |
+| State and result query | pipeline → department | per module state, review items, final report, approved RTL | RTL Engineer, Chip-lead, each lead |
+| Feedback | department → pipeline | change requests in the four forms below | Design-lead |
 
-| 환류 형태 | 발생원 | 파이프라인의 처리 |
+| Feedback form | Source | Pipeline handling |
 | --- | --- | --- |
-| 검사 실패 리포트 | Sanity, 합성, LEC | 소스맵으로 노드에 대응시킵니다. 조각 내부이면 Repair로, 골격이면 생성기 버그로 보냅니다. |
-| SPEC 변경 요청 | DV 기능 버그, STA 구조 변경 | 사람 승인 뒤 SPEC을 개정하고 영향 모듈을 다시 실행합니다. DV 버그는 예시 시나리오로 추가합니다. |
-| 생성기 버그 리포트 | Emitter 골격 코드의 위반 | Emitter 템플릿을 수정합니다. LLM으로 보내지 않습니다. |
-| 설정 변경 | 모델, 후보 개수, 예산 | 다음 실행에 반영합니다. |
+| Check failure report | Sanity, synthesis, LEC | map to nodes with the source map. Inside a fragment → Repair; in the skeleton → generator bug. |
+| SPEC change request | DV functional bug, STA structural change | revise the SPEC after human approval and rerun affected modules. DV bugs are added as example scenarios. |
+| Generator bug report | violation in Emitter skeleton code | fix the Emitter template. Not sent to the LLM. |
+| Settings change | model, candidate count, budget | applied to the next run. |
 
-## 7. 진행 순서와 사람 승인
+## 7. Order of progress and human approvals
 
 ```mermaid
 flowchart LR
-  S1[1 · SPEC 고정] --> S2[2 · 파이프라인 실행<br/>병렬: vPlan · TB · Checker · UPF]
-  S2 --> S3[3 · Sanity 정적 검사]
-  S3 --> S4[4 · 최종 승인]
-  S4 --> S5[5 · DV 독립 검증<br/>PI 합성 · LEC · STA · SDC]
+  S1[1 · SPEC freeze] --> S2[2 · pipeline run<br/>parallel: vPlan · TB · Checker · UPF]
+  S2 --> S3[3 · Sanity static checks]
+  S3 --> S4[4 · final approval]
+  S4 --> S5[5 · DV independent verification<br/>PI synthesis · LEC · STA · SDC]
   S5 --> S6[6 · RTL Freeze]
-  S5 -. 환류 .-> S2
+  S5 -. feedback .-> S2
 ```
 
-| 승인 지점 | 검토 대상 | 자료 준비 |
+| Approval point | Under review | Material prepared by |
 | --- | --- | --- |
-| SPEC 고정 | 변환된 Markdown, WaveJSON과 원본의 대조, 검사 질문의 답 | Architecture Engineer |
-| 최종 승인 | 검증 결과, 검토 항목 전체, 선택된 후보, 차분 검사 결과, Sanity 결과 | Chip-lead, RTL Engineer |
-| RTL Freeze | DV의 검증 완료 판정, PI의 구현 가능성 판정 | Chip-lead, DV-lead, PI-lead |
+| SPEC freeze | comparison of converted Markdown and WaveJSON with the original, answers to check questions | Architecture Engineer |
+| Final approval | verification results, all review items, chosen candidate, differential check results, Sanity results | Chip-lead, RTL Engineer |
+| RTL Freeze | DV verification complete verdict, PI implementability verdict | Chip-lead, DV-lead, PI-lead |
 
-같은 Block Top에서 환류에 따른 재실행이 3회 반복되거나 24시간 이상 진행이 없으면, 자동으로 멈추고 사람에게 알립니다.
+If reruns due to feedback repeat 3 times on the same Block Top or there is no progress for 24 hours or more, it stops automatically and notifies a person.
 
-## 8. 격리
+## 8. Isolation
 
-OpenRig의 조율은 메시지와 규범에 기반하므로 접근을 막는 수단이 되지 못합니다. 그래서 격리는 OpenRig의 edge가 아니라 작업 디렉터리 권한, 저장소 권한, 파이프라인의 툴로 강제합니다.
+OpenRig coordination is based on messages and norms, so it cannot block access. So isolation is enforced not by OpenRig edges but by work directory permissions, repository permissions and pipeline tools.
 
-| 규칙 | 강제 수단 |
+| Rule | Enforcement |
 | --- | --- |
-| 수정 요구는 Design-lead만 제출 | 환류 인터페이스가 Design-lead의 제출만 받음 |
-| DV Seat는 파이프라인 Verifier의 참조 모델과 테스트를 볼 수 없음 | 작업 디렉터리와 저장소 권한 분리 |
-| 어떤 Seat도 IR과 방출된 RTL을 쓰지 못함 | 저장소 쓰기 권한은 파이프라인에만 부여 |
-| 사람의 RTL 수정 지시는 SPEC 변경 요청으로 전환 | Seat의 기본 지침과 쓰기 권한 부재 |
-| 파이프라인 에이전트는 Seat와 메시지를 주고받지 않음 | OpenRig에 등록하지 않는 headless 실행. 스케줄러가 입출력을 산출물로 제한 |
-| Author ↔ Verifier, 후보끼리 서로의 산출물을 볼 수 없음 | 스케줄러의 입력 구성과 런타임 어댑터 |
+| only Design-lead submits change requests | the feedback interface accepts only Design-lead submissions |
+| DV Seats cannot see the pipeline Verifier's reference model and tests | separate work directory and repository permissions |
+| no Seat writes IR or emitted RTL | repository write permission given only to the pipeline |
+| a person's RTL edit instruction becomes a SPEC change request | Seat base guidelines and lack of write permission |
+| pipeline agents exchange no messages with Seats | headless execution not registered in OpenRig. The scheduler limits input and output to artifacts |
+| Author ↔ Verifier and candidates cannot see each other's artifacts | the scheduler's input composition and runtime adapter |
 
-## 9. 인프라와 배치
+## 9. Infrastructure and deployment
 
-| 구성 | 역할 | 비고 |
+| Component | Role | Note |
 | --- | --- | --- |
-| OpenRig | Seat의 세션, 토폴로지(rig.yaml), 메시지와 큐 관리 | tmux 위에서 도는 단일 사용자 로컬 데몬. 스냅숏으로 복구 |
-| 파이프라인 스케줄러 | 모듈 의존 그래프, 게이트, 자원 대기열, 상태 저장 | OpenRig의 서비스 묶음 방식으로 배치하고 RTL Engineer가 운영. Seat 세션과 상태를 분리 |
-| coding agent 실행기 | 작업마다 격리된 작업 디렉터리에서 headless coding agent를 실행하고 산출물을 회수 | 런타임(Claude Code(기본), Pi, Codex, Antigravity(agy) 등)별 실행 명령 차이만 어댑터로 흡수. 도구는 CLI로 만들고 필요하면 MCP로도 노출 |
-| 모델 서빙 | coding agent 런타임이 호출하는 언어 모델과 비전 모델 | 온프레미스 서빙과 호환 API 프록시. 런타임 외의 코드는 직접 호출하지 않음 |
-| EDA 실행 환경 | Verilator, VC SpyGlass, DC, PowerPro/PowerArtist 등 | 표준 래퍼 스크립트만 호출. 라이선스 수에 맞춘 대기열 |
-| 저장소 | SPEC, IR, RTL, 테스트, 리포트 | Seat별 Git worktree. 교환은 브랜치와 병합으로 수행 |
-| 게이트웨이 + Web UI | 다중 사용자, 역할별 권한, 승인 기록, 환류 양식 강제, 대화 중계(OpenRig 데몬 API로 Seat에 전달) | Python 게이트웨이, React/TypeScript 프런트엔드. 인증은 자체 계정에서 사내 SSO로 교체 예정 |
+| OpenRig | manages Seat sessions, topology (rig.yaml), messages and queues | single user local daemon on tmux. Recovers from snapshots |
+| Pipeline scheduler | module dependency graph, gates, resource queue, state storage | deployed as an OpenRig service bundle and operated by RTL Engineer. State separate from Seat sessions |
+| coding agent runner | runs a headless coding agent in an isolated work directory per task and collects artifacts | adapters absorb only the launch command differences per runtime (Claude Code (default), Pi, Codex, Antigravity (agy) etc.). Tools are built as CLIs and also exposed as MCP if needed |
+| Model serving | language and vision models called by coding agent runtimes | on-premise serving and compatible API proxy. No code outside the runtime calls directly |
+| EDA execution environment | Verilator, VC SpyGlass, DC, PowerPro/PowerArtist etc. | only standard wrapper scripts are called. Queue sized to license count |
+| Repository | SPEC, IR, RTL, tests, reports | Git worktree per Seat. Exchange by branches and merges |
+| Gateway + Web UI | multi user, per role permissions, approval records, enforced feedback forms, conversation relay (delivered to Seats via the OpenRig daemon API) | Python gateway, React/TypeScript frontend. Authentication to be changed from own accounts to in-house SSO |
 
-Web UI는 승인 세 지점에 쓰이는 화면부터 만듭니다.
+The Web UI builds screens used at the three approval points first.
 
-- **1차.** SPEC 작업대, 승인함, 실행 상세(읽기 전용)
-- **2차.** 대시보드, 환류 관리, 리포트
-- **3차.** 조직과 Seat, 설정
+- **First.** SPEC workbench, approval inbox, run detail (read only)
+- **Second.** dashboard, feedback management, reports
+- **Third.** organization and Seats, settings
 
-## 10. 추적성
+## 10. Traceability
 
-- 모든 기능 요구사항에는 ID가 붙습니다. Verifier는 ID마다 검사를 하나 이상 대응시키고, 불일치 리포트와 Arbiter 판정은 이 ID를 인용합니다.
-- 방출된 SV에는 `// @ir <id>` 주석과 소스맵이 붙습니다. 외부 툴의 파일과 줄 번호는 이것으로 IR 노드에 대응되고, Python 조각이면 조각 안의 줄(`py_line`)까지 대응됩니다.
-- 모든 환류와 승인은 실행 ID, 요구사항 ID, SPEC 버전과 함께 기록됩니다.
+- Every functional requirement has an ID. Verifier maps at least one check per ID, and mismatch reports and Arbiter verdicts cite this ID.
+- Emitted SV has `// @ir <id>` comments and a source map. External tool file and line numbers map to IR nodes with these, and for Python fragments down to the line within the fragment (`py_line`).
+- All feedback and approvals are recorded with run ID, requirement ID and SPEC version.
 
-## 11. 미결 사항
+## 11. Open items
 
-**실험으로 확인할 것**
+**To be confirmed by experiment**
 
-- [ ] coding agent 런타임이 로컬 모델로 동작하는지. OpenRig Seat와 headless 실행 둘 다. Seat 경로는 Pi 런타임의 Seat별 `models.json`
-- [x] rig.yaml의 edge 종류. `handoff`와 `can_message`는 없고 `delegates_to`, `escalates_to`, `collaborates_with`, `can_observe`, `spawned_by`가 있음
-- [ ] 폐쇄망 설치 절차. npm 사내 미러와 데몬의 외부 호출(플러그인 자동 갱신. 실패해도 동작함) 처리
-- [ ] coding agent(로컬 모델)가 스키마에 맞는 IR 파일을 쓰고 검사 도구를 쓰는 비율
-- [ ] 비전 모델을 쓰는 coding agent의 타이밍 다이어그램 변환 정확도
-- [ ] 게이트웨이 → OpenRig → Seat 대화 왕복 (보낸 사람 구분, 동시 전송 포함)
+- [ ] whether coding agent runtimes work with local models, both OpenRig Seats and headless execution. The Seat path uses per-Seat `models.json` of the Pi runtime
+- [x] rig.yaml edge kinds. There is no `handoff` or `can_message`; there are `delegates_to`, `escalates_to`, `collaborates_with`, `can_observe`, `spawned_by`
+- [ ] closed network installation procedure. Handling the npm in-house mirror and the daemon's external calls (plugin auto update; works even if it fails)
+- [ ] rate at which coding agents (local models) write schema conforming IR files and use check tools
+- [ ] timing diagram conversion accuracy of coding agents using vision models
+- [ ] gateway → OpenRig → Seat conversation round trip (including sender distinction and concurrent sends)
 
-**남은 질문**
+**Remaining questions**
 
-- [ ] EPC 스위칭 활동 정보를 파이프라인 시뮬레이션 파형에서 가져올지
-- [ ] 이식 시험 대상 블록 3개와 원시 블록 비중의 기준선
-- [ ] Repair 반복 상한 값 (이식 시험 뒤 결정)
+- [ ] whether to take EPC switching activity from pipeline simulation waveforms
+- [ ] 3 blocks for the porting test and the raw block share baseline
+- [ ] Repair repetition limit (decided after the porting test)
 
-**받아야 할 자료**
+**Material needed**
 
-- [ ] Word/PDF SPEC 양식, 엑셀 레지스터 맵, 블록 다이어그램 원본
-- [ ] VC SpyGlass 사내 템플릿, 표준 동기화 셀, 메모리 매크로 래퍼 규약, 표준 프로토콜 태그, 사내 코딩 가이드
-- [ ] 로컬 모델 목록과 계열, 폐쇄망에 반입할 coding agent 런타임, 외부 모듈의 RTL 위치
+- [ ] Word/PDF SPEC form, Excel register map, block diagram sources
+- [ ] VC SpyGlass in-house template, standard synchronizer cells, memory macro wrapper convention, standard protocol tags, in-house coding guide
+- [ ] list and families of local models, coding agent runtimes to bring into the closed network, RTL location of external modules
 
-**첫 단계는 블록 이식 시험입니다.** LLM을 붙이기 전에 검증된 기존 블록 3개를 손으로 IR에 옮깁니다. 대상은 FSM 중심, datapath 중심, 다중 클럭 블록이며, 이를 통해 스키마의 표현력과 Emitter의 정확성을 확인합니다.
+**The first step is the block porting test.** Before attaching the LLM, 3 verified existing blocks are moved to IR by hand. The targets are FSM centric, datapath centric and multi-clock blocks, through which the expressive power of the schema and the accuracy of the Emitter are confirmed.

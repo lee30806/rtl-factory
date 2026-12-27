@@ -17,10 +17,10 @@ def test_harness_config_uses_l1_only():
                                "valid": "s_valid", "ready": "s_ready", "data": ["s_data"]}]
     assert cfg["outputs"] == [{"name": "pkt_valid", "domain": "sys", "width": 1}]
     src = harness_source(LIB["pkt_parser"])
-    for internal in ("byte_cnt", "sync_hit", "state_q", "state_e"):  # Verifier가 보는 파일에 L2가 새지 않음
+    for internal in ("byte_cnt", "sync_hit", "state_q", "state_e"):  # L2 does not leak into files the Verifier sees
         assert internal not in src
     assert harness_config(LIB["pkt_rx_top"])["clocks"] == {"sys": ("clk", 2.0)}
-    assert "def make(dut, model=None, *, name):" in src  # 테스트마다 결과 파일이 겹치지 않게 이름은 필수
+    assert "def make(dut, model=None, *, name):" in src  # the name is required so result files do not collide between tests
 
 
 def test_trace_names_include_internals():
@@ -49,7 +49,7 @@ def test_fanin_stops_at_inputs():
     nodes, _ = fanin(LIB["pkt_parser"], ["pkt_valid"])
     assert nodes == ["blocks/k_cnt", "blocks/k_fsm", "blocks/k_hit"]
     assert fanin(LIB["pkt_rx_top"], ["pkt_valid"], LIB)[0] == ["instances/u_parser"]
-    assert fanin(LIB["pkt_rx_top"], ["s_ready"], LIB)[0] == ["instances/u_parser"]  # 번들 연결
+    assert fanin(LIB["pkt_rx_top"], ["s_ready"], LIB)[0] == ["instances/u_parser"]  # bundle connection
 
 
 def _trace(states):
@@ -61,7 +61,7 @@ def test_mismatch_report_bundles_four_parts():
                                           "got": None, "cycle": 30, "req": "FR-03", "expected_since": 4},
               "protocol": [], "properties": []}
     rep = mismatch_report(LIB["pkt_parser"], result, _trace([0, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), SPEC)
-    assert rep["first_failure"]["anchor"] == 4  # missing은 기대가 생긴 시점 기준
+    assert rep["first_failure"]["anchor"] == 4  # missing is anchored at when the expectation was made
     assert [x["state"] for x in rep["fsm_trace"]["state_q"]][:5] == ["IDLE", "HEADER", "PAYLOAD", "PAYLOAD", "IDLE"]
     assert "blocks/k_fsm/transitions/tr3" in rep["fanin"]["fsm_transitions"] and "blocks/k_cnt" in rep["fanin"]["nodes"]
     assert rep["fanin"]["values"][0] == {"cycle": 0, "byte_cnt": 0, "pkt_valid": 0, "state_q": 0}
@@ -98,7 +98,7 @@ def test_fsm_coverage():
 
 
 def test_valid_ready_checker_ignores_reset():
-    """T2: 리셋이 걸린 표본과 그 다음 표본에서 valid가 내려가는 것은 위반이 아니다 (P8a crc reset_mid). 리셋 밖에서는 잡는다."""
+    """T2: valid dropping in the sample where reset is applied and the next one is not a violation (P8a crc reset_mid). Outside reset it is caught."""
     pytest.importorskip("cocotb")
     from types import SimpleNamespace as N
 
@@ -114,15 +114,15 @@ def test_valid_ready_checker_ignores_reset():
         step.n += 1
     step.n = 0
     step(1, 0, 5)
-    step(1, 0, 5, rst=1)   # 리셋이 걸림
-    step(0, 0, 0)          # 동기 리셋이 반영되어 valid가 내려감
+    step(1, 0, 5, rst=1)   # reset applied
+    step(0, 0, 0)          # synchronous reset takes effect and valid drops
     step(1, 0, 7)
-    step(0, 0, 0)          # 리셋 밖: 위반
+    step(0, 0, 0)          # outside reset: violation
     assert [x["cycle"] for x in c.violations] == [4]
 
 
 def test_requirement_ids_accept_lists():
-    """cover_protocol, add_property의 req는 ID 하나나 목록 (P8a async_fifo: 목록을 넘겨 TB 실행 오류)."""
+    """req of cover_protocol and add_property is one ID or a list (P8a async_fifo: passing a list gave a TB execution error)."""
     pytest.importorskip("cocotb")
     from pipeline.tb.lib import req_ids
 
@@ -130,7 +130,7 @@ def test_requirement_ids_accept_lists():
 
 
 def test_ready_pattern_repeats_or_holds():
-    """set_ready의 pattern은 되풀이하고, then을 주면 한 번 쓴 뒤 그 값을 유지한다 (P8a async_fifo fill_up 오해)."""
+    """set_ready pattern repeats, and with then it keeps that value after one pass (P8a async_fifo fill_up misunderstanding)."""
     pytest.importorskip("cocotb")
     from types import SimpleNamespace as N
 

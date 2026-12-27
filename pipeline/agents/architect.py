@@ -1,14 +1,14 @@
-"""Architect 에이전트: SPEC과 Block Top L1을 받아 모듈 트리를 정하고 인터페이스를 동결한다.
+"""Architect agent: receives the SPEC and the Block Top L1, decides the module tree and freezes the interfaces.
 
-볼 수 있는 것: SPEC, SPEC 표에서 만든 Block Top의 L1, IR 안내서.
-쓸 수 있는 것: `out/ir/<모듈>.ir.json`(Block Top은 L1 + instances + connections, 하위 모듈은 L1만), `out/assumptions.json`.
-재구성(make_revise_task): 형제 모듈의 Repair들이 실패 원인을 서로 넘겨 Design-lead가 근본 원인 수정을 요청하면, 지금 모듈 트리와
-충돌 경위(`conflict.json`)를 받아 모듈 경계와 하위 모듈 L1을 다시 정한다. Block Top의 L1은 그대로라서 Verifier 테스트는 그대로 쓴다.
-종료 게이트: Block Top의 L1이 바뀌지 않음, Block Top이 V1~V10 통과(하위 모듈 L1을 라이브러리로), 하위 모듈 L1이 V1~V3 통과,
-             가정 목록이 있음, 하위 모듈끼리 잇는 포트가 여러 필드를 묶은 워드가 아님(폭이 파라미터 둘 이상의 합),
-             하위 모듈끼리 잇는 연결마다 계약(`out/contracts.json`: 실어 나르는 값의 뜻, 레지스터 단 수와 ready 관계)이 있음,
-             하위 모듈 수 상한(max_modules, P11 R6 재생성)을 넘지 않음.
-계약은 스케줄러가 그 연결의 양쪽 모듈 Author와 Repair에게 준다 (형제 모듈을 따로 쓰는 Author들이 같은 뜻과 시점을 쓰게).
+What it can see: SPEC, the Block Top L1 made from the SPEC tables, the IR guide.
+What it can write: `out/ir/<module>.ir.json` (Block Top is L1 + instances + connections, child modules L1 only), `out/assumptions.json`.
+Restructure (make_revise_task): when the Repairs of sibling modules pass the failure cause to each other and the Design-lead requests a root cause fix, it receives the current
+module tree and the conflict history (`conflict.json`) and decides module boundaries and child L1 again. The Block Top L1 is unchanged, so Verifier tests are reused.
+Exit gate: Block Top L1 unchanged, Block Top passes V1~V10 (child L1 as library), child L1 pass V1~V3,
+             an assumption list exists, no port between child modules is a word bundling several fields (width is a sum of two or more parameters),
+             every connection between child modules has a contract (`out/contracts.json`: meaning of the carried value, register stages and ready relation),
+             and the number of child modules does not exceed the limit (max_modules, P11 R6 regeneration).
+The scheduler gives contracts to the Authors and Repairs of the modules on both sides (so Authors writing sibling modules separately use the same meaning and timing).
 """
 from __future__ import annotations
 
@@ -128,7 +128,7 @@ write that part more clearly (`current/contracts.json` is the current contract).
 
 
 def cell_port_names(cell: Path) -> dict[str, list[str]]:
-    """셀 파일 안의 모듈별 포트 이름 목록 (선언 순서). ANSI와 non-ANSI를 모두 읽는다."""
+    """Port name lists per module in a cell file (declaration order). Reads both ANSI and non-ANSI."""
     text = Path(cell).read_text(encoding="utf-8", errors="replace")
     text = re.sub(r"//.*$", "", text, flags=re.MULTILINE)
     text = re.sub(r"/\*[\s\S]*?\*/", "", text)
@@ -161,7 +161,7 @@ def cell_port_names(cell: Path) -> dict[str, list[str]]:
 
 
 def cell_port_errors(children: dict[str, dict], cells: list[Path] | None) -> list[str]:
-    """제공 셀과 같은 이름의 하위 모듈이 셀에 없는 포트/도메인 신호를 쓰면 알린다."""
+    """Report if a child module with the same name as a provided cell uses a port or domain signal the cell lacks."""
     if not cells:
         return []
     cell_ports: dict[str, list[str]] = {}
@@ -194,7 +194,7 @@ def cell_port_errors(children: dict[str, dict], cells: list[Path] | None) -> lis
 
 def make_revise_task(name: str, block_top_l1: dict, spec: str | Path, tree: dict, conflicts: list[dict],
                      max_modules: int | None = None, cells: list[Path] | None = None) -> Task:
-    """lead의 근본 원인 수정 요청: 지금 트리(tree: {"top", "children", "contracts"})와 충돌 경위를 받아 모듈 트리를 다시 정한다."""
+    """Root cause fix request of the lead: receives the current tree (tree: {"top", "children", "contracts"}) and conflict history and decides the module tree again."""
     t = make_task(name, block_top_l1, spec, max_modules, cells=cells)
     t.inputs["current/contracts.json"] = json.dumps({"contracts": tree.get("contracts", [])}, ensure_ascii=False, indent=1)
     t.inputs[f"current/{tree['top']['module']}.ir.json"] = json.dumps(tree["top"], ensure_ascii=False, indent=1)
@@ -207,7 +207,7 @@ def make_revise_task(name: str, block_top_l1: dict, spec: str | Path, tree: dict
 
 def make_task(name: str, block_top_l1: dict, spec: str | Path, max_modules: int | None = None,
               cells: list[Path] | None = None) -> Task:
-    """max_modules: 하위 모듈 수 상한 (P11 R6 재생성에서 원본 모듈 수로 정함). None이면 제한 없음. cells: 제공 셀 파일 목록."""
+    """max_modules: limit on the number of child modules (set from the original module count in P11 R6 regeneration). None means no limit. cells: list of provided cell files."""
     inputs = {"spec.md": Path(spec), "spec_guide.md": SPEC_GUIDE, "block_top.json": json.dumps(block_top_l1, ensure_ascii=False, indent=1),
               "guide.md": GUIDE, "examples/pkt_rx_top.ir.json": EXAMPLE_TOP, "examples/pkt_parser.ir.json": EXAMPLE_MOD}
     if cells:
@@ -223,13 +223,13 @@ def make_task(name: str, block_top_l1: dict, spec: str | Path, max_modules: int 
 
 
 def read_tree(work: Path, top: str) -> tuple[dict, dict[str, dict], list[str]]:
-    """(Block Top IR, 하위 모듈 L1, 가정 목록)."""
+    """(Block Top IR, child module L1, assumption list)."""
     irs = {}
     for p in sorted((work / "out" / "ir").glob("*.ir.json")):
         raw = json.loads(p.read_text(encoding="utf-8"))
         irs[raw.get("module", p.stem.removesuffix(".ir"))] = raw
     raw = json.loads((work / "out" / "assumptions.json").read_text(encoding="utf-8")).get("assumptions", [])
-    # 문자열만 쓴 가정은 무엇을 건드리는지 모르므로 affects=None (사람이 검토)
+    # an assumption written as a string only does not say what it affects, so affects=None (a person reviews it)
     assumptions = [a if isinstance(a, dict) else {"text": str(a), "affects": None} for a in raw]
     top_ir = irs.pop(top)
     return top_ir, irs, assumptions
@@ -246,13 +246,13 @@ def read_contracts(work: Path) -> list[dict]:
 
 
 def sibling_links(top_ir: dict) -> list[tuple[str, str]]:
-    """하위 모듈끼리 잇는 연결 (양쪽 끝점이 모두 self가 아님)."""
+    """Connections between child modules (neither endpoint is self)."""
     return [(c["from"], c["to"]) for c in top_ir.get("connections", [])
             if not str(c.get("from", "self")).startswith("self") and not str(c.get("to", "self")).startswith("self")]
 
 
 def contracts_for(contracts: list[dict], top_ir: dict, module: str) -> list[dict]:
-    """이 모듈의 인스턴스가 한쪽 끝인 계약."""
+    """Contracts where an instance of this module is one end."""
     insts = {i["name"] for i in top_ir.get("instances", []) if i["module"] == module}
     return [c for c in contracts if str(c.get("from", "")).split(".")[0] in insts or str(c.get("to", "")).split(".")[0] in insts]
 
@@ -268,13 +268,13 @@ def contract_errors(top_ir: dict, contracts: list[dict]) -> list[str]:
 
 
 def needs_review(a: dict) -> bool:
-    """사람이 검토할 가정: L1, 타이밍, 리셋을 건드리거나 SPEC의 빈 곳을 정한 것, 또는 표시가 없는 것 (P8 회고)."""
+    """Assumptions a person should review: those touching L1, timing or reset, filling a gap in the SPEC, or without a marker (P8 retrospective)."""
     return a.get("affects") is None or bool(set(a["affects"]) & AFFECTS)
 
 
 def packed_ports(top_ir: dict, children: dict[str, dict]) -> list[str]:
-    """하위 모듈끼리 잇는 포트 중 폭이 자식 파라미터 둘 이상의 합인 것 (여러 필드를 한 워드로 묶은 것으로 봄).
-    P8a async_fifo: 묶는 모듈과 푸는 모듈이 비트 순서를 따로 정해 한 비트씩 어긋났다."""
+    """Ports between child modules whose width is a sum of two or more child parameters (seen as several fields bundled into one word).
+    P8a async_fifo: the packing and unpacking modules decided the bit order separately and were off by one bit."""
     insts = {i["name"]: i["module"] for i in top_ir.get("instances", [])}
     binds = {i["name"]: i.get("params", {}) for i in top_ir.get("instances", [])}
     top_params = {p["name"] for p in top_ir.get("params", [])}
@@ -293,7 +293,7 @@ def packed_ports(top_ir: dict, children: dict[str, dict]) -> list[str]:
                     m = re.search(r"\[(.+):", sig.get("type", ""))
                     if not m:
                         continue
-                    # 자식 파라미터 하나(WORD_WIDTH)에 합을 바인딩해 숨긴 경우도 보도록 인스턴스 바인딩으로 바꿔 본다
+                    # also look at the case of hiding the sum by binding it to one child parameter (WORD_WIDTH), so substitute the instance binding
                     width = re.sub(r"[A-Za-z_]\w*", lambda x: f"({binds[owner][x.group(0)]})"
                                    if x.group(0) in params and x.group(0) in binds[owner] else x.group(0), m.group(1))
                     used = set(re.findall(r"[A-Za-z_]\w*", width)) & (params | top_params) if "+" in width else set()
@@ -304,8 +304,8 @@ def packed_ports(top_ir: dict, children: dict[str, dict]) -> list[str]:
 
 
 def dangling_instances(top_ir: dict, children: dict[str, dict]) -> list[str]:
-    """출력이 하나도 이어지지 않은 인스턴스. 결과를 아무도 받지 않으므로 배선이 빠진 것이다
-    (제공 셀을 Block Top에 두고 결과를 제어 모듈로 돌려보내지 않은 경우). 출력 일부만 쓰는 것은 허용한다."""
+    """Instances with no output connected. Nobody receives the result, so wiring is missing
+    (a provided cell placed in Block Top whose result is not returned to the control module). Using only some outputs is allowed."""
     used = set()
     for c in top_ir.get("connections", []):
         for k in ("from", "to"):
@@ -328,7 +328,7 @@ def dangling_instances(top_ir: dict, children: dict[str, dict]) -> list[str]:
 
 
 def spec_latency(spec: str | Path) -> int | None:
-    """SPEC 6절 (필수) 문장이 정한 고정 지연 사이클 수. 값이 하나로 정해질 때만 돌려주고, 여러 값이거나 "구현에 따름"이면 None."""
+    """Fixed latency cycle count set by the (필수) sentences of SPEC section 6. Returned only when a single value is determined; None for several values or "구현에 따름"."""
     from pipeline.spec.parse import parse
     try:
         reqs = parse(Path(spec).read_text(encoding="utf-8")).requirements
@@ -344,15 +344,15 @@ def spec_latency(spec: str | Path) -> int | None:
 
 
 def stage_budget_errors(top_ir: dict, work: Path, latency: int | None) -> list[str]:
-    """하위 모듈이 직렬로 이어지는데 SPEC이 고정 지연을 정하면, Architect가 인스턴스별 단 수를 적고 그 합이 SPEC 지연과 같아야 한다.
-    모듈 경계에서 레지스터 단이 옮겨지거나 늘어 사이클 등가가 깨지는 것을 막는다 (단일 파이프라인 연산기를 둘로 나눈 경우)."""
+    """If child modules are chained in series and the SPEC fixes the latency, the Architect writes the stage count per instance and their sum must equal the SPEC latency.
+    Prevents register stages from moving or increasing at module boundaries and breaking cycle equivalence (when one pipeline operator is split in two)."""
     if not latency or not sibling_links(top_ir):
         return []
     p = Path(work) / CONTRACTS
     try:
         raw = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
     except json.JSONDecodeError:
-        return []                                   # contract_errors가 따로 알린다
+        return []                                   # contract_errors reports it separately
     budget = raw.get("stage_budget") if isinstance(raw, dict) else None
     if not isinstance(budget, dict) or not budget:
         return [f"[단 배분] SPEC 6절 지연이 {latency}사이클인데 {CONTRACTS}에 stage_budget(인스턴스별 레지스터 단 수)이 없음"]
@@ -384,7 +384,7 @@ def check(block_top_l1: dict, max_modules: int | None = None, latency: int | Non
             if c.get("role") not in ("module", "external"):
                 errs.append(f"{n}: 하위 모듈의 role은 module 또는 external")
             errs += [f"{n}: {i}" for i in errors(validate(Module(c), lib, upto=3))]
-        # 단일 모듈(인스턴스 없음)은 Author가 동작을 쓰기 전이므로 하위 모듈 L1처럼 V3까지만 본다
+        # a single module (no instance) is looked at only up to V3 like child L1, since the Author has not written behavior yet
         errs += [f"{top}: {i}" for i in errors(validate(Module(top_ir), lib, upto=10 if top_ir.get("instances") else 3))]
         used = {i["module"] for i in top_ir.get("instances", [])}
         errs += [f"쓰이지 않는 하위 모듈: {n} (하위 모듈은 Block Top이 직접 인스턴스하는 한 단계만 둔다. 다른 하위 모듈 안에 두는 모듈은 "
@@ -407,7 +407,7 @@ def check(block_top_l1: dict, max_modules: int | None = None, latency: int | Non
             if a.get("affects") is not None and (not isinstance(a["affects"], list) or set(a["affects"]) - AFFECTS):
                 errs.append(f'가정의 affects는 {sorted(AFFECTS)} 중에서 고른 목록: {a.get("affects")!r}')
 
-        # 제공 셀 포트 정합성 검사
+        # provided cell port consistency check
         errs += cell_port_errors(children, cells)
         return errs
     return _check

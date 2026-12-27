@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "chip-design-department/ir/v0",
   "title": "RTL IR module (v0 draft)",
-  "description": "모듈당 JSON 파일 하나. L0 instances/connections, L1 params/domains/power_domains/ports, L2 types/signals, L3 blocks. 타입, 리셋값, 조건식, 파라미터 값은 SV 문자열이며 V3에서 pyslang으로 검사한다. 이 스키마는 V1(형식)만 담당하고, 참조와 의미 검사는 V2 이후 단계가 맡는다.",
+  "description": "One JSON file per module. L0 instances/connections, L1 params/domains/power_domains/ports, L2 types/signals, L3 blocks. Types, reset values, conditions and parameter values are SV strings checked with pyslang in V3. This schema covers only V1 (format); reference and semantic checks belong to V2 and later.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -25,7 +25,7 @@
       ]
     },
     "lang": {
-      "description": "동작 조각(body, cond)의 언어. sv(기본): SystemVerilog, py: Python 조각 (pipeline/ir/pyfrag.py). py 모듈은 읽을 때 SV 조각으로 낮추고 reads/writes를 계산해 채운다",
+      "description": "Language of behavior fragments (body, cond). sv (default): SystemVerilog, py: Python fragments (pipeline/ir/pyfrag.py). py modules are lowered to SV fragments when read, and reads/writes are computed and filled",
       "enum": [
         "sv",
         "py"
@@ -86,7 +86,7 @@
       }
     },
     "rtl_files": {
-      "description": "external 전용. 그대로 참조할 RTL 파일 경로",
+      "description": "external only. RTL file paths referenced as is",
       "type": "array",
       "minItems": 1,
       "items": {
@@ -95,7 +95,7 @@
       }
     },
     "comb_paths": {
-      "description": "external 전용. 입력→출력 조합 경로 선언. 없으면 모든 입력→모든 출력으로 가정(V6)",
+      "description": "external only. Declares input→output combinational paths. If absent, all inputs → all outputs is assumed (V6)",
       "type": "array",
       "items": {
         "type": "object",
@@ -115,14 +115,14 @@
       }
     },
     "functions": {
-      "description": "L3 도움 함수 (function, task). 모듈 안에서만 쓰는 automatic 함수로 방출한다. 본문은 인자와 지역 변수(vars), 상수(파라미터, enum), 앞에 정의한 function만 읽고 쓴다 (모듈 신호는 인자로 넘김). function은 입력 인자만 받고 값을 돌려주며 어느 조각에서나 부른다. task는 입력·출력 인자를 받아 출력 인자에 쓰고, comb 블록에서 문장으로만 부른다 (타이밍 제어 없음). module role만",
+      "description": "L3 helper functions (function, task). Emitted as automatic functions used only inside the module. The body reads and writes only arguments, local variables (vars), constants (parameters, enums) and functions defined earlier (module signals are passed as arguments). A function takes only input arguments, returns a value and is called from any fragment. A task takes input and output arguments, writes the outputs, and is called only as a statement in comb blocks (no timing control). module role only",
       "type": "array",
       "items": {
         "$ref": "#/$defs/function"
       }
     },
     "assertions": {
-      "description": "SVA 속성 (assert, assume, cover). 방출할 때 도메인의 클럭과 리셋(disable iff)을 씌우고 합성에서 빠지게 감싼다. expr은 모듈 lang과 관계없이 SVA property 식이다. module role만",
+      "description": "SVA properties (assert, assume, cover). When emitted, the domain's clock and reset (disable iff) are applied and it is wrapped to be excluded from synthesis. expr is an SVA property expression regardless of the module lang. module role only",
       "type": "array",
       "items": {
         "$ref": "#/$defs/assertion"
@@ -213,12 +213,12 @@
       "pattern": "^[A-Za-z_][A-Za-z0-9_$]*$"
     },
     "node_id": {
-      "description": "이름이 없는 블록, 전이, 연결의 id",
+      "description": "id of blocks, transitions and connections without a name",
       "type": "string",
       "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
     },
     "sv": {
-      "description": "SV 문자열 (타입, 식, 리셋값). V3에서 pyslang으로 검사",
+      "description": "SV string (type, expression, reset value). Checked with pyslang in V3",
       "type": "string",
       "minLength": 1
     },
@@ -248,11 +248,11 @@
           "$ref": "#/$defs/sv"
         },
         "range": {
-          "description": "SPEC 4번 섹션의 허용 범위 (자유 서식)",
+          "description": "Allowed range in SPEC section 4 (free form)",
           "type": "string"
         },
         "local": {
-          "description": "true면 모듈 안의 localparam으로 방출. 인스턴스에서 바꿀 수 없음 (다른 파라미터에서 계산된 값 등)",
+          "description": "If true, emitted as a localparam inside the module. Cannot be changed at instances (values computed from other parameters, etc.)",
           "type": "boolean"
         }
       }
@@ -273,7 +273,7 @@
           "$ref": "#/$defs/ident"
         },
         "freq_mhz": {
-          "description": "SDC 골격의 클럭 정의에 사용",
+          "description": "Used for clock definitions of the SDC skeleton",
           "type": "number",
           "exclusiveMinimum": 0
         },
@@ -305,7 +305,7 @@
               "type": "boolean"
             },
             "extra": {
-              "description": "도메인의 추가 리셋 (동기만, 예: 소프트 리셋. 동기 설계(async: false)에만 둠). 주 리셋 다음 우선순위로 같은 리셋값을 넣음. 포트는 주 리셋처럼 domains에서 유도",
+              "description": "Extra reset of a domain (synchronous only, e.g. soft reset; only in synchronous designs (async: false)). Loads the same reset value with priority below the main reset. The port is derived from domains like the main reset",
               "type": "array",
               "minItems": 1,
               "items": {
@@ -329,7 +329,7 @@
               }
             },
             "synchronize": {
-              "description": "true면 비동기 assert 리셋을 블록 안에서 동기 deassert로 만듦 (표준 셀 rst_sync). async가 true여야 하고 top과 block_top에만 둠",
+              "description": "If true, an asynchronous assert reset is turned into synchronous deassert inside the block (standard cell rst_sync). async must be true, and only on top and block_top",
               "type": "boolean"
             }
           },
@@ -348,14 +348,14 @@
               "extra": false
             }
           },
-          "description": "도메인의 리셋. 없으면 리셋 없는 도메인 (레지스터에 리셋값을 둘 수 없고, Emitter는 리셋 분기 없이 방출함. P11). 한 설계의 리셋은 모두 비동기이거나 모두 동기이고(V2), 추가 리셋(extra)은 동기 리셋이라 동기 설계에만 둠"
+          "description": "Reset of the domain. If absent, a domain without reset (registers cannot have reset values and the Emitter emits no reset branch. P11). All resets of one design are asynchronous or all synchronous (V2), and extra resets are synchronous so only in synchronous designs"
         },
         "async_to": {
-          "description": "SPEC 2번 섹션의 도메인 간 관계. SDC 비동기 클럭 그룹의 출처",
+          "description": "Relation between domains in SPEC section 2. Source of the SDC asynchronous clock groups",
           "$ref": "#/$defs/ident_list"
         },
         "sync_to": {
-          "description": "같은 원천의 동기 클럭: 이 클럭 = domain의 클럭 / div (상승 에지 정렬). div 1은 같은 클럭 (리셋만 다른 도메인). 기준 도메인은 sync_to가 없어야 함 (사슬 금지)",
+          "description": "Synchronous clock of the same source: this clock = clock of domain / div (rising edges aligned). div 1 is the same clock (domains differing only in reset). The base domain must have no sync_to (no chains)",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -378,7 +378,7 @@
       }
     },
     "power_domain": {
-      "description": "v1에서는 UPF 작성과 DCLint 입력으로만 사용. 필드 형식은 SPEC 양식 확인 후 확정",
+      "description": "In v1 used only for UPF writing and DCLint input. Field format is settled after checking the SPEC form",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -408,7 +408,7 @@
           "$ref": "#/$defs/ident"
         },
         "dir": {
-          "description": "inout은 top과 block_top의 단독 포트만 (V2). tristate 블록 하나가 구동하고 읽음",
+          "description": "inout only for lone ports of top and block_top (V2). One tristate block drives and reads it",
           "enum": [
             "input",
             "output",
@@ -419,14 +419,14 @@
           "$ref": "#/$defs/sv"
         },
         "kind": {
-          "description": "출력 전용",
+          "description": "Outputs only",
           "enum": [
             "reg",
             "wire"
           ]
         },
         "reset": {
-          "description": "kind=reg 출력의 리셋값",
+          "description": "Reset value of kind=reg outputs",
           "$ref": "#/$defs/sv"
         }
       },
@@ -488,7 +488,7 @@
           ],
           "properties": {
             "domain": {
-              "description": "null이면 비동기 입력. cdc_sync의 src로만 읽을 수 있음",
+              "description": "null means asynchronous input. Readable only as src of cdc_sync",
               "anyOf": [
                 {
                   "$ref": "#/$defs/ident"
@@ -518,11 +518,11 @@
           "$ref": "#/$defs/ident"
         },
         "protocol": {
-          "description": "표준 프로토콜 태그 (목록은 P0 자료로 확정)",
+          "description": "Standard protocol tag (the list is settled by P0 material)",
           "$ref": "#/$defs/ident"
         },
         "role": {
-          "description": "프로토콜 내 역할. 예: valid_ready의 source/sink",
+          "description": "Role within the protocol. e.g. source/sink of valid_ready",
           "$ref": "#/$defs/ident"
         },
         "domain": {
@@ -767,7 +767,7 @@
           "minLength": 1
         },
         "crossing": {
-          "description": "동기화 셀 없이 다른 클럭 그룹의 값을 읽는 안전한 형태의 표시 (V8). 1비트 2단 플립플롭은 표시 없이 인식한다",
+          "description": "Mark of a safe form reading another clock group's value without a synchronizer cell (V8). A 1-bit 2-stage flip-flop is recognized without a mark",
           "type": "array",
           "items": {
             "type": "object",
@@ -821,7 +821,7 @@
           "$ref": "#/$defs/ident"
         },
         "state_name": {
-          "description": "방출 시 <state_name>_q 레지스터를 노출",
+          "description": "When emitted, exposes the <state_name>_q register",
           "$ref": "#/$defs/ident"
         },
         "reset_state": {
@@ -831,7 +831,7 @@
           "$ref": "#/$defs/ident_list"
         },
         "transitions": {
-          "description": "같은 from에서 조건이 겹치면 배열 순서가 우선. 일치하는 전이가 없으면 현재 상태 유지",
+          "description": "If conditions overlap from the same from state, array order has priority. If no transition matches, the state is kept",
           "type": "array",
           "minItems": 1,
           "items": {
@@ -900,7 +900,7 @@
           "$ref": "#/$defs/ident"
         },
         "style": {
-          "description": "2ff: 단일 비트 2단 동기화. gray: gray 코드로 만든 여러 비트 값(포인터 등)을 비트별 2단 동기화. 셀은 같은 표준 셀에 폭만 다름. pulse: src 도메인의 1사이클 펄스를 dst 도메인의 1사이클 펄스로 (토글 방식, 표준 셀 sync_pulse). src_domain이 있어야 하고 펄스 간격은 느린 쪽 클럭 3주기 이상이어야 함",
+          "description": "2ff: 2-stage synchronization of a single bit. gray: per-bit 2-stage synchronization of multi-bit gray code values (pointers etc.). The same standard cell with a different width. pulse: a 1-cycle pulse of the src domain to a 1-cycle pulse of the dst domain (toggle method, standard cell sync_pulse). src_domain is required and pulse spacing must be at least 3 cycles of the slower clock",
           "enum": [
             "2ff",
             "gray",
@@ -910,7 +910,7 @@
       }
     },
     "block_cdc_fifo": {
-      "description": "여러 비트 값을 valid/ready로 다른 클럭 도메인에 넘기는 비동기 FIFO (표준 셀 cdc_fifo, gray 포인터). src.valid, src.data, dst.ready는 읽고 src.ready, dst.valid, dst.data는 씀 (쓰는 신호는 wire). 폭은 data 타입에서 정함. 깊이 2면 핸드셰이크 동기화로 씀",
+      "description": "Asynchronous FIFO passing multi-bit values with valid/ready to another clock domain (standard cell cdc_fifo, gray pointers). Reads src.valid, src.data, dst.ready and writes src.ready, dst.valid, dst.data (written signals are wires). Width is taken from the data type. With depth 2 it serves as handshake synchronization",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -936,7 +936,7 @@
           "$ref": "#/$defs/ident"
         },
         "depth": {
-          "description": "2의 거듭제곱",
+          "description": "Power of two",
           "enum": [
             2,
             4,
@@ -991,7 +991,7 @@
       }
     },
     "block_memory": {
-      "description": "impl=inferred: Emitter가 배열(word_type name [depth])을 선언. 쓰기 포트 도메인의 seq 블록이 name[addr] <= ...로 쓰고, 읽기 포트 도메인의 seq 블록이 name[addr]로 읽음. impl=macro는 매크로 래퍼 규약을 받은 뒤 확정",
+      "description": "impl=inferred: the Emitter declares an array (word_type name [depth]). seq blocks of the write port domain write with name[addr] <= ..., and seq blocks of the read port domain read with name[addr]. impl=macro is settled after the macro wrapper convention is received",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1087,7 +1087,7 @@
           }
         },
         "domain_map": {
-          "description": "자식 도메인 이름 → 부모 도메인 이름. 클럭과 리셋은 이것으로만 연결",
+          "description": "Child domain name → parent domain name. Clock and reset are connected only through this",
           "type": "object",
           "propertyNames": {
             "$ref": "#/$defs/ident"
@@ -1099,7 +1099,7 @@
       }
     },
     "endpoint": {
-      "description": "self.<port|bundle|signal> 또는 <instance>.<port|bundle>",
+      "description": "self.<port|bundle|signal> or <instance>.<port|bundle>",
       "type": "string",
       "pattern": "^[A-Za-z_][A-Za-z0-9_$]*\\.[A-Za-z_][A-Za-z0-9_$]*$"
     },
@@ -1124,7 +1124,7 @@
       }
     },
     "block_tristate": {
-      "description": "inout 포트의 3상태 구동 (Block Top 경계, P11). push_pull: pad = oe ? o : z. open_drain: pad = oe ? 0 : z (o 없음, 1은 바깥 풀업). i는 pad 값을 읽는 wire이고 domain의 신호로 본다 (원본이 패드 입력을 동기 입력으로 쓰는 관행). o, oe도 domain의 신호. oe는 1비트(전체) 또는 pad와 같은 폭(비트마다)",
+      "description": "Tristate drive of an inout port (Block Top boundary, P11). push_pull: pad = oe ? o : z. open_drain: pad = oe ? 0 : z (no o; 1 comes from the outside pull-up). i is a wire reading the pad value and is treated as a signal of domain (practice of originals using pad inputs as synchronous inputs). o and oe are also signals of domain. oe is 1 bit (whole) or as wide as pad (per bit)",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1207,7 +1207,7 @@
           ]
         },
         "ret": {
-          "description": "function의 반환 타입",
+          "description": "Return type of a function",
           "$ref": "#/$defs/sv"
         },
         "args": {
@@ -1237,7 +1237,7 @@
           }
         },
         "vars": {
-          "description": "지역 변수 (본문 앞에 선언)",
+          "description": "Local variables (declared before the body)",
           "type": "array",
           "items": {
             "type": "object",
@@ -1322,16 +1322,16 @@
           "$ref": "#/$defs/ident_list"
         },
         "expr": {
-          "description": "SVA property 식 (클럭과 disable iff는 Emitter가 씌움). 예: s_valid && !s_ready |=> s_valid && $stable(s_data)",
+          "description": "SVA property expression (the Emitter applies clock and disable iff). e.g. s_valid && !s_ready |=> s_valid && $stable(s_data)",
           "type": "string",
           "minLength": 1
         },
         "reset_disable": {
-          "description": "false면 리셋 중에도 검사한다 (기본 true: 도메인 리셋이 걸리면 끔)",
+          "description": "If false, checked during reset too (default true: off when the domain reset is asserted)",
           "type": "boolean"
         },
         "req": {
-          "description": "이 속성이 확인하는 SPEC 요구사항 ID",
+          "description": "SPEC requirement IDs this property checks",
           "type": "array",
           "items": {
             "type": "string"

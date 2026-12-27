@@ -1,3 +1,3 @@
-// P11 시험용: 매크로만 있는 Verilog 파일 (파일 목록에서 다른 파일보다 앞에 둠)
+// P11 test: a Verilog file with macros only (placed before other files in the file list)
 `define DW 8
 `define STEP 1

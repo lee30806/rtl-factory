@@ -1,20 +1,20 @@
-"""SPEC 2~4번 섹션의 표에서 Block Top의 L1(IR)을 만든다. 결정론적 툴이다.
+"""Make the Block Top L1 (IR) from the tables of SPEC sections 2-4. A deterministic tool.
 
-    2. 클럭, 리셋, 전력 → domains, power_domains
-    3. 인터페이스       → ports (굵은 글씨 행 `**이름** (role)`이 번들의 시작. 그 아래 도메인 칸이 빈 행이 번들 신호)
-    4. 파라미터         → params
+    2. Clocks, reset, power → domains, power_domains
+    3. Interfaces           → ports (a bold row `**name** (role)` starts a bundle; rows below with an empty domain cell are bundle signals)
+    4. Parameters           → params
 
-클럭과 리셋 포트는 domains에서 유도되므로 ports에 넣지 않는다. 도메인이 "비동기"인 포트는 domain null.
+Clock and reset ports are derived from domains, so they are not put in ports. A port with domain "비동기" has domain null.
 
-2번 섹션 표의 칸:
-- 리셋 포트와 리셋 극성: 쉼표로 여럿을 쓰면 첫째가 주 리셋, 나머지는 추가 동기 리셋(`reset.extra`). 리셋 포트가 "없음"이면 리셋 없는 도메인.
-- 리셋 동기: "비동기"가 있으면 비동기 리셋. "블록 안에서 동기화"가 있으면 `reset.synchronize`.
-- 도메인 간 관계: "<도메인>과 비동기"는 `async_to`, "<도메인>에서 N분주"는 `sync_to`.
-  클럭 포트가 앞 도메인과 같으면 그 도메인과 같은 클럭(`sync_to`, 분주비는 앞 도메인과 같음)으로 본다.
-- 클럭 에지는 상승 에지로 고정한다 (하강 에지 도메인은 쓰지 않음).
-- 조합 블록(클럭 없음): 도메인과 클럭 포트 칸이 모두 "없음"인 행 하나만 둔다. 이 행은 도메인이 아니라 domains가 빈다.
-  3번 섹션 포트의 도메인 칸은 "–".
-만든 IR의 각 노드가 어느 SPEC 줄에서 왔는지 `provenance`로 함께 돌려준다.
+Cells of the section 2 table:
+- reset port and reset polarity: with several separated by commas the first is the main reset and the rest are extra synchronous resets (`reset.extra`). Reset port "없음" means a domain without reset.
+- reset sync: "비동기" present means asynchronous reset. "블록 안에서 동기화" present means `reset.synchronize`.
+- relation between domains: "<domain>과 비동기" is `async_to`, "<domain>에서 N분주" is `sync_to`.
+  If the clock port equals an earlier domain's, it is taken as the same clock as that domain (`sync_to`, same division ratio).
+- the clock edge is fixed at rising (falling-edge domains are not used).
+- combinational block (no clock): only one row with both domain and clock port cells "없음". This row is not a domain, so domains is empty.
+  Ports in section 3 then have "–" in the domain cell.
+Also returns, as `provenance`, which SPEC line each node of the built IR came from.
 
     python3 -m pipeline.spec.l1 <spec.md> -o <block_top.ir.json>
 """
@@ -57,20 +57,20 @@ def _freq_mhz(text: str) -> float | None:
 def domains(spec: Spec) -> tuple[list[dict], list[dict], dict]:
     t = _table(spec, 2, ("도메인", "클럭 포트", "리셋 포트", "리셋 극성"))
     rows = [(r, line) for r, line in zip(t.dicts(), t.row_lines)
-            if not (r["도메인"] in NONE_WORDS and r["클럭 포트"] in NONE_WORDS)]   # 조합 블록 표시 행
+            if not (r["도메인"] in NONE_WORDS and r["클럭 포트"] in NONE_WORDS)]   # marker row of a combinational block
     names = [r["도메인"] for r, _ in rows]
     doms, pds, prov = [], {}, {}
     for r, line in rows:
         rports = [x.strip() for x in r["리셋 포트"].split(",")]
         actives = ["low" if "low" in x.lower() else "high" for x in r["리셋 극성"].split(",")]
-        actives += actives[-1:] * (len(rports) - len(actives))   # 극성을 하나만 쓰면 모두 같은 극성
+        actives += actives[-1:] * (len(rports) - len(actives))   # a single polarity applies to all
         sync_col = r.get("리셋 동기", "")
-        edge_col = r.get("클럭 에지", "").lower()   # 선택 열. 없으면 상승 에지
+        edge_col = r.get("클럭 에지", "").lower()   # optional column; rising edge if absent
         d = {"name": r["도메인"], "clock": r["클럭 포트"],
              "edge": "neg" if any(w in edge_col for w in ("하강", "neg", "fall")) else "pos",
              "reset": {"port": rports[0], "active": actives[0],
                        "async": "비동기" in sync_col or "async" in sync_col.lower()}}
-        if rports[0] in NONE_WORDS:   # 리셋 없는 도메인
+        if rports[0] in NONE_WORDS:   # domain without reset
             del d["reset"]
         elif len(rports) > 1:
             d["reset"]["extra"] = [{"port": p, "active": a} for p, a in zip(rports[1:], actives[1:])]
@@ -80,7 +80,7 @@ def domains(spec: Spec) -> tuple[list[dict], list[dict], dict]:
         if f:
             d["freq_mhz"] = f
         rel = r.get("도메인 간 관계", "")
-        # 한글 조사가 바로 붙으므로("b와") \b 대신 ASCII 식별자 경계로 찾는다.
+        # a Korean particle may follow directly, so search with ASCII identifier boundaries instead of \b.
         others = [n for n in names if n != d["name"] and re.search(rf"(?<![A-Za-z0-9_]){re.escape(n)}(?![A-Za-z0-9_])", rel)]
         if others and ("비동기" in rel or "async" in rel.lower()):
             d["async_to"] = others
@@ -89,7 +89,7 @@ def domains(spec: Spec) -> tuple[list[dict], list[dict], dict]:
             d["sync_to"] = {"domain": m.group(1), "div": int(m.group(2))}
         else:
             same = next((x for x in doms if x["clock"] == d["clock"]), None)
-            if same is not None:   # 클럭 포트가 같은 앞 도메인: 같은 클럭
+            if same is not None:   # earlier domain with the same clock port: same clock
                 d["sync_to"] = dict(same["sync_to"]) if same.get("sync_to") else {"domain": same["name"], "div": 1}
         pd = r.get("전력 도메인", "")
         if pd not in NONE_WORDS:
@@ -146,7 +146,7 @@ def params(spec: Spec) -> tuple[list[dict], dict]:
 
 
 def block_top_l1(spec: Spec) -> tuple[dict, dict]:
-    """(IR, provenance). provenance는 IR 노드 → SPEC 줄 번호."""
+    """(IR, provenance). provenance maps IR node → SPEC line number."""
     doms, pds, p1 = domains(spec)
     prts, p2 = ports(spec, doms)
     prms, p3 = params(spec)

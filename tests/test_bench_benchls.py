@@ -1,4 +1,4 @@
-"""B5 RTL-BenchLS 왕복: 레코드 로더, R2 무인 응답, Yosys 등가 채점, 요약 (에이전트 호출 없음)."""
+"""B5 RTL-BenchLS round trip: record loader, R2 unattended answers, Yosys equivalence grading, summary (no agent calls)."""
 from __future__ import annotations
 
 import json
@@ -31,7 +31,7 @@ RENAMED = """module c(input logic clk, input logic rst, input logic en, output l
   assign q = cnt_r; assign z = cnt_r == 4'd9;
 endmodule
 """
-# 13에서 0으로 돌아감: 리셋 뒤 14사이클이 지나야 원본(16에서 돌아감)과 달라진다
+# wraps from 13 to 0: differs from the original (wrapping at 16) only after 14 cycles following reset
 WRAP13 = RENAMED.replace("cnt_r <= cnt_r + 4'd1", "cnt_r <= (cnt_r == 4'd12) ? 4'd0 : cnt_r + 4'd1")
 RESETS = [{"port": "rst", "active": "high"}]
 
@@ -76,7 +76,7 @@ def test_lec_proves_renamed_state(tmp_path: Path):
 
 @needs_yosys
 def test_lec_bmc_past_twelve_cycles_finds_late_difference(tmp_path: Path):
-    """예전 12사이클 BMC는 이 차이를 놓쳤다. 첫 사이클 리셋 + 깊이 30이면 반례가 나온다."""
+    """The old 12-cycle BMC missed this difference. With reset in the first cycle + depth 30 a counterexample appears."""
     r = yosys_lec(_w(tmp_path / "g.v", GOLD), _w(tmp_path / "w.sv", WRAP13), "c", tmp_path / "o", RESETS)
     assert not r["ok"] and r["method"] == "bmc" and r["counterexample"]
 

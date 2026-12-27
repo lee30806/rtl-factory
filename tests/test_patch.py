@@ -88,7 +88,7 @@ def test_cli_checks_without_writing(tmp_path):
     patches.write_text(json.dumps([{"op": "set", "target": "blocks/k_hit", "field": "body",
                                     "value": "s_ready = 1'b1; sync_hit = s_valid && (s_data == SYNC_BYTE);"}]))
     p = run(patches, "-o", str(out))
-    assert p.returncode == 1 and json.loads(p.stdout)["errors"] and not out.exists()  # 버그가 남아 있음
+    assert p.returncode == 1 and json.loads(p.stdout)["errors"] and not out.exists()  # the bug remains
     patches.write_text(json.dumps([{"op": "set", "target": "blocks/k_cnt", "field": "body", "value": FIX_BODY}]))
     p = run(patches, "-o", str(out))
     assert p.returncode == 0, p.stdout
@@ -101,7 +101,7 @@ def test_frozen_hash_survives_malformed_ir():
     top["blocks"] = [{"id": "s_irq", "kind": "cdc_sync", "src": "irq", "src_domain": None,
                       "dst": "irq_s", "dst_domain": "sys", "style": "2ff"}]
     bad = copy.deepcopy(top)
-    bad["signals"] = [{"name": "x"}]  # Module 해석이 실패하는 형식 오류
+    bad["signals"] = [{"name": "x"}]  # format error that makes Module parsing fail
     assert Module(bad).blocks == []
     a, b = frozen_scope({"t": Module(top)}), frozen_scope({"t": Module(bad)})
     assert a["t/cdc_sync"] == b["t/cdc_sync"] and a["t/signals"] != b["t/signals"]

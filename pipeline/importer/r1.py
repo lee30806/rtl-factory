@@ -1,14 +1,14 @@
-"""P11 R1: 원본 RTL → 모듈별 L1·L0 초안, 원문, 거부 목록, 검토 항목.
+"""P11 R1: original RTL → per-module L1/L0 drafts, source text, reject list, review items.
 
-    python3 -m pipeline.importer.r1 <파일...> --top <모듈> [-f filelist.f] [-I dir] [-D NAME=V] [-G NAME=V] [--lang verilog|sv] -o <폴더>
+    python3 -m pipeline.importer.r1 <file...> --top <module> [-f filelist.f] [-I dir] [-D NAME=V] [-G NAME=V] [--lang verilog|sv] -o <folder>
 
-결과 (`<폴더>/r1/`):
-- `ir/<모듈>.ir.json`: L1(params, domains, ports)과 L0(instances, connections, 연결에 쓰는 wire 신호) 초안
-- `source/<모듈>.sv`: 원본 모듈 글자 (Porter 입력). 헤더는 `source/headers/`
-- `sim_src/`: 원본 시뮬레이션용 사본 (generate 배열 안 인스턴스의 defparam을 인스턴스 파라미터로 옮김. 필요할 때만)
-- `import.json`: 입력, 모듈 순서(하위부터), 모듈별 원본 위치·이름 바꿈·마무리할 연결·매크로에서 온 localparam·포트 도메인,
-  거부 목록(`rejects`), 검토 항목(`reviews`), V1~V3 결과
-거부 항목이 있으면 종료 코드 1이다.
+Output (`<folder>/r1/`):
+- `ir/<module>.ir.json`: draft of L1 (params, domains, ports) and L0 (instances, connections, wire signals used in connections)
+- `source/<module>.sv`: original module text (Porter input). Headers in `source/headers/`
+- `sim_src/`: copy for simulating the original (defparam of instances inside generate arrays moved to instance parameters; only when needed)
+- `import.json`: inputs, module order (children first), per module the original location, renames, connections to complete, localparams from macros, port domains,
+  reject list (`rejects`), review items (`reviews`), V1~V3 results
+Exit code is 1 if there are rejected items.
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def run(inp: Inputs, out: Path) -> dict:
         return res
     ext = Extractor(design).run()
     from pipeline.importer import simcopy
-    sim_units = simcopy.make(design, r1 / "sim_src")   # Verilator가 받지 못하는 구문을 바꾼 원본 사본 (R4/R6)
+    sim_units = simcopy.make(design, r1 / "sim_src")   # copy of the original with constructs Verilator does not accept replaced (R4/R6)
     mods = ext["modules"]
     meta = {}
     for name in ext["order"]:

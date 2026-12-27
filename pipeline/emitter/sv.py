@@ -1,32 +1,32 @@
-"""IR에서 SystemVerilog를 결정론적으로 방출한다 (최소 Emitter, v0).
+"""Deterministically emit SystemVerilog from IR (minimal Emitter, v0).
 
-- 클럭과 리셋 포트는 domains에서 만든다. `seq` 블록의 `always_ff`와 리셋 분기는 Emitter가 씌운다.
-- `fsm`은 상태 레지스터 `<state_name>_q`와 next-state 로직으로 방출한다.
-- `cdc_sync`는 프로젝트 표준 동기화 셀 인스턴스로 방출한다. 셀 이름과 포트는 사내 자료로 확정할 때까지
-  임시 표준 `sync_2ff #(WIDTH) (clk, rst_n, d, q)`를 쓴다 (`stubs/sync_2ff.sv`). `gray`는 같은 셀에 폭만 준다.
-  셀의 리셋은 active-low이므로, 도착 도메인의 리셋이 active-high면 반전해 연결한다.
-  `pulse`는 `sync_pulse`, `cdc_fifo` 블록은 `cdc_fifo` 셀이다 (`stubs/`). 모두 임시 표준 셀이고 사내 셀을 받으면 바꾼다.
-  셀의 리셋은 설계의 리셋 방식을 따른다: 동기 리셋 설계면 `ASYNC_RST(1'b0)`를 준다 (기본은 비동기).
-- 도메인의 추가 동기 리셋(`reset.extra`)은 `if (주 리셋) ... else if (추가 리셋) ... else 본문`으로 씌운다.
-- `reset.synchronize` 도메인은 `rst_sync` 셀로 리셋을 동기화하고, 그 도메인의 셀과 인스턴스에는 동기화한 리셋을 연결한다.
-- 인스턴스의 클럭과 리셋은 `domain_map`으로만 연결한다.
-- inout 포트는 `inout wire`로 선언하고, `tristate` 블록은 `assign pad = oe ? o : 'z; assign i = pad;`로 낸다
-  (open_drain은 `oe ? '0 : 'z`, oe가 pad와 같은 폭이면 비트마다).
-- `functions`는 신호 선언 뒤에 `function automatic`/`task automatic`으로 낸다 (지역 변수 `vars`는 본문 앞에 선언).
-- `assertions`는 모듈 끝에 `` `ifndef SYNTHESIS `` 안에서 `<id>: assert property (@(<도메인 에지> <클럭>) disable iff (<리셋>) (<expr>))`로
-  낸다. 리셋은 `<도메인>_sva_rst` wire로 옮겨 쓴다 (비동기 리셋 포트를 속성에 바로 쓰면 Verilator SYNCASYNCNET 경고).
-  실패하면 시뮬레이션을 멈추지 않고 `[SVA] FAIL module=<모듈> id=<id> kind=<kind>` 줄을 낸다 (Verify가 로그에서 읽어 그 테스트의 실패로 냄).
-  `cover`는 방출만 한다 (Verilator 커버리지 빌드에서 user 항목으로 셈).
-- 노드마다 `// @ir <노드>` 주석을 달고, 소스맵(노드 → 줄 범위)을 함께 낸다.
-  `lang: py` 모듈의 조각은 문장마다 `py_line`(조각 안의 Python 줄)을 단 세부 항목을 더 낸다.
-  IR 값이 그대로 놓인 줄(조각 본문, 전이 조건, 신호 타입, 리셋값, 파라미터와 포트 선언, 연결로 정해진 핀)은
-  `fragment: true`인 세부 항목으로 따로 적는다. Classifier는 이 항목으로 lint 에러가 조각 안인지 골격인지 가른다.
+- Clock and reset ports are made from domains. The Emitter wraps the `always_ff` and reset branch of `seq` blocks.
+- `fsm` is emitted as the state register `<state_name>_q` and next-state logic.
+- `cdc_sync` is emitted as an instance of the project's standard synchronizer cell. Until cell names and ports are settled from in-house material,
+  the temporary standard `sync_2ff #(WIDTH) (clk, rst_n, d, q)` is used (`stubs/sync_2ff.sv`). `gray` is the same cell with only the width given.
+  Cell reset is active-low, so if the destination domain reset is active-high it is inverted when connected.
+  `pulse` is `sync_pulse` and a `cdc_fifo` block is the `cdc_fifo` cell (`stubs/`). All are temporary standard cells to be replaced when in-house cells arrive.
+  Cell reset follows the design reset style: a synchronous-reset design passes `ASYNC_RST(1'b0)` (the default is asynchronous).
+- A domain's extra synchronous reset (`reset.extra`) is wrapped as `if (main reset) ... else if (extra reset) ... else body`.
+- A `reset.synchronize` domain synchronizes the reset with the `rst_sync` cell and connects the synchronized reset to cells and instances of that domain.
+- Clocks and resets of instances are connected only through `domain_map`.
+- inout ports are declared `inout wire`, and a `tristate` block emits `assign pad = oe ? o : 'z; assign i = pad;`
+  (open_drain is `oe ? '0 : 'z`, bit by bit if oe is as wide as pad).
+- `functions` are emitted after the signal declarations as `function automatic`/`task automatic` (local variables `vars` declared before the body).
+- `assertions` are emitted at the end of the module inside `` `ifndef SYNTHESIS `` as `<id>: assert property (@(<domain edge> <clock>) disable iff (<reset>) (<expr>))`.
+  Reset is copied to the `<domain>_sva_rst` wire (using an asynchronous reset port directly in a property causes a Verilator SYNCASYNCNET warning).
+  A failure does not stop the simulation but prints `[SVA] FAIL module=<module> id=<id> kind=<kind>` (Verify reads it from the log and reports it as that test's failure).
+  `cover` is only emitted (counted as a user item in Verilator coverage builds).
+- Each node gets a `// @ir <node>` comment, and a source map (node → line range) is produced.
+  Fragments of `lang: py` modules get additional detail items with `py_line` (the Python line inside the fragment) per statement.
+  Lines where IR values appear unchanged (fragment bodies, transition conditions, signal types, reset values, parameter and port declarations, pins fixed by connections)
+  are recorded separately as detail items with `fragment: true`. The Classifier uses these to tell whether a lint error is inside a fragment or in the skeleton.
 
-`external` 모듈은 방출하지 않고 등록된 RTL 파일(`rtl_files`)을 파일 목록에 그대로 넣는다.
-`top`과 `block_top`에는 SDC 골격(`sdc.py`)을 함께 낸다.
-`memory` 블록은 `impl: inferred`만 방출한다 (배열 선언). `macro`는 매크로 래퍼 규약을 받은 뒤 확정한다.
+`external` modules are not emitted; their registered RTL files (`rtl_files`) go into the file list as is.
+`top` and `block_top` also get an SDC skeleton (`sdc.py`).
+`memory` blocks are emitted only for `impl: inferred` (array declaration). `macro` will be settled after the macro wrapper convention is received.
 
-    python3 -m pipeline.emitter.sv <ir...> -o <dir>   # <모듈>.sv, .srcmap.json, .sdc, filelist.f
+    python3 -m pipeline.emitter.sv <ir...> -o <dir>   # <module>.sv, .srcmap.json, .sdc, filelist.f
 """
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ class EmitError(Exception):
 class Emitted:
     module: str
     text: str
-    sourcemap: list[dict] = field(default_factory=list)  # {"node", "start", "end"[, "fragment", "py_line"]} (1부터 센 줄 번호)
+    sourcemap: list[dict] = field(default_factory=list)  # {"node", "start", "end"[, "fragment", "py_line"]} (line numbers counted from 1)
 
 
 class _Writer:
@@ -62,8 +62,8 @@ class _Writer:
         self.map: list[dict] = []
 
     def line(self, s: str = "", frag: str | None = None, py: list[tuple[int, int, int]] | None = None) -> None:
-        """frag를 주면 이 줄(들)을 LLM이 쓴 노드 `frag`의 내용으로 소스맵에 적는다.
-        py는 Python 조각의 문장별 줄 대응 (s 안의 줄 번호)."""
+        """With frag, record these line(s) in the source map as content of the LLM-written node `frag`.
+        py is the per-statement line mapping of a Python fragment (line numbers within s)."""
         start = len(self.lines) + 1
         self.lines.extend(s.split("\n"))
         if frag:
@@ -89,8 +89,8 @@ SIZED_RE = re.compile(r"^\s*(\d+)\s*'([sS]?)([bBoOdDhH])\s*([0-9a-fA-F_]+)\s*$")
 
 
 def param_default(p: dict) -> str:
-    """int형 파라미터의 크기 지정 리터럴(원본 헤더의 `8'd0` 등)은 같은 값의 10진수로 쓴다. 선언 기본값과 인스턴스 바인딩 모두.
-    그대로 쓰면 Verilator -Wall이 폭 경고(WIDTHEXPAND)를 내 E1과 번역기 검사가 실패한다 (RTL-BenchLS rtlpp_07499, RTLLM alu)."""
+    """Sized literals of int parameters (such as `8'd0` in the original header) are written as the same decimal value, both in declaration defaults and instance bindings.
+    Written as is, Verilator -Wall raises width warnings (WIDTHEXPAND) and E1 and the translator check fail (RTL-BenchLS rtlpp_07499, RTLLM alu)."""
     m = SIZED_RE.match(str(p["default"]))
     if p["type"] not in ("int", "integer") or not m:
         return p["default"]
@@ -108,8 +108,8 @@ RETURN_RE = re.compile(r"^(.*?)(?<![\w$])return\s+([^;]+);\s*$")
 
 
 def _fn_body(f: dict) -> str:
-    """function 본문 마지막 문장 `return e;`를 `<이름> = e;`로 쓴다 (`... end return r;`처럼 줄 끝에 붙은 것도). Yosys(합성, 등가 채점)는 `return`을 읽지 못한다.
-    줄 수는 그대로라 조각 줄 대응이 바뀌지 않는다. 중간의 `return`은 그대로 둔다."""
+    """Write the last statement `return e;` of a function body as `<name> = e;` (also when at the end of a line, as in `... end return r;`). Yosys (synthesis, equivalence grading) cannot read `return`.
+    The line count is unchanged so fragment line mapping does not move. A `return` in the middle is left as is."""
     lines = f["body"].split("\n")
     last = max((i for i, ln in enumerate(lines) if ln.strip()), default=None)
     if f["kind"] == "function" and last is not None and (m := RETURN_RE.match(lines[last])):
@@ -118,7 +118,7 @@ def _fn_body(f: dict) -> str:
 
 
 def _decl(type_: str, name: str) -> str:
-    """`logic [7:0]` 같은 타입 문자열과 이름으로 선언문을 만든다."""
+    """Make a declaration from a type string such as `logic [7:0]` and a name."""
     return f"{type_} {name};"
 
 
@@ -128,13 +128,13 @@ def _reset_cond(dom: dict) -> str:
 
 
 def _extra_cond(dom: dict) -> str | None:
-    """추가 동기 리셋 조건 (없으면 None)."""
+    """Extra synchronous reset condition (None if there is none)."""
     xs = dom["reset"].get("extra", [])
     return " || ".join(f'!{x["port"]}' if x["active"] == "low" else x["port"] for x in xs) or None
 
 
 def _rst_n(m: Module, dom: dict) -> str:
-    """이 모듈 안에서 도메인 리셋을 active-low로 쓴 식. 블록 안에서 동기화하는 도메인은 동기화한 넷. 리셋 없는 도메인은 1."""
+    """Expression using the domain reset as active-low inside this module. A domain synchronized inside the block uses the synchronized net. A domain without reset is 1."""
     if not dom.get("reset"):
         return "1'b1"
     if dom["reset"].get("synchronize"):
@@ -144,7 +144,7 @@ def _rst_n(m: Module, dom: dict) -> str:
 
 
 def _cell_params(m: Module, prm: list[str] | None = None) -> str:
-    """표준 셀의 파라미터 목록. 동기 리셋 설계면 셀도 동기 리셋으로 (ASYNC_RST=0)."""
+    """Parameter list of a standard cell. In a synchronous-reset design cells use synchronous reset too (ASYNC_RST=0)."""
     prm = [*(prm or []), *([".ASYNC_RST(1'b0)"] if m.reset_async() is False else [])]
     return f' #({", ".join(prm)})' if prm else ""
 
@@ -164,10 +164,10 @@ def _indent(body: str, n: int) -> str:
 
 
 def _seq(w: _Writer, m: Module, dom: dict, resets: list[tuple[str, str, str]], body: str, body_node: str | None) -> None:
-    """resets: (이름, 리셋값, 리셋값이 온 노드)."""
+    """resets: (name, reset value, node the reset value came from)."""
     has_rst = bool(resets and dom.get("reset"))
     w.line(f"  always_ff @({_sensitivity(dom, has_reset=has_rst)}) begin")
-    if has_rst:   # 리셋 없는 도메인의 리셋값은 V7이 막음
+    if has_rst:   # reset values of domains without reset are blocked by V7
         width = max(len(n) for n, _, _ in resets)
         for kw, cond in (("if", _reset_cond(dom)), ("end else if", _extra_cond(dom))):
             if cond is None:
@@ -195,7 +195,7 @@ def _fsm(w: _Writer, m: Module, b: dict) -> None:
         by_from.setdefault(t["from"], []).append(t)
     for st, trs in by_from.items():
         w.line(f"      {st}: begin")
-        for i, t in enumerate(trs):  # 배열 순서가 우선순위
+        for i, t in enumerate(trs):  # array order is priority
             kw = "if" if i == 0 else "else if"
             w.line(f'        {kw} ({t["cond"]}) {d} = {t["to"]};  // @ir {t["id"]}',
                    frag=f'blocks/{b["id"]}/transitions/{t["id"]}')
@@ -206,8 +206,8 @@ def _fsm(w: _Writer, m: Module, b: dict) -> None:
 
 
 def _parent_type(t: str, child: Module, inst: dict) -> str:
-    """자식 포트 타입을 부모 쪽 이름으로: 자식 파라미터를 인스턴스가 준 값(없으면 자식 기본값)으로 바꾼다.
-    부모 모듈에는 자식 파라미터 이름이 없으므로 그대로 쓰면 wire 선언이 깨진다."""
+    """Express a child port type in parent terms: replace child parameters with the values the instance gives (child defaults if none).
+    The parent module has no child parameter names, so using them as is would break the wire declaration."""
     vals = {p["name"]: str(inst.get("params", {}).get(p["name"], p["default"])) for p in child.params}
     if not vals:
         return t
@@ -215,8 +215,8 @@ def _parent_type(t: str, child: Module, inst: dict) -> str:
 
 
 def _instance_nets(m: Module, library: dict[str, Module]) -> tuple[dict[tuple[str, str], tuple[str, str]], list[tuple[str, str, str]]]:
-    """(인스턴스, 자식 포트) → (부모 쪽 넷 이름, 연결 id). 인스턴스끼리 잇는 넷은 새 wire로 선언한다."""
-    from pipeline.validator.checks import _endpoint_ports  # 같은 끝점 해석을 쓴다
+    """(instance, child port) → (parent net name, connection id). Nets between instances are declared as new wires."""
+    from pipeline.validator.checks import _endpoint_ports  # uses the same endpoint interpretation
 
     nets: dict[tuple[str, str], tuple[str, str]] = {}
     wires: list[tuple[str, str, str]] = []
@@ -226,8 +226,8 @@ def _instance_nets(m: Module, library: dict[str, Module]) -> tuple[dict[tuple[st
         if not all(ends):
             raise EmitError(f'connections/{c["id"]}: 끝점을 해석할 수 없음 (Validator V2를 먼저 통과해야 함)')
         resolved.append((c, ends, [c[k].split(".", 1)[0] for k in ("from", "to")]))
-    # 인스턴스 출력이 부모 포트에도 이어지면 그 포트 이름을 넷 이름으로 쓴다. 같은 출력을 읽는 다른 인스턴스도
-    # 그 이름을 써야 한다 (wire를 따로 만들면 아무도 구동하지 않음)
+    # if an instance output also goes to a parent port, use that port name as the net name. Other instances reading the same output
+    # must use that name too (a separate wire would have no driver)
     alias: dict[tuple[str, str], str] = {}
     for c, ends, owners in resolved:
         for (da, na), (db, nb) in zip(*ends):
@@ -243,7 +243,7 @@ def _instance_nets(m: Module, library: dict[str, Module]) -> tuple[dict[tuple[st
                 inst, port = (owners[1], nb) if owners[0] == "self" else (owners[0], na)
                 nets[(inst, port)] = (self_name, c["id"])
             else:
-                # 출력 쪽 인스턴스 포트 이름으로 wire를 만든다 (부모 포트로도 나가면 그 포트 이름).
+                # make a wire named after the output-side instance port (the parent port name if it also leaves through a parent port).
                 src_i, src_p = (owners[0], na) if da == "output" else (owners[1], nb)
                 net = alias.get((src_i, src_p), f"{src_i}_{src_p}")
                 if (src_i, src_p) not in alias and net not in declared:
@@ -257,7 +257,7 @@ def _instance_nets(m: Module, library: dict[str, Module]) -> tuple[dict[tuple[st
 
 
 def function_head(f: dict) -> str:
-    """`function automatic <ret> name(input <type> a, ...);` 또는 `task automatic name(...);`."""
+    """`function automatic <ret> name(input <type> a, ...);` or `task automatic name(...);`."""
     args = ", ".join(f'{a["dir"]} {a["type"]} {a["name"]}' for a in f["args"])
     kw = f'function automatic {f["ret"]}' if f["kind"] == "function" else "task automatic"
     return f'{kw} {f["name"]}({args});'
@@ -267,11 +267,11 @@ def function_tail(f: dict) -> str:
     return "endfunction" if f["kind"] == "function" else "endtask"
 
 
-SVA_FAIL = "[SVA] FAIL"   # 실패 보고 줄의 머리. pipeline/verify/run.py가 로그에서 찾는다
+SVA_FAIL = "[SVA] FAIL"   # head of a failure report line. pipeline/verify/run.py looks for it in the log
 
 
 def assertion_lines(m: Module, a: dict) -> list[str]:
-    """속성 한 줄(과 실패 보고). 클럭 에지와 disable iff는 도메인에서."""
+    """One property line (and failure report). Clock edge and disable iff come from the domain."""
     from pipeline.validator.checks import sva_reset
     dom = m.domains[a["domain"]]
     edge = "posedge" if dom["edge"] == "pos" else "negedge"
@@ -359,7 +359,7 @@ def emit(m: Module, library: dict[str, Module] | None = None) -> Emitted:
     storage = m.storage()
     for b in m.blocks:
         if b["kind"] == "memory":
-            continue  # 선언부에서 방출함
+            continue  # emitted in the declarations
         node = f'blocks/{b["id"]}'
         with w.node(node):
             if b["kind"] == "comb":
@@ -395,7 +395,7 @@ def emit(m: Module, library: dict[str, Module] | None = None) -> Emitted:
                 drive = b["o"] if b["style"] == "push_pull" else "'0"
                 if "".join(storage_or_port_type(m, oe).split()) in ("logic", "bit"):
                     w.line(f"  assign {pad} = {oe} ? {drive} : 'z;")
-                else:   # 비트마다 enable
+                else:   # enable per bit
                     w.line(f"  for (genvar k_{b['id']} = 0; k_{b['id']} < $bits({pad}); k_{b['id']}++) begin : g_{b['id']}")
                     bit = f"{b['o']}[k_{b['id']}]" if b["style"] == "push_pull" else "1'b0"
                     w.line(f"    assign {pad}[k_{b['id']}] = {oe}[k_{b['id']}] ? {bit} : 1'bz;")
@@ -407,17 +407,17 @@ def emit(m: Module, library: dict[str, Module] | None = None) -> Emitted:
 
     for inst in m.instances:
         child = library[inst["module"]]
-        conns: list[tuple[str, str | None]] = []  # (핀 연결, 그 줄을 정한 노드)
-        pins: set[str] = set()   # 자식 도메인끼리 함께 쓰는 클럭·리셋 포트는 한 번만 (같은 넷인지는 V2가 봄)
+        conns: list[tuple[str, str | None]] = []  # (pin connection, node that determined that line)
+        pins: set[str] = set()   # clock and reset ports shared between child domains only once (V2 checks they are the same net)
         for cd, dom in child.domains.items():
             pd = m.domains[inst["domain_map"][cd]]
             cr, pr = dom.get("reset"), pd.get("reset") or {}
             pins_ = [(dom["clock"], pd["clock"])]
-            if cr:   # 리셋 있는 자식 도메인을 리셋 없는 부모 도메인에 잇는 것은 V2가 막음
+            if cr:   # V2 blocks connecting a child domain with reset to a parent domain without reset
                 prst = pr.get("port")
-                if pr.get("synchronize"):   # 동기화한 리셋 (active-low)을 자식 극성으로
+                if pr.get("synchronize"):   # synchronized reset (active-low) converted to the child polarity
                     prst = m.synced_reset(pd["name"]) if cr["active"] == "low" else f'!{m.synced_reset(pd["name"])}'
-                # 추가 리셋의 개수와 극성은 V2가 봄
+                # the number and polarity of extra resets are checked by V2
                 pins_ += [(cr["port"], prst), *((cx["port"], px["port"]) for cx, px in zip(cr.get("extra", []), pr.get("extra", [])))]
             for cport, net in pins_:
                 if cport not in pins:
@@ -426,7 +426,7 @@ def emit(m: Module, library: dict[str, Module] | None = None) -> Emitted:
         for p in child.ports:
             if not p.derived:
                 net, cid = nets.get((inst["name"], p.name), ("", None))
-                # 연결이 없는 핀은 연결을 추가해서 고친다.
+                # an unconnected pin is fixed by adding a connection.
                 conns.append((f'.{p.name}({net})', f"connections/{cid}" if cid else "connections"))
         ctype = {cp["name"]: cp["type"] for cp in child.params}
         prm = ", ".join(f".{k}({param_default({'type': ctype.get(k, ''), 'default': v})})" for k, v in inst.get("params", {}).items())
@@ -479,7 +479,7 @@ def main(argv: list[str] | None = None) -> int:
         if m.role in ("top", "block_top"):
             (out / f"{m.name}.sdc").write_text(emit_sdc(m, lib), encoding="utf-8")
         print(out / f"{m.name}.sv")
-    # 표준 셀, 외부 RTL, 방출 파일 순. 모두 절대 경로라 어디서 -f로 읽어도 된다. 중복은 한 번만.
+    # standard cells, external RTL, then emitted files. All absolute paths, so -f works from anywhere. Duplicates once.
     (out / "filelist.f").write_text("\n".join(dict.fromkeys(cells + externals + files)) + "\n", encoding="utf-8")
     return 0
 

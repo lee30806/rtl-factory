@@ -1,4 +1,4 @@
-"""Python 동작 조각: 번역, reads/writes 계산, 오류, 소스맵, 실행기, Author 언어 게이트."""
+"""Python behavior fragments: translation, reads/writes computation, errors, source map, executor, Author language gate."""
 import copy
 import json
 
@@ -36,20 +36,20 @@ def test_reads_writes_computed_and_seq_nonblocking():
     m = load(PY / "pkt_parser.ir.json")
     k = next(b for b in m.blocks if b["id"] == "k_cnt")
     assert set(k["writes"]) == {"pkt_valid", "byte_cnt"}
-    assert set(k["reads"]) == {"state_q", "s_valid", "s_data", "byte_cnt"}   # HEADER, PAYLOAD은 상수
+    assert set(k["reads"]) == {"state_q", "s_valid", "s_data", "byte_cnt"}   # HEADER and PAYLOAD are constants
     assert "<=" in k["body"] and " = " not in k["body"].replace("<=", "")
     fsm = next(b for b in m.blocks if b["kind"] == "fsm")
     assert set(fsm["reads"]) == {"sync_hit", "s_valid", "byte_cnt"}
-    assert m.source_raw["blocks"][1]["transitions"][2]["cond"] == "s_valid and byte_cnt == u(8, 1)"   # 원문은 그대로
+    assert m.source_raw["blocks"][1]["transitions"][2]["cond"] == "s_valid and byte_cnt == u(8, 1)"   # the source is unchanged
 
 
 def test_width_casts_make_widths_explicit():
     wd = Widths.of(_raw("py_ops"))
     sv = lower_body("sum9 = a + b\ninv16 = ~a\nneg8 = -a + K\ncmp8 = (a + b) == 0", "comb", wd).sv.splitlines()
-    assert sv[0] == "sum9 = (9'(a) + 9'(b));"            # 문맥 폭으로 확장: 자리올림을 지킴
-    assert sv[1] == "inv16 = (~16'(a));"                  # SV처럼 확장한 뒤 반전
-    assert sv[2] == "neg8 = 8'(((-32'(a)) + K));"         # int 파라미터 때문에 문맥이 32비트, 대상 폭으로 자름
-    assert sv[3] == "cmp8 = ((a + b) == 8'd0);"           # 리터럴은 문맥 폭을 따름
+    assert sv[0] == "sum9 = (9'(a) + 9'(b));"            # extended to context width: keeps the carry
+    assert sv[1] == "inv16 = (~16'(a));"                  # extended then inverted, as in SV
+    assert sv[2] == "neg8 = 8'(((-32'(a)) + K));"         # context is 32 bits because of the int parameter, truncated to target width
+    assert sv[3] == "cmp8 = ((a + b) == 8'd0);"           # the literal follows the context width
 
 
 @pytest.mark.parametrize("body,msg", [
@@ -92,7 +92,7 @@ def test_pysim_parses_packet():
     sim.step()
     sim.set({"rst_n": 1})
     seen = []
-    for v, d in [(1, 0xA5), (1, 2), (1, 7), (1, 8), (0, 0), (0, 0)]:   # 동기 바이트, 길이 2, 페이로드 2바이트
+    for v, d in [(1, 0xA5), (1, 2), (1, 7), (1, 8), (0, 0), (0, 0)]:   # sync byte, length 2, 2 payload bytes
         sim.set({"s_valid": v, "s_data": d})
         sim.step()
         seen.append(sim.outputs()["pkt_valid"])
@@ -145,11 +145,11 @@ def test_roles_language_per_candidate(tmp_path):
     p.write_text(json.dumps(cfg))
     r = roles.load(p)
     assert [r.lang_of(c) for c in range(3)] == ["sv", "py", "sv"]
-    assert roles.load(ROOT / "config" / "roles.json").lang_of(1) == "py"   # 2026-10-14 사용자 결정: 후보 하나만 Python
+    assert roles.load(ROOT / "config" / "roles.json").lang_of(1) == "py"   # user decision of 2026-10-14: only one candidate is Python
 
 
 def test_memory_word_access():
-    """메모리는 mem[주소]로 한 워드씩: SV 배열 접근으로 옮기고, reads/writes에 메모리 이름이 들어간다. 실행기도 같은 의미."""
+    """Memory is accessed one word at a time with mem[address]: translated to SV array access, the memory name goes into reads/writes. The executor has the same meaning."""
     m = load(PY / "py_ram.ir.json")
     assert not m.lower_errors and validate(m) == []
     k = {b["id"]: b for b in m.blocks}
@@ -163,7 +163,7 @@ def test_memory_word_access():
     sim.set({"we": 0, "re": 1, "raddr": 5})
     sim.step()
     assert sim.outputs()["rdata"] == (0x10 ^ 0x5A) + 1 and sim.outputs()["rhi"] == ((0x10 ^ 0x5A) + 1) >> 4
-    sim.set({"raddr": 6})   # 쓴 적 없는 워드는 0
+    sim.set({"raddr": 6})   # a never-written word is 0
     sim.step()
     assert sim.outputs()["rdata"] == 1
 
@@ -187,7 +187,7 @@ def test_memory_write_only_in_seq():
 
 
 def test_sv_only_width_expression_is_a_fragment_error_not_a_crash():
-    """Python 식으로 읽을 수 없는 SV 식을 Python 조각 모듈의 타입에 쓰면 실행기를 죽이지 않고 조각 오류로 낸다 (2026-10-20 axis_async_fifo R6)."""
+    """An SV expression that cannot be read as Python in the types of a Python fragment module is reported as a fragment error without killing the executor (2026-10-20 axis_async_fifo R6)."""
     raw = {"module": "m", "role": "module", "lang": "py", "params": [{"name": "DEPTH", "type": "int", "default": "16"}],
            "domains": [], "ports": [], "signals": [{"name": "p", "kind": "wire", "type": "logic [DEPTH'(3):0]"}], "blocks": []}
     errs = Module(raw).lower_errors
@@ -195,8 +195,8 @@ def test_sv_only_width_expression_is_a_fragment_error_not_a_crash():
 
 
 def test_clog2_in_types_is_read_symbolically():
-    """동결된 L1 포트 타입의 `$clog2(DEPTH)`를 읽는다 (2026-10-22 axis_async_fifo R6: Python 후보가 이 때문에 매번 실패).
-    폭은 파라미터 값으로 세고, 방출하는 캐스트에는 `$clog2(DEPTH)`가 그대로 남는다."""
+    """Read `$clog2(DEPTH)` of a frozen L1 port type (2026-10-22 axis_async_fifo R6: Python candidates failed every time because of this).
+    The width is counted with the parameter value and `$clog2(DEPTH)` stays in the emitted cast."""
     from pipeline.ir.pyfrag import Lin, _const_expr, clog2, const_int
     assert [clog2(v) for v in (0, 1, 2, 3, 4, 1024, 1025)] == [0, 0, 1, 2, 2, 10, 11]
     assert const_int(_const_expr("$clog2(DEPTH)+1"), {"DEPTH": 1024}) == 11
@@ -214,13 +214,13 @@ def _mod(ports, body, signals=()):
 
 
 def test_pysim_respects_declared_lsb():
-    """선언이 `[32:1]`이면 a[16:1]은 SV처럼 하위 16비트다. 실행기가 LSB를 0으로 보면 맞는 조각이 번역기 검사에서 떨어진다
+    """With declaration `[32:1]`, a[16:1] is the lower 16 bits as in SV. If the executor takes LSB as 0, a correct fragment fails the translator check
     (RTLLM adder_32bit cla16, op_split)."""
     raw = _mod([{"name": "a", "dir": "input", "type": "logic [32:1]"}, {"name": "lo", "dir": "output", "type": "logic [16:1]"},
                 {"name": "b1", "dir": "output", "type": "logic"}, {"name": "asc", "dir": "input", "type": "logic [0:7]"},
                 {"name": "msb", "dir": "output", "type": "logic"}], "lo = a[16:1]\nb1 = a[1]\nmsb = asc[0]")
     m = Module(raw)
-    assert "lo = a[16:1]" in emit(m, {"t": m}).text   # 방출은 그대로
+    assert "lo = a[16:1]" in emit(m, {"t": m}).text   # emission unchanged
     sim = PySim(m)
     sim.set({"a": 0xABCD1234, "asc": 0x80})
     sim.settle()
@@ -237,7 +237,7 @@ def test_pysim_slice_write_respects_declared_lsb():
 
 
 def test_out_of_range_constant_select_is_frag_error():
-    """32비트 신호에 [63:48]: 그대로 방출하면 모델(0)과 RTL이 달라 생성기 버그로 잘못 분류된다 (RTLLM adder_pipe_64bit)."""
+    """[63:48] on a 32-bit signal: emitted as is, the model (0) and RTL differ and it is misclassified as a generator bug (RTLLM adder_pipe_64bit)."""
     raw = _mod([{"name": "a", "dir": "input", "type": "logic [31:0]"}, {"name": "y", "dir": "output", "type": "logic [15:0]"}],
                "y = a[63:48]")
     wd = Widths.of(raw)
@@ -245,11 +245,11 @@ def test_out_of_range_constant_select_is_frag_error():
         lower_body("y = a[63:48]", "comb", wd)
     with pytest.raises(FragError, match=r"a\[32\]"):
         lower_body("y = a[15:0]\ny[0] = a[32]", "comb", wd)
-    assert "선언 범위" in " ".join(i.message for i in validate(Module(raw)))   # V4 항목으로 Author에게 감
+    assert "선언 범위" in " ".join(i.message for i in validate(Module(raw)))   # goes to the Author as a V4 item
 
 
 def test_python_keyword_names_are_allowed_as_original_names():
-    """원문 파라미터가 `del`처럼 Python 예약어여도 폭 식과 본문에서 그대로 읽는다 (2026-12 dram_controller V4 오류)."""
+    """Even if an original parameter is a Python reserved word such as `del`, it is read as is in width expressions and body (2026-12 dram_controller V4 error)."""
     from pipeline.ir.pyfrag import const_int, parse_body, parse_expr, type_width, _const_expr
     assert const_int(_const_expr("del-1"), {"del": 14}) == 13
     assert type_width("logic [del-1:0]", {"del": 14}, {}) == 14

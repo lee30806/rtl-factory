@@ -1,10 +1,10 @@
-"""외부 채점 실패의 사이클 단위 불일치 요약: 신호별 첫 불일치 사이클과 그 전후의 입력·기대·실제 값.
+"""Cycle-level mismatch summary of external grading failures: first mismatch cycle per signal and inputs, expected and actual values around it.
 
-Repair와 외부 수정(SpecWriter)이 "몇 개 틀림, 첫 시각 245"만으로는 원인을 좁히지 못한다 (RealBench sd_fifo_tx_filler:
-불일치 개수만 보고 ackd 갱신 시점을 잘못 추정함). 정답 RTL은 주지 않고, 테스트벤치가 비교하는 출력의 기대값만 보인다.
+Repair and external correction (SpecWriter) cannot narrow the cause from "N wrong, first at time 245" alone (RealBench sd_fifo_tx_filler:
+the ackd update timing was guessed wrong from the mismatch count alone). The reference RTL is not given; only the expected values of the outputs the testbench compares are shown.
 
-행(row)은 한 클럭 상승 에지의 표본이다: {"cyc": 번호, "time": 시각 문자열 | None, "ins": {입력: 값}, "exp": {출력: 값}, "act": {출력: 값}}.
-값은 2진 문자열(0/1/x/z)이다. 기대값의 x/z 비트는 비교하지 않는다.
+A row is a sample at one rising clock edge: {"cyc": number, "time": time string | None, "ins": {input: value}, "exp": {output: value}, "act": {output: value}}.
+Values are binary strings (0/1/x/z). x/z bits of expected values are not compared.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ MAX_CHARS = 6000
 
 
 def differs(exp: str, act: str) -> bool:
-    """기대값이 정해진(0/1) 비트 가운데 실제값과 다른 것이 있으면 True. 폭이 다르면 낮은 비트부터 맞춘다."""
+    """True if some bit with a defined (0/1) expected value differs from the actual value. Different widths are aligned from the low bit."""
     exp, act = exp.lower(), act.lower()
     n = max(len(exp), len(act))
     exp, act = exp.rjust(n, "0"), act.rjust(n, "0")
@@ -24,7 +24,7 @@ def differs(exp: str, act: str) -> bool:
 
 
 def show(v: str) -> str:
-    """0/1만이면 16진, x/z가 있으면 2진 그대로."""
+    """Hexadecimal if only 0/1, binary as is if there is x/z."""
     v = v.lower()
     if len(set(v)) == 1 and v[0] in "xz":
         return v[0]
@@ -34,7 +34,7 @@ def show(v: str) -> str:
 
 
 def summarize(rows: list[dict], clock: str = "clk", source: str = "") -> str:
-    """신호별 첫 불일치와 가장 이른 불일치 전후 창. 불일치가 없으면 빈 문자열."""
+    """First mismatch per signal and a window around the earliest mismatch. Empty string if there is no mismatch."""
     if not rows:
         return ""
     outs = list(rows[0]["exp"])

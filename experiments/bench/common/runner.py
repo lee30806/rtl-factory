@@ -1,4 +1,4 @@
-"""벤치마크 무인 실행기 및 외부 채점·PPA 수집기 (BENCHMARK_PLAN 4.3절, 4.4절)."""
+"""Unattended benchmark runner with external grading and PPA collection (BENCHMARK_PLAN sections 4.3, 4.4)."""
 from __future__ import annotations
 
 import json
@@ -51,7 +51,7 @@ def auto_decide(
     max_arch_revisions: int = 1,
     by: str = "bench_auto",
 ) -> list[dict[str, Any]]:
-    """BENCHMARK_PLAN 4.3절 규칙에 따라 waiting_approval 항목을 무인 자동 결정한다."""
+    """Decide waiting_approval items automatically according to BENCHMARK_PLAN section 4.3."""
     run_dir = Path(run_dir)
     pend = approve.pending(run_dir)
     if not pend:
@@ -61,7 +61,7 @@ def auto_decide(
     st = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
     all_pending_by_id = {p["id"]: p for p in st.get("pending", [])}
 
-    # 후보별 기댓값 승인 횟수 집계
+    # count expectation approvals per candidate
     exp_approvals_per_cand: dict[int, int] = {}
     arch_revisions = 0
     for d in existing:
@@ -122,7 +122,7 @@ def auto_decide(
                 )
                 made.extend(decs)
                 arch_revisions += 1
-                # Architect 재구성은 모든 후보의 모듈 트리를 새로 구성하므로 같은 라운드의 다른 충돌 항목은 superseded 처리됨
+                # an Architect restructure rebuilds the module tree of every candidate, so other conflict items of the same round become superseded
                 break
             else:
                 rem = p.get("remaining") or {}
@@ -159,8 +159,8 @@ def run_pipeline_unattended(
     seed: dict[str, Any] | None = None,
     directives: str = "",
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Run.execute()를 실행하고 waiting_approval 발생 시 auto_decide로 자동 결정하며 수렴할 때까지 반복한다.
-    seed: 이전 실행의 모듈 트리와 후보 IR을 들여와 검증부터 다시 하는 재실행 (Run.seed_modules)."""
+    """Run Run.execute() and, while waiting_approval occurs, decide with auto_decide until it converges.
+    seed: a rerun that brings in the module tree and candidate IR of a previous run and starts again from verification (Run.seed_modules)."""
     run_dir = Path(run_dir).resolve()
     spec_path = Path(spec_path).resolve()
     auto_history: list[dict[str, Any]] = []
@@ -182,14 +182,14 @@ def run_pipeline_unattended(
 
 
 def header_directives(item: BenchItem) -> str:
-    """문제 헤더의 전처리 줄(`define, `include, `timescale). rtl-factory가 방출하는 Block Top 파일에 그대로 넣는다 (Run.directives).
-    채점기는 후보를 고치지 않는다: 매크로 정의는 생성 쪽이 넣어야 한다 (단독 생성도 같은 조건)."""
+    """Preprocessor lines of the problem header (`define, `include, `timescale). They go as is into the Block Top file rtl-factory emits (Run.directives).
+    The grader does not fix candidates: macro definitions must be provided by the generator (same condition as standalone generation)."""
     return env_fix.header_lines(item, _read_header_text(item.header_sv))
 
 
 def extract_candidate_rtl(run_dir: Path, candidate_idx: int, out_rtl_dir: Path, cells: list[Path] | None = None,
                           directives: str = "") -> list[Path] | None:
-    """후보 k(c0, c1 등)의 모든 모듈 IR을 모아 SV 파일로 방출한다. directives는 Block Top 파일 끝에 붙인다."""
+    """Collect all module IR of candidate k (c0, c1, etc.) and emit SV files. directives are appended to the Block Top file."""
     run_dir = Path(run_dir)
     st_path = run_dir / "state.json"
     if not st_path.exists():
@@ -226,7 +226,7 @@ def extract_candidate_rtl(run_dir: Path, candidate_idx: int, out_rtl_dir: Path, 
 
 
 def _prepare_iverilog_tb(item: BenchItem, tb_src_files: list[Path], eval_dir: Path) -> list[Path]:
-    """외부 testbench.v 실행에 필요한 보조 데이터 파일(.txt, .dat, .hex, .mem)을 복사하고 iverilog -g2012 호환성을 보정한다."""
+    """Copy the auxiliary data files (.txt, .dat, .hex, .mem) needed by the external testbench.v and adjust for iverilog -g2012 compatibility."""
     local_tbs: list[Path] = []
     for tb_src in tb_src_files:
         for aux in tb_src.parent.iterdir():
@@ -256,7 +256,7 @@ TB_FILE_CHARS = 8000
 
 
 def external_tb_files(item: BenchItem) -> dict[str, str]:
-    """Repair에 주는 외부 TB 원문과 기대값 파일 (채점에 쓴 보정을 거친 것). 정답 RTL은 넣지 않는다. 파일마다 앞부분만 자른다."""
+    """External TB source and expected value files given to Repair (after the adjustments used for grading). The reference RTL is not included. Only the head of each file is kept."""
     if not has_external_tb(item):
         return {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -266,16 +266,16 @@ def external_tb_files(item: BenchItem) -> dict[str, str]:
 
 
 def has_external_tb(item: BenchItem) -> bool:
-    """외부 채점 결과를 근거로 Repair·SPEC 보정을 할 수 있는 문제: RTLLM(iverilog TB), RealBench(Verilator TB), CVDP(cocotb 테스트),
-    ChipVerilog(자체 검사 TB, 또는 등가로만 채점하는 문제는 정답과 같은 무작위 입력으로 돌린 반례 `counterexample.log`).
-    정답 코드는 어느 경우에도 주지 않는다."""
+    """Problems where external grading results can support Repair and SPEC correction: RTLLM (iverilog TB), RealBench (Verilator TB), CVDP (cocotb tests),
+    ChipVerilog (self-checking TB, or for equivalence-only problems a counterexample `counterexample.log` from running the same random inputs as the reference).
+    The reference code is never given."""
     if item.eval.kind in ("iverilog", "realbench", "cvdp"):
         return True
     return item.eval.kind == "chipverilog" and bool(item.reference_rtl)
 
 
 def evaluate_rtl(item: BenchItem, sv_files: list[Path], eval_dir: Path) -> dict[str, Any]:
-    """외부 채점 결과에 실패 원인(env_fix.failure_cause)을 cause로 붙인다."""
+    """Attach the failure cause (env_fix.failure_cause) to the external grading result as cause."""
     r = _evaluate_rtl(item, sv_files, eval_dir)
     if not r.get("ok"):
         r["cause"] = env_fix.failure_cause(item, r, compile_log(eval_dir), _read_header_text(item.header_sv))
@@ -288,7 +288,7 @@ def compile_log(eval_dir: Path) -> str:
 
 
 def _evaluate_rtl(item: BenchItem, sv_files: list[Path], eval_dir: Path) -> dict[str, Any]:
-    """방출된 후보 SV 파일들을 외부 테스트벤치(iverilog) 또는 Yosys LEC로 채점한다."""
+    """Grade the emitted candidate SV files with the external testbench (iverilog) or Yosys LEC."""
     eval_dir = Path(eval_dir).resolve()
     eval_dir.mkdir(parents=True, exist_ok=True)
     kind = item.eval.kind
@@ -369,7 +369,7 @@ def _evaluate_rtl(item: BenchItem, sv_files: list[Path], eval_dir: Path) -> dict
 
 
 def evaluate_ppa(sv_files: list[Path], top: str, ppa_dir: Path) -> dict[str, Any]:
-    """Yosys 합성(셀 개수) 및 조합 루프 검사를 수행한다 (department/bin/eda synth & comb 동등 기능)."""
+    """Run Yosys synthesis (cell count) and a combinational loop check (equivalent of department/bin/eda synth & comb)."""
     ppa_dir = Path(ppa_dir).resolve()
     ppa_dir.mkdir(parents=True, exist_ok=True)
     if not shutil.which("yosys"):
@@ -382,7 +382,7 @@ def evaluate_ppa(sv_files: list[Path], top: str, ppa_dir: Path) -> dict[str, Any
     script = f"read_verilog -sv {sv_str}; synth -flatten -top {top}; tee -o {stat_file} stat; write_json {json_file}"
     try:
         p = subprocess.run(["yosys", "-q", "-l", str(log_file), "-p", script], capture_output=True, text=True, timeout=120)
-    except subprocess.TimeoutExpired:   # 면적 측정 실패는 채점과 무관하다. 올리면 벤치 전체가 멈춘다
+    except subprocess.TimeoutExpired:   # an area measurement failure is unrelated to grading. Raising it would stop the whole bench
         return {"synth_ok": False, "error": "yosys 시간 초과"}
     if p.returncode != 0 or not stat_file.exists():
         return {"synth_ok": False, "returncode": p.returncode}
@@ -391,7 +391,7 @@ def evaluate_ppa(sv_files: list[Path], top: str, ppa_dir: Path) -> dict[str, Any
     m_cells = re.findall(r"(\d+)\s+cells", stat_text)
     cells_count = int(m_cells[-1]) if m_cells else 0
 
-    # 조합 루프 검사
+    # combinational loop check
     comb_loops_count = 0
     if json_file.exists():
         mod = json.loads(json_file.read_text(encoding="utf-8")).get("modules", {}).get(top, {})
@@ -404,7 +404,7 @@ def evaluate_ppa(sv_files: list[Path], top: str, ppa_dir: Path) -> dict[str, Any
             outs = [b for pname, bs in c.get("connections", {}).items() if dirs.get(pname) == "output" for b in bs if isinstance(b, int)]
             for i in ins:
                 succ.setdefault(i, set()).update(outs)
-        # 자기 루프 또는 크기 2 이상 강연결 요소 확인
+        # look for self-loops or strongly connected components of size 2 or more
         index: dict[int, int] = {}
         low: dict[int, int] = {}
         on: set[int] = set()
@@ -459,7 +459,7 @@ def run_spec_item(
     isolate: bool = True,
     resume: bool = False,
 ) -> BenchResult:
-    """단일 벤치마크 문제의 입력 변환(to_spec: L1 추출 → SpecWriter → spec_gate 검증)만 수행한다."""
+    """Only the input conversion of one benchmark problem (to_spec: L1 extraction → SpecWriter → spec_gate verification)."""
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     res_file = out_dir / "bench_result.json"
@@ -518,9 +518,9 @@ def run_bench_item(
     skip_verifier: bool = False,
     co_verify: bool = True,
 ) -> BenchResult:
-    """단일 벤치마크 문제를 입력 변환(to_spec) → 무인 파이프라인 실행(Run) → 후보별 외부 채점 및 PPA 측정까지 수행한다.
-    co_verify=True이면 E2 검증 단계에서 내부 Verifier와 외부 TB를 동시 검증하고, 외부 TB 결과를 우선하여 불일치를 조정한다.
-    외부 TB를 통과해 선택된 후보가 없으면 외부 TB 결과로 SPEC을 고쳐 ext_fix_rounds번까지 다시 돌린다 (ext_fix.py)."""
+    """One benchmark problem from input conversion (to_spec) → unattended pipeline run (Run) → external grading and PPA per candidate.
+    With co_verify=True the internal Verifiers and the external TB verify together at E2, and mismatches are resolved in favor of the external TB.
+    If no candidate passing the external TB is chosen, the SPEC is corrected from the external TB results and rerun up to ext_fix_rounds times (ext_fix.py)."""
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     res_file = out_dir / "bench_result.json"
@@ -536,7 +536,7 @@ def run_bench_item(
         ext_spec_dir = Path(spec_dir).resolve() / item.id / "spec"
         if (ext_spec_dir / "spec.md").exists():
             shutil.copytree(ext_spec_dir, out_dir / "spec", dirs_exist_ok=True)
-            # 헤더 추출이 바뀐 뒤 쓴 SPEC이 아니면 (예: 파라미터가 빠진 2~4절) 버리고 새로 쓴다
+            # discard and rewrite a SPEC not written after the header extraction changed (for example sections 2-4 missing a parameter)
             ensure_header(item, out_dir / "spec", roles, isolate=isolate)
             top_l1, _, _ = extract_header_l1(item, out_dir / "spec" / "l1_extract")
             if stale := spec_writer.gate(spec_path, top_l1):
@@ -562,7 +562,7 @@ def run_bench_item(
             res_file.write_text(json.dumps(res.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
             return res
         except (RuntimeError, SourceError) as exc:
-            # 헤더 추출(R1/R2) 실패: 이 문제만 SPEC 실패로 남긴다. 올리면 병렬 실행의 결과 집계가 멈춘다
+            # header extraction (R1/R2) failure: only this problem stays as a SPEC failure. Raising it would stop result aggregation of the parallel run
             spec_out, spec_errs, spec_agent_runs = None, [f"헤더 추출 실패: {exc}"[:1000]], 0
         if spec_out is None or spec_errs:
             res = BenchResult(
@@ -601,9 +601,9 @@ def run_bench_item(
     first = run_and_score(item, out_dir / "run", out_dir / "eval", spec_path, roles, cells, **opts)
     agent_runs = spec_agent_runs + int(first["rep"].get("agent_runs", 0))
 
-    # 외부 TB 보정: 첫 결과(pass@1)는 그대로 두고, 고친 결과는 ext_fix에 따로 남긴다.
-    # 먼저 SPEC 미정의 동작이 원인일 수 있으면 같은 SPEC으로 Repair가 외부 TB 증거를 보고 고치고(ext_repair),
-    # 그래도 안 되면 외부 TB 결과로 SPEC을 고쳐 다시 돌린다(ext1..).
+    # external TB correction: the first result (pass@1) stays as is, and corrected results are kept separately in ext_fix.
+    # first, if SPEC-undefined behavior may be the cause, Repair fixes with external TB evidence on the same SPEC (ext_repair),
+    # and if that fails, the SPEC is corrected from the external TB results and rerun (ext1..).
     rounds: list[dict[str, Any]] = []
     status = first["rep"].get("status", "failed")
     last, cur_spec, last_round = first, spec_path, None
@@ -623,7 +623,7 @@ def run_bench_item(
             break
         trigger = ext_fix_trigger(item, last)
         if trigger is None or (prev is not None and sim_timed_out(prev) and sim_timed_out(last)):
-            break   # 시뮬레이션 시간 초과가 두 번 이어지면 더 고치지 않는다
+            break   # stop fixing after two simulation timeouts in a row
         prev = last
         rdir = out_dir / f"ext{n}"
         try:
@@ -678,9 +678,9 @@ def run_bench_item(
 
 
 def _grading_defects(scored: dict[str, Any]) -> list[str]:
-    """채점 기준 자체의 결함: 공식 도구가 정답의 하위 모듈을 자체 스텁으로 바꿔 채점한 경우 (ChipVerilog or1200_sb의
-    or1200_sb_fifo: 데이터셋에 원본이 없어 4단 FIFO 대신 1단 스텁). 정답이 원본과 다르므로 사람이 집계에서 가려야 한다.
-    experiments/bench/patches/의 원본 복원 파일을 데이터셋에 넣으면 스텁 없이 채점된다."""
+    """Defect of the grading criterion itself: the official tool graded with its own stub in place of a submodule of the reference (ChipVerilog or1200_sb
+    or1200_sb_fifo: the original is missing from the dataset, so a 1-stage stub replaces a 4-stage FIFO). The reference differs from the original, so a person must exclude it from totals.
+    Putting the restored original from experiments/bench/patches/ into the dataset grades without stubs."""
     stubs = sorted({m for c in scored["candidates"].values() for m in (c["bench_eval"].get("stub_modules") or [])})
     return [f"채점 결함: 공식 도구가 정답의 하위 모듈 {stubs}을(를) 데이터셋에 원본이 없어 자체 스텁으로 대체해 채점함. "
             "정답이 원본 설계와 다르다. 집계에서 가리거나 experiments/bench/patches의 원본을 데이터셋에 복원할 것"] if stubs else []
@@ -697,8 +697,8 @@ SPEC_ALARM_RE = re.compile(r"^-\s*Q-\d+\s*(\[(?:LESSON|SPEC 재검토 알람)\]\
 
 
 def _lessons(out_dir: Path) -> list[str]:
-    """헤더 추출(extract_header_l1)이 notes.json에 남긴 LESSON과, SPEC 작성자가 10절에 남긴 `[LESSON]`·`[SPEC 재검토 알람]` 줄.
-    notes의 LESSON은 SPEC에 `[LESSON]`으로 복사되므로 같은 문장은 하나로 합친다."""
+    """LESSONs left in notes.json by header extraction (extract_header_l1) and `[LESSON]` and `[SPEC 재검토 알람]` lines left in section 10 by the SPEC writer.
+    A LESSON in notes is copied into the SPEC as `[LESSON]`, so identical sentences are merged."""
     out_dir = Path(out_dir)
     f = out_dir / "spec" / "l1_extract" / "notes.json"
     found: list[str] = json.loads(f.read_text(encoding="utf-8")).get("lessons", []) if f.exists() else []
@@ -717,7 +717,7 @@ def _lessons(out_dir: Path) -> list[str]:
 
 
 def add_usage(*parts: dict[str, Any]) -> dict[str, Any]:
-    """토큰 사용량 dict들을 더한다. 사용량을 낸 에이전트 실행 수를 `runs_with_usage`로 센다."""
+    """Add token usage dicts. The number of agent runs that reported usage is counted as `runs_with_usage`."""
     out: dict[str, Any] = {}
     for u in parts:
         for k, v in (u or {}).items():
@@ -726,13 +726,13 @@ def add_usage(*parts: dict[str, Any]) -> dict[str, Any]:
 
 
 def task_usage(res: TaskResult | dict | None) -> dict[str, Any]:
-    """작업 하나(재시도 포함)의 토큰 사용량."""
+    """Token usage of one task (including retries)."""
     runs = (res.get("runs") if isinstance(res, dict) else getattr(res, "runs", None)) or []
     return add_usage(*[{**r["usage"], "runs_with_usage": 1} for r in runs if r.get("usage")])
 
 
 def dir_usage(root: Path) -> dict[str, Any]:
-    """실행 디렉터리들(`<root>/**/tasks/*.json`, 파이프라인 Run이 남기는 작업 기록)의 토큰 사용량 합계."""
+    """Total token usage of run directories (`<root>/**/tasks/*.json`, the task records left by the pipeline Run)."""
     parts = []
     for f in sorted(Path(root).rglob("tasks/*.json")):
         try:
@@ -746,8 +746,8 @@ def run_and_score(item: BenchItem, run_dir: Path, eval_root: Path, spec_path: Pa
                   cells: list[Path], isolate: bool = True, auto_approve: bool = True, max_auto_approves: int = 3,
                   max_arch_revisions: int = 1, max_modules: int | None = None, skip_verifier: bool = False,
                   co_verify: bool = True, seed: dict[str, Any] | None = None) -> dict[str, Any]:
-    """무인 파이프라인 실행(Run) → 후보별 외부 채점 및 PPA 측정 → golden 선택.
-    co_verify면 내부 Verifier와 외부 TB를 E2에서 실시간 동시 검증하고, skip_verifier면 외부 TB만 E2 검증으로 실행한다."""
+    """Unattended pipeline run (Run) → external grading and PPA per candidate → golden selection.
+    With co_verify the internal Verifiers and the external TB verify together at E2; with skip_verifier only the external TB runs as E2 verification."""
     tb_files = external_tb_files(item)
 
     def ext_tb_fn(sv_files, _top, eval_dir):
@@ -784,7 +784,7 @@ def run_and_score(item: BenchItem, run_dir: Path, eval_root: Path, spec_path: Pa
     num_cands = roles.counts.get("author", 1)
     candidates_info: dict[str, dict[str, Any]] = {}
 
-    # 후보별(c0, c1 등) 파이프라인 상태 및 외부 TB 채점
+    # pipeline state and external TB grading per candidate (c0, c1, etc.)
     for k in range(num_cands):
         ckey = f"c{k}"
         lang = langs[k % len(langs)]
@@ -814,7 +814,7 @@ def run_and_score(item: BenchItem, run_dir: Path, eval_root: Path, spec_path: Pa
             "ppa": ppa_info,
         }
 
-    # 선택된 후보(chosen)의 외부 채점 및 PPA
+    # external grading and PPA of the chosen candidate
     chosen = rep.get("chosen")
     bench_pass_chosen = False
     ppa_chosen = None
@@ -844,8 +844,8 @@ def run_and_score(item: BenchItem, run_dir: Path, eval_root: Path, spec_path: Pa
 
 
 def select_golden(rep: dict[str, Any], candidates_info: dict[str, dict[str, Any]], bench_pass_chosen: bool) -> dict[str, Any] | None:
-    """최종 후보(golden). 파이프라인이 고른 후보가 외부 TB를 통과하면 그것. 아니면 외부 TB가 채점 기준이므로 통과한 후보 가운데
-    파이프라인 통과 후보, 그다음 Repair가 적은 후보를 고른다 (내부 테스트 불일치나 Repair 상한으로 못 고른 경우). 없으면 None."""
+    """Final candidate (golden). The candidate chosen by the pipeline if it passes the external TB. Otherwise, since the external TB is the grading criterion, among passing candidates
+    the one that passed the pipeline, then the one with fewer Repairs (when the choice failed because of internal test mismatch or the Repair limit). None if there is none."""
     if bench_pass_chosen:
         idx = set(rep["chosen"].values())
         return {"chosen": rep.get("chosen"), "by": "pipeline", "candidate": next(iter(idx)) if len(idx) == 1 else None}
@@ -858,8 +858,8 @@ def select_golden(rep: dict[str, Any], candidates_info: dict[str, dict[str, Any]
 
 
 def repair_trigger(item: BenchItem, scored: dict[str, Any]) -> int | None:
-    """외부 Repair 회차를 돌릴 조건: 외부 TB(iverilog, chipverilog) 채점에서 통과한 후보가 없고, SPEC에 미정의 동작이 있어
-    그 입력에서 실패했을 수 있으며, 들여올 후보가 있음. 조건이 맞으면 들여올 후보 번호."""
+    """Condition for running an external Repair round: no candidate passed external TB (iverilog, chipverilog) grading, the SPEC has undefined behavior
+    so the failure may come from those inputs, and there is a candidate to bring in. Returns the candidate number to bring in if so."""
     if not has_external_tb(item) or scored.get("golden_pass") or scored["rep"].get("sim_model") \
             or scored["rep"].get("status") == "paused_quota" or not spec_gaps(scored):
         return None
@@ -867,13 +867,13 @@ def repair_trigger(item: BenchItem, scored: dict[str, Any]) -> int | None:
 
 
 def seed_candidate(scored: dict[str, Any]) -> int | None:
-    """외부 Repair 회차에 들여올 후보: 파이프라인을 통과한 후보 중 Repair가 적은 것, 없으면 외부 채점까지 간 후보."""
+    """Candidate to bring into the external Repair round: the one with fewest Repairs among those passing the pipeline, else one that reached external grading."""
     cands = [(not c["pipeline_ok"], c["repairs"], int(k[1:])) for k, c in scored["candidates"].items() if c["bench_eval"].get("stage")]
     return min(cands)[2] if cands else None
 
 
 def spec_gaps(scored: dict[str, Any]) -> list[str]:
-    """첫 실행이 남긴 SPEC 미정의 동작: SPEC 검사의 UNDEFINED 항목과 Architect의 spec_gap 가정 (Run.spec_gaps와 같은 기준)."""
+    """SPEC-undefined behavior left by the first run: UNDEFINED items of the SPEC check and spec_gap assumptions of the Architect (same criterion as Run.spec_gaps)."""
     rep = scored["rep"]
     gaps = [r["message"] for r in rep.get("review", []) if r.get("code") == "UNDEFINED"]
     gaps += [r["message"] for r in rep.get("review", []) if r.get("code") == "ASSUMPTION" and "spec_gap" in r["message"][:60]]
@@ -886,16 +886,16 @@ def sim_timed_out(scored: dict[str, Any]) -> bool:
 
 
 def ext_fix_trigger(item: BenchItem, scored: dict[str, Any]) -> str | None:
-    """외부 TB 보정이 필요한 경우: 외부 TB를 통과한 후보가 없음(external_fail) 또는 통과한 후보를 파이프라인이 고르지 못함(internal_mismatch).
-    외부 TB가 없는 채점(등가만, LEC)이거나, 채점까지 간 후보가 없거나(근거가 없음), 할당량으로 멈췄으면 하지 않는다."""
+    """When external TB correction is needed: no candidate passed the external TB (external_fail), or the pipeline failed to choose a passing candidate (internal_mismatch).
+    Not done if grading has no external TB (equivalence only, LEC), no candidate reached grading (no evidence), or the run stopped on quota."""
     if not has_external_tb(item) or scored["bench_pass_chosen"] or scored.get("golden_pass") \
             or scored["rep"].get("status") == "paused_quota":
         return None
     evals = [c["bench_eval"] for c in scored["candidates"].values()]
     if evals and all(e.get("status") in ("equivalence_timeout", "reference_fail") for e in evals):
-        return None   # 채점 도구가 판정하지 못함: SPEC을 고쳐도 판정이 생기지 않는다
+        return None   # the grading tool could not decide: fixing the SPEC would not produce a verdict
     if evals and all(e.get("cause") in ("submission", "grading") for e in evals):
-        return None   # 설계가 아니라 환경 문제: SPEC 수정 대상이 아니다
+        return None   # an environment problem, not the design: not a target of SPEC correction
     if scored["bench_pass_any"]:
         return "internal_mismatch"
     if any(c["bench_eval"].get("stage") for c in scored["candidates"].values()):
@@ -905,7 +905,7 @@ def ext_fix_trigger(item: BenchItem, scored: dict[str, Any]) -> str | None:
 
 def _ext_fix_spec(item: BenchItem, rdir: Path, trigger: str, spec_path: Path, out_dir: Path, scored: dict[str, Any],
                   roles: roles_mod.Roles, isolate: bool) -> tuple[Path | None, list[dict], list[str], int]:
-    """외부 TB 결과로 SPEC을 고친다. 이미 고친 SPEC이 있으면(재개) 다시 만들지 않는다."""
+    """Correct the SPEC from external TB results. A SPEC already corrected (resume) is not regenerated."""
     done = rdir / "spec" / "spec.md"
     if done.exists():
         cj = rdir / "spec" / "changes.json"
@@ -914,7 +914,7 @@ def _ext_fix_spec(item: BenchItem, rdir: Path, trigger: str, spec_path: Path, ou
     if (l1_dir / "top.l1.json").exists():
         top_l1 = json.loads((l1_dir / "top.l1.json").read_text(encoding="utf-8"))
         tables = (l1_dir / "tables.md").read_text(encoding="utf-8")
-    else:   # --spec-dir로 받은 SPEC에 추출 결과가 없을 때
+    else:   # when the SPEC received through --spec-dir has no extraction result
         top_l1, tables, _ = extract_header_l1(item, rdir / "l1_extract")
         l1_dir = rdir / "l1_extract"
     header_text = (l1_dir / "header.sv").read_text(encoding="utf-8")
@@ -923,8 +923,8 @@ def _ext_fix_spec(item: BenchItem, rdir: Path, trigger: str, spec_path: Path, ou
     for ck, c in scored["candidates"].items():
         if not c["bench_eval"].get("stage"):
             continue
-        # 로그: RTLLM은 eval/<c>/tb/ 바로 아래, ChipVerilog 공식 도구는 result_root/rtlf/<모듈>/<모듈>_t1/ 아래
-        # equivalence.log 원문은 Yosys reference_precheck의 정답 RTL 호스트 경로 유출을 막기 위해 제외 (요약은 result.json 및 counterexample.log에 포함됨)
+        # logs: RTLLM directly under eval/<c>/tb/, the ChipVerilog official tool under result_root/rtlf/<module>/<module>_t1/
+        # the raw equivalence.log is excluded to stop the reference RTL host path of the Yosys reference_precheck from leaking (the summary is in result.json and counterexample.log)
         logs = [f for name in ("compile.log", "sim.log", "mismatch_trace.log", "counterexample.log")
                 for f in sorted((eval_root / ck / "tb").rglob(name)) if "trace" not in f.parent.name][:6]
         cands[ck] = {"rtl": sorted((eval_root / ck / "rtl").glob("*.sv")),
@@ -940,7 +940,7 @@ def _ext_fix_spec(item: BenchItem, rdir: Path, trigger: str, spec_path: Path, ou
 
 
 def _strip_code_fences(text: str) -> str:
-    """에이전트가 마크다운 코드 펜스(```verilog ... ```)를 포함해 출력한 경우 순수 코드만 추출한다."""
+    """If the agent output includes a Markdown code fence (```verilog ... ```), extract only the code."""
     m = re.findall(r"```(?:systemverilog|verilog|sv|v)?\s*\n([\s\S]*?)```", text, re.I)
     if m:
         return "\n\n".join(x.strip() for x in m) + "\n"
@@ -954,7 +954,7 @@ def run_standalone_item(
     isolate: bool = True,
     resume: bool = False,
 ) -> BenchResult:
-    """하니스 없이 동일 코딩 에이전트/모델 단독으로 Verilog/SV를 직접 생성하게 하고 외부 테스트벤치 및 PPA로 채점한다."""
+    """Have the same coding agent/model generate Verilog/SV directly without the harness and grade with the external testbench and PPA."""
     import hashlib
 
     out_dir = Path(out_dir).resolve()

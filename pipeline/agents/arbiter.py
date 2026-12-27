@@ -1,10 +1,10 @@
-"""Arbiter 에이전트: RTL과 참조 모델(테스트)이 다를 때 어느 쪽이 SPEC과 맞는지 판정한다.
+"""Arbiter agent: when the RTL and the reference model (test) differ, judge which one agrees with the SPEC.
 
-볼 수 있는 것: SPEC, 불일치 리포트(첫 불일치의 기댓값과 실제값, 트레이스, 관련 SPEC 구절), 테스트 파일(모델과 시나리오).
-RTL과 IR은 보지 않는다 (판정 기준은 SPEC).
-쓸 수 있는 것: `out/verdict.json`.
-판정: rtl_wrong(RTL을 Repair로), test_wrong(기댓값 수정안, 사람 승인 필요), spec_ambiguous(검토 항목, 작성자에게 질문).
-Repair가 L1 변경을 요청한 실패도 판정한다 (`repair_claim`). 이때 rtl_wrong이면 L1 변경 요청이 그대로 사람에게 간다.
+What it can see: SPEC, mismatch report (expected and actual values of the first mismatch, trace, related SPEC passages), test files (model and scenarios).
+It does not see RTL or IR (the SPEC is the criterion).
+What it can write: `out/verdict.json`.
+Verdicts: rtl_wrong (RTL goes to Repair), test_wrong (proposed expected value fix, needs human approval), spec_ambiguous (review item, question to the author).
+Failures where Repair requested an L1 change are judged too (`repair_claim`). If rtl_wrong then, the L1 change request goes to a person as is.
 """
 from __future__ import annotations
 

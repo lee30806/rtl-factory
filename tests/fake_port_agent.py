@@ -1,9 +1,9 @@
-"""P11 실행기 시험용 가짜 coding agent. 작업 디렉터리의 입력 파일로 역할을 알아낸다.
+"""Fake coding agent for testing the P11 runner. Determines the role from the input files of the work directory.
 
-- Porter(draft.json): FAKE_PORTED/<모듈>.ir.json을 out/에 쓴다. FAKE_BAD_FIRST="옛=>새"면 첫 시도(prev.ir.json 없음)는
-  body의 글자를 바꾼 IR을 쓴다 (R4가 원본과 다르다고 판정하게).
-- SpecWriter(tables.md): FAKE_SPEC_BASE의 2~4절을 tables.md로 바꿔 out/spec.md에 쓴다. 고치기(spec_prev.md)면 5절에 요구사항을 하나 더한다.
-- Arbiter(r6.json): spec_gap 판정.
+- Porter(draft.json): write FAKE_PORTED/<module>.ir.json to out/. With FAKE_BAD_FIRST="old=>new" the first attempt (no prev.ir.json) writes
+  an IR with the body text changed (so R4 judges it differs from the original).
+- SpecWriter(tables.md): replace sections 2-4 of FAKE_SPEC_BASE with tables.md and write out/spec.md. A fix (spec_prev.md) adds one requirement to section 5.
+- Arbiter(r6.json): spec_gap verdict.
 """
 import json
 import os
@@ -25,10 +25,10 @@ if (cwd / "draft.json").exists():
         assert old in text, old
         text = text.replace(old, new, 1)
     ir = json.loads(text)
-    ir["domains"] = draft["domains"]   # R2에서 확정한 주파수와 관계 (실제 Porter도 초안 L1을 그대로 둠)
+    ir["domains"] = draft["domains"]   # frequencies and relations confirmed in R2 (the real Porter also keeps the draft L1)
     (out / f"{name}.ir.json").write_text(json.dumps(ir))
 elif (cwd / "tables.md").exists():
-    assert (cwd / "ref" / "ref.json").exists()   # refsim용 원본 묶음
+    assert (cwd / "ref" / "ref.json").exists()   # original bundle for refsim
     base = Path(os.environ["FAKE_SPEC_BASE"]).read_text()
     tables = (cwd / "tables.md").read_text()
     head, rest = base.split("\n## 2.", 1)

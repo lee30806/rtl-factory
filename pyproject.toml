@@ -5,21 +5,21 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "rtl-factory"
 version = "0.1.0"
-description = "IR 기반 RTL 생성과 원본 RTL → IR·SPEC 변환"
+description = "IR-based RTL generation and original RTL → IR/SPEC conversion"
 requires-python = ">=3.11"
 dependencies = [
-    "pyslang==10.0.0",      # 구문 트리 API가 판마다 바뀌므로 고정
+    "pyslang==10.0.0",      # pinned because the syntax tree API changes between versions
     "jsonschema>=4.26",
-    "cocotb>=2.1,<3",       # Verilator 5.052와 함께 확인
+    "cocotb>=2.1,<3",       # confirmed with Verilator 5.052
 ]
 
 [project.optional-dependencies]
-# SPEC 입력: PDF 그림·WaveJSON 추출, 레지스터 맵 xlsx
+# SPEC inputs: PDF figure and WaveJSON extraction, register map xlsx
 spec = [
     "pymupdf>=1.28",
     "openpyxl>=3.1",
 ]
-# tests/golden 원본 테스트벤치
+# original testbenches of tests/golden
 golden = [
     "cocotb-test>=0.3",
     "cocotbext-axi>=0.1.28",
@@ -31,7 +31,7 @@ dev = [
 ]
 
 [project.scripts]
-rtlf = "pipeline.cli:main"   # schema, config, 예시 IR을 저장소에서 찾으므로 editable 설치(pip install -e .)로 쓴다
+rtlf = "pipeline.cli:main"   # schema, config and example IR are found in the repository, so use an editable install (pip install -e .)
 
 [tool.setuptools.packages.find]
 include = ["pipeline*"]

@@ -1,4 +1,4 @@
-"""P11 원본 RTL에서 IR과 SPEC 만들기: 결정론 부분 (R1 추출, R2 요청과 반영, R5 SPEC 표, 게이트). 시뮬레이션 없음."""
+"""P11 building IR and SPEC from original RTL: deterministic parts (R1 extraction, R2 requests and application, R5 SPEC tables, gate). No simulation."""
 import json
 from pathlib import Path
 
@@ -23,14 +23,14 @@ def _golden(blk: str):
     top = "uart" if blk == "uart" else g["runs"][0]["top"]
     params = {k: str(v) for k, v in g.get("upstream_params", {}).get(top, {}).items()}
     files = [G / blk / f for f in g["upstream_rtl"]]
-    if blk == "uart":   # 하위 모듈 먼저
+    if blk == "uart":   # child module first
         files = sorted(files, key=lambda f: f.name != "uart_tx.v" and f.name != "uart_rx.v")
     return Extractor(Design(Inputs(files, top, params))).run()
 
 
 @pytest.mark.parametrize("blk", ["uart", "axis_adapter", "axis_cobs_decode"])
 def test_r1_l1_matches_hand_ported_golden(blk):
-    """원본에서 뽑은 L1이 P1에서 손으로 옮긴 golden IR의 L1과 같다 (주파수와 도메인 관계는 R2에서 채움)."""
+    """L1 extracted from the original equals the L1 of the golden IR hand-ported in P1 (frequencies and domain relations filled in R2)."""
     res = _golden(blk)
     assert not res["rejects"]
     for name, m in res["modules"].items():
@@ -50,7 +50,7 @@ def test_r1_async_fifo_domains_and_reviews():
     assert [(d["name"], d["clock"], d["reset"]["port"], d["reset"]["async"]) for d in ir["domains"]] == \
         [("s", "s_clk", "s_rst", False), ("m", "m_clk", "m_rst", False)]
     assert [p.get("bundle") for p in ir["ports"][:2]] == ["s_axis", "m_axis"]
-    assert not res["rejects"]   # 리셋 동기화 플롭도 동기 리셋으로 고친 원본 (한 설계의 리셋은 한 방식)
+    assert not res["rejects"]   # an original whose reset synchronizer flops were also made synchronous reset (one reset style per design)
     kinds = {r["kind"] for r in res["reviews"]}
     assert {"unused_param", "reset_at_end"} <= kinds
     assert "PAUSE_ENABLE" not in [p["name"] for p in ir["params"]]
@@ -65,22 +65,22 @@ def test_r1_mixed_verilog_sv_sources():
     res = _mixed()
     assert not res["rejects"], res["rejects"]
     acc, top = res["modules"]["acc"], res["modules"]["mix_top"]
-    # SV 예약어 포트 이름은 바꾸고, 부모 연결도 바꾼 이름을 쓴다
+    # SV reserved word port names are renamed, and parent connections use the new names
     assert acc.renames == {"logic": "logic_"}
     assert [p["name"] for p in acc.ir["ports"]] == ["logic_", "en", "sum"]
     assert acc.ir["ports"][0]["type"] == "logic [DW-1:0]"
     assert any(c["to"] == "u_acc_0.logic_" for c in top.ir["connections"])
-    # 매크로와 package 상수는 localparam, 헤더의 parameter는 모듈 파라미터
+    # macros and package constants become localparam, header parameters become module parameters
     p = {x["name"]: x for x in acc.ir["params"]}
     assert p["DW"] == {"name": "DW", "type": "int", "default": "8", "local": True} and p["INIT"]["default"] == "0"
     assert {x["name"]: x["default"] for x in top.ir["params"]}["K"] == "3"
-    # generate for는 인스턴스로 펼치고 genvar 바인딩은 값으로, defparam은 인스턴스 파라미터로
+    # generate for unrolls into instances, genvar bindings as values, defparam as instance parameters
     inst = {i["name"]: i.get("params") for i in top.ir["instances"]}
     assert inst == {"u_acc_0": {"INIT": "0"}, "u_acc_1": {"INIT": "6"}, "u_extra": {"INIT": "5"}}
-    # 배열 원소 연결은 Porter가 마무리
+    # array element connections are completed by the Porter
     assert {(x["instance"], x["expr"]) for x in top.pending} == {("u_acc_0", "s[i]"), ("u_acc_1", "s[i]")}
     kinds = [r["kind"] for r in res["reviews"]]
-    assert "unused_param" in kinds and "rename" in kinds   # MODE는 generate 조건에서만 쓰여 지움
+    assert "unused_param" in kinds and "rename" in kinds   # MODE is used only in generate conditions, so removed
     assert "MODE" not in [x["name"] for x in top.ir["params"]]
     lib = {n: Module(m.ir) for n, m in res["modules"].items()}
     for n in lib:
@@ -91,7 +91,7 @@ def test_r1_ifdef_picks_branch_and_macro_order(tmp_path):
     a, b = _mixed(), _mixed({"USE_SUB": "1"})
     assert not a["rejects"] and not b["rejects"]
     files, incs, defs = read_filelist(FX / "mixed" / "files.f")
-    wrong = [files[2], files[0], files[1], files[3]]   # acc.v가 매크로 파일보다 앞
+    wrong = [files[2], files[0], files[1], files[3]]   # acc.v comes before the macro file
     with pytest.raises(SourceError) as e:
         Design(Inputs(wrong, "mix_top", {}, incs, defs))
     assert any(i["kind"] == "macro_order" and "defs.v" in i["message"] for i in e.value.items)
@@ -122,15 +122,15 @@ def test_r1_rejects(tmp_path):
     res = Extractor(Design(Inputs([f], "bad"))).run()
     kinds = {r["kind"] for r in res["rejects"]}
     assert "tristate_bus" in kinds
-    assert {"no_reset", "comb_module"} <= {r["kind"] for r in res["reviews"]}   # 리셋 없는 도메인, 조합 모듈은 옮김
+    assert {"no_reset", "comb_module"} <= {r["kind"] for r in res["reviews"]}   # domain without reset and combinational module are ported
     g = tmp_path / "neg.v"
     g.write_text("module neg(input clk, input rst, output reg q); always @(negedge clk) if (rst) q <= 0; else q <= ~q; endmodule\n")
-    res = Extractor(Design(Inputs([g], "neg"))).run()   # 하강 에지 클럭은 하강 에지 도메인으로 옮김
+    res = Extractor(Design(Inputs([g], "neg"))).run()   # a falling-edge clock is ported to a falling-edge domain
     assert not res["rejects"] and res["modules"]["neg"].ir["domains"][0]["edge"] == "neg"
 
 
 def test_r1_rejects_mixed_reset_styles(tmp_path):
-    """한 설계의 리셋은 모두 비동기이거나 모두 동기다. 모듈 안에서 섞여도, 모듈 사이에서 달라도 거부한다."""
+    """All resets of one design are asynchronous or all synchronous. Rejected whether mixed within a module or between modules."""
     f = tmp_path / "mix.v"
     f.write_text("module mix(input clk, input rst, input d, output reg a, output reg b);\n"
                  "  always @(posedge clk or posedge rst) if (rst) a <= 0; else a <= d;\n"
@@ -144,7 +144,7 @@ def test_r1_rejects_mixed_reset_styles(tmp_path):
                  "  always @(posedge clk or posedge rst) if (rst) r <= 0; else r <= q;\nendmodule\n")
     res = Extractor(Design(Inputs([g], "hier"))).run()
     assert "mixed_reset" in [r["kind"] for r in res["rejects"]]
-    h = tmp_path / "soft.v"   # 비동기 리셋 블록의 소프트 리셋은 추가 리셋으로 올리지 않음 (동작으로 남김)
+    h = tmp_path / "soft.v"   # a soft reset in an asynchronous-reset block is not promoted to extra reset (stays as behavior)
     h.write_text("module sr(input clk, input rst, input soft_rst, input d, output reg q);\n"
                  "  always @(posedge clk or posedge rst) if (rst) q <= 0; else if (soft_rst) q <= 0; else q <= d;\nendmodule\n")
     res = Extractor(Design(Inputs([h], "sr"))).run()
@@ -159,7 +159,7 @@ def test_tristate_ir_validator_and_emitter():
     text = emit(lib["pp_top"], lib).text
     assert "inout  wire [3:0] pad" in text and "assign pad = pad_oe ? pad_o : 'z;" in text and "assign pad_i = pad;" in text
     assert "assign sda = sda_oe ? '0 : 'z;" in emit(lib["od_top"], lib).text
-    # inout은 하위 모듈에 둘 수 없고, tristate는 하나만
+    # inout cannot be in a child module, and there is only one tristate
     bad = json.loads((FX / "inout" / "ported" / "pp_core.ir.json").read_text())
     bad["ports"].append({"name": "x", "dir": "inout", "type": "logic", "domain": "sys"})
     assert any("inout 포트는 top과 block_top에만" in str(i) for i in validate(Module(bad), {}))
@@ -252,7 +252,7 @@ def test_r1_comb_module_and_no_reset_domain():
 
 
 def test_comb_block_top_spec_and_harness_view(tmp_path):
-    """조합 Block Top: SPEC 2절의 "없음" 행은 도메인이 아니고, 표 왕복이 같으며, 하니스와 시뮬레이션 top은 가상 클럭 래퍼를 쓴다."""
+    """Combinational Block Top: the "없음" row of SPEC section 2 is not a domain, the table round trip matches, and harness and simulation top use the virtual clock wrapper."""
     from pipeline.spec.parse import load
     from pipeline.tb.gen import COMB_CLK, harness_config, pad_top, trace_names
 
@@ -275,7 +275,7 @@ def test_no_reset_domain_rules():
     bad["blocks"][0]["body"] = "s <= d;"
     bad["blocks"].append({"id": "k_q", "kind": "seq", "domain": "sys", "reads": ["s"], "writes": ["q"], "body": "q <= s;"})
     assert any("리셋 없는 도메인 sys의 레지스터에 리셋값" in str(i) for i in validate(Module(bad), {}))
-    # 리셋 있는 자식 도메인을 리셋 없는 부모 도메인에 연결할 수 없음
+    # a child domain with reset cannot be connected to a parent domain without reset
     top = json.loads((FX / "comb" / "ported" / "cr_top.ir.json").read_text())
     top["domains"] = [{"name": "sys", "clock": "clk", "edge": "pos"}]
     top["ports"][3].pop("reset")
@@ -286,7 +286,7 @@ def test_no_reset_domain_rules():
     top["connections"] = [c for c in top["connections"] if "u_pipe" not in c["from"] + c["to"]]
     lib = {"rs_core": Module(core), "dec": Module(json.loads((FX / "comb" / "ported" / "dec.ir.json").read_text()))}
     assert any("리셋 없는 도메인 sys에 연결함" in str(i) for i in validate(Module(top), lib))
-    # SPEC 2절: 리셋 포트 "없음" 왕복
+    # SPEC section 2: reset port "없음" round trip
     l1, _ = block_top_l1(parse("# pipe SPEC\n\n" + spec_tables.tables_md(pipe)))
     assert "reset" not in l1["domains"][0] and spec_tables.roundtrip_diff(pipe, l1) == []
 
@@ -319,7 +319,7 @@ def test_simcopy_moves_arrayed_defparam(tmp_path):
 
 
 def test_spec_writer_revise_gets_failed_test_stimuli(tmp_path):
-    """R6 고치기: 원본에서 실패한 Verifier 테스트의 자극을 `r6_stim/`으로 받고, refsim으로 다시 넣어 보라는 지시를 받는다."""
+    """R6 fix: receive the stimulus of the Verifier test that failed on the original as `r6_stim/`, with the instruction to feed it again with refsim."""
     prev = tmp_path / "spec_v0.md"
     prev.write_text("# m SPEC\n")
     st = tmp_path / "v0_t.json"
@@ -331,7 +331,7 @@ def test_spec_writer_revise_gets_failed_test_stimuli(tmp_path):
 
 
 def test_isolated_work_dirs_of_same_named_runs_do_not_collide(tmp_path):
-    """P11 R6의 재생성 실행은 블록마다 r6/regen_0이다. 동시에 돌아도 격리 작업 디렉터리가 겹치면 안 된다."""
+    """The regeneration run of P11 R6 is r6/regen_0 for every block. Isolated work directories must not overlap even when run at the same time."""
     from pipeline.scheduler.run import Run
     dirs = []
     for blk in ("a", "b"):
@@ -349,7 +349,7 @@ def _two_clock_cfg(mode="reset", joint=True):
 
 
 def test_r6_joint_reset_plan_overlaps_in_time():
-    """R6 함께 리셋: 모든 도메인의 리셋이 같은 시각 구간을 덮고, 가장 느린 클럭 4사이클 이상이며 프로브 전에 끝난다."""
+    """R6 joint reset: resets of all domains cover the same time span, at least 4 cycles of the slowest clock, ending before the probe."""
     from pipeline.tb.diffsim import INIT_RESET, make_plan
     plan = make_plan(_two_clock_cfg())
     groups = plan["reset_groups"]
@@ -358,11 +358,11 @@ def test_r6_joint_reset_plan_overlaps_in_time():
     for parts in groups:
         spans = {d: ((c0 + 0.5) * per[d], (c0 + n - 0.5) * per[d]) for d, c0, n in parts}
         assert all(n >= 4 for _, _, n in parts)
-        assert max(a for a, _ in spans.values()) <= min(b for _, b in spans.values())   # 시각 구간이 겹침
+        assert max(a for a, _ in spans.values()) <= min(b for _, b in spans.values())   # time spans overlap
         for d, c0, n in parts:
             assert plan["domains"][d]["reset"][c0:c0 + n] == [1] * n
             assert c0 + n < plan["probe_at"] - 100
-    for d, dp in plan["domains"].items():   # 그룹 밖 리셋은 처음 리셋뿐
+    for d, dp in plan["domains"].items():   # resets outside the group are only the initial one
         inside = {c for parts in groups for gd, c0, n in parts if gd == d for c in range(c0, c0 + n)}
         assert {c for c, v in enumerate(dp["reset"]) if v} == set(range(INIT_RESET)) | inside
     assert "reset_groups" not in make_plan(_two_clock_cfg(joint=False))
@@ -380,7 +380,7 @@ def test_r6_joint_reset_episodes_remove_whole_group():
     h = _two_clock_cfg()["harness"]
     assert any("함께 리셋" in x for x in describe(plan, h))
     d, c0, n = eps[0]["parts"][0]
-    p3 = truncate(plan, c0 + 1)   # 그룹 중간에서 자르면 그룹 전체를 지운다 (한쪽 리셋이 남지 않음)
+    p3 = truncate(plan, c0 + 1)   # cutting in the middle of a group removes the whole group (no one-sided reset remains)
     for gd, gc, gn in eps[0]["parts"]:
         assert 1 not in p3["domains"][gd]["reset"][gc:gc + gn]
 
@@ -397,7 +397,7 @@ def test_r6_compare_after_last_reset_only():
 
 
 def test_r6_compare_tail_count_follows_inputs_accepted():
-    """함께 리셋 비교: 입력을 더 받은 쪽이 같은 앞부분 뒤에 더 낸 것은 차이가 아니다. 덜 받고 더 내면 차이다."""
+    """Joint reset comparison: more produced after the same beginning by the side that received more is not a difference. Receiving less and producing more is."""
     from pipeline.tb.diffsim import compare
     a = {"outputs": {"o": [["m", 30, {"x": 1}]]}, "inputs": {"i": 1}, "reset_end": {"m": 9}}
     b = {"outputs": {"o": [["m", 30, {"x": 1}], ["m", 31, {"x": 2}]]}, "inputs": {"i": 2}, "reset_end": {"m": 9}}
@@ -407,13 +407,13 @@ def test_r6_compare_tail_count_follows_inputs_accepted():
     b["inputs"] = {"i": 2}
     a.pop("reset_end")
     assert compare(a, b)["kind"] == "count"
-    a["tail_tolerant"] = True   # steady 모드라도 리셋 도메인이 둘 이상이면 끝 개수 허용 (처음 리셋 뒤 ready 지연도 미정)
+    a["tail_tolerant"] = True   # even in steady mode, with two or more reset domains the end count is tolerated (ready latency after the initial reset is undefined too)
     assert compare(a, b) is None
 
 
 def test_r6_compare_skips_contiguous_extra_from_side_that_accepted_more():
-    """다중 리셋 도메인: 프로브 앞에서 입력 순서가 다른 위치에서 끊기면, 더 받은 쪽이 한 곳에 낸 항목은 차이가 아니다
-    (2026-10-23 P11 axis_async_fifo reset 시드 4). 받은 입력이 같거나 덜 받은 쪽이 더 냈으면 차이다."""
+    """Multiple reset domains: if the input order is cut at different positions before the probe, items the side that received more produced in one place are not a difference
+    (2026-10-23 P11 axis_async_fifo reset seed 4). If the side that received the same or less produced more, it is a difference."""
     from pipeline.tb.diffsim import compare
     o = lambda *xs: [["m", c, {"x": x}] for c, x in enumerate(xs)]
     a = {"outputs": {"o": o(1, 2, 9, 3, 4)}, "inputs": {"i": 6}, "tail_tolerant": True}
@@ -421,9 +421,9 @@ def test_r6_compare_skips_contiguous_extra_from_side_that_accepted_more():
     assert compare(a, b) is None and compare(b, a) is None
     b["inputs"] = {"i": 6}
     assert compare(a, b)["kind"] == "data"
-    b["inputs"], a["outputs"]["o"] = {"i": 5}, o(1, 2, 9, 8, 3, 4)   # 받은 차이(1)보다 많이 더 냄
+    b["inputs"], a["outputs"]["o"] = {"i": 5}, o(1, 2, 9, 8, 3, 4)   # produced more than the received difference (1)
     assert compare(a, b)["kind"] == "data"
-    a["outputs"]["o"], b["outputs"]["o"] = o(1, 2, 9, 3, 4), o(1, 2, 3, 5)   # 건너뛴 뒤에도 다름
+    a["outputs"]["o"], b["outputs"]["o"] = o(1, 2, 9, 3, 4), o(1, 2, 3, 5)   # still different after skipping
     assert compare(a, b)["kind"] == "data"
     a.pop("tail_tolerant"), b.pop("tail_tolerant")
     b["outputs"]["o"] = o(1, 2, 3, 4)
@@ -445,21 +445,21 @@ def test_r6_plan_opts_joint_only_for_multiple_reset_domains():
 
 
 def test_ref_params_keep_removed_fixed_params():
-    """R1이 쓰이지 않는다고 지운 파라미터도 원본 빌드에는 고정 값으로 준다. 빼면 원본이 기본값으로 다른 구조를 골라
-    이식 IR과 함께 틀린 채로 R4가 같다고 본다 (2026-10-22 axis_async_fifo PAUSE_ENABLE: 고정 1, 기본 0)."""
+    """Parameters R1 removed as unused are still given their fixed values when building the original. Without them the original picks another structure by default
+    and R4 sees it as equal together with a wrong ported IR (2026-10-22 axis_async_fifo PAUSE_ENABLE: fixed 1, default 0)."""
     from pipeline.importer.r4 import ref_params
     ir = {"module": "f", "params": [{"name": "W", "default": "8"}, {"name": "AW", "default": "3", "local": True}]}
     r1 = {"top": "f", "inputs": {"params": {"W": "8", "PAUSE_ENABLE": "1"}},
           "modules": {"f": {"renames": {}, "removed_params": {"PAUSE_ENABLE": "1"}}}}
     assert ref_params(ir, r1) == {"W": "8", "PAUSE_ENABLE": "1"}
-    r1["modules"]["f"].pop("removed_params")   # 기록이 생기기 전의 R1: top은 고정 설정에서
+    r1["modules"]["f"].pop("removed_params")   # R1 from before the record existed: top takes from the fixed settings
     assert ref_params(ir, r1) == {"W": "8", "PAUSE_ENABLE": "1"}
     r1["top"] = "other"
     assert ref_params(ir, r1) == {"W": "8"}
 
 
 def test_r1_records_removed_params_with_fixed_values():
-    """golden axis_async_fifo를 PAUSE_ENABLE=1로 고정해 추출하면 PAUSE_ENABLE은 generate 조건에서만 쓰여 지워지고, 그 값이 남는다."""
+    """Extracting golden axis_async_fifo with PAUSE_ENABLE fixed at 1 removes PAUSE_ENABLE (used only in generate conditions) and keeps its value."""
     ext = _golden("axis_async_fifo")
     m = ext["modules"]["axis_async_fifo"]
     assert m.removed_params.get("PAUSE_ENABLE") == "1"

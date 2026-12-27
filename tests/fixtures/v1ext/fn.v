@@ -1,5 +1,5 @@
-// P12 실제 에이전트 시험용 원본 (2026-10-22): function을 쓰는 블록. fn_mod.ir.json과 같은 동작
-// (task는 합성 RTL 사내 규칙으로 쓰지 않음)
+// P12 test original for real agents (2026-10-22): a block using a function. Same behavior as fn_mod.ir.json
+// (tasks are not used, per the in-house rule for synthesis RTL)
 module fn_top (
     input  wire       clk,
     input  wire       rst,

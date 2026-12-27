@@ -1,22 +1,22 @@
-"""P11 R1: elaborate한 원본에서 모듈마다 L1(params, domains, ports)과 L0(instances, connections) 초안을 만든다.
+"""P11 R1: build drafts of L1 (params, domains, ports) and L0 (instances, connections) for every module from the elaborated original.
 
-모듈 구조는 원본과 1:1이다 (모듈 이름, 계층, 인스턴스 이름, 포트). 동작(L2, L3)은 R3 Porter가 쓴다.
+The module structure is 1:1 with the original (module names, hierarchy, instance names, ports). The behavior (L2, L3) is written by the R3 Porter.
 
-- 도메인: `always @(posedge clk [or posedge/negedge rst])`, `always_ff`의 sensitivity와 첫 `if`의 리셋 분기에서 찾는다.
-  `negedge clk`는 하강 에지 도메인이다 (같은 클럭의 상승 에지 도메인과는 다른 도메인, 이름은 `<클럭>_neg`).
-  비동기 리셋은 sensitivity에 있는 신호, 동기 리셋은 첫 `if` 조건이 입력 포트 하나이고 그 갈래가 상수만 대입하는 경우.
-  한 설계의 리셋은 모두 비동기이거나 모두 동기다. 섞여 있으면(모듈 안이든 모듈 사이든) `mixed_reset`으로 거부한다.
-  하위 인스턴스의 도메인도 부모 도메인을 만든다 (domain_map).
-- 포트 도메인: 그 포트를 쓰거나 읽는 seq 블록(조합 경로와 하위 인스턴스를 거쳐)의 도메인.
-- 번들: `<p>_[t]valid`와 `<p>_[t]ready`가 반대 방향으로 있으면 `<p>_`로 시작하는 포트를 valid_ready 번들 후보로 묶는다 (R2에서 확정).
-- `generate`: 고정한 파라미터로 elaborate한 결과에서 고른 갈래만 본다. `generate for` 안의 인스턴스는 `<인스턴스>_<인덱스>`로 펼친다.
-- 매크로와 `$unit`/package 상수: 숫자 상수는 쓰는 모듈의 `localparam`으로 옮기고, 그 밖의 매크로는 풀어 쓴다.
-- 포트 연결이 이름 하나가 아니면(슬라이스, 상수, 식, 미연결 입력) Porter가 마무리할 연결(`pending`)로 남기고, 부모 role은 module이다.
-- inout: 하위 모듈의 inout 포트 P는 P_o(출력, push-pull만), P_oe(출력), P_i(입력)로 나눈다. 원본의 `assign P = c ? x : 'z`에서
-  x가 0이면 open-drain이다. top의 inout은 그대로 두고 `tristate` 블록과 연결용 wire 신호(P_o, P_oe, P_i)를 만든다.
-  하위 모듈 사이를 오가는 3상태 버스는 거부한다.
+- Domains: found from the sensitivity of `always @(posedge clk [or posedge/negedge rst])` and `always_ff` and the reset branch of the first `if`.
+  `negedge clk` is a falling-edge domain (a different domain from the rising-edge domain of the same clock, named `<clock>_neg`).
+  An asynchronous reset is a signal in the sensitivity list; a synchronous reset is when the first `if` condition is one input port and that branch assigns only constants.
+  All resets of one design are either asynchronous or synchronous. A mix (within or across modules) is rejected as `mixed_reset`.
+  Domains of child instances also create parent domains (domain_map).
+- Port domain: the domain of the seq block that writes or reads the port (through combinational paths and child instances).
+- Bundles: when `<p>_[t]valid` and `<p>_[t]ready` exist in opposite directions, the ports starting with `<p>_` are grouped as a valid_ready bundle candidate (confirmed in R2).
+- `generate`: only the branch chosen by elaborating with fixed parameters is looked at. Instances inside `generate for` are unrolled as `<instance>_<index>`.
+- Macros and `$unit`/package constants: numeric constants move to `localparam` of the module using them; other macros are expanded.
+- If a port connection is not a single name (slice, constant, expression, unconnected input), it is left as a connection the Porter completes (`pending`) and the parent role is module.
+- inout: an inout port P of a child module is split into P_o (output, push-pull only), P_oe (output) and P_i (input). In the original `assign P = c ? x : 'z`,
+  x equal to 0 means open-drain. Top-level inouts are kept, with a `tristate` block and connecting wire signals (P_o, P_oe, P_i).
+  Tristate buses running between child modules are rejected.
 
-표현할 수 없는 것은 `rejects`, 사람이 확인할 것은 `reviews`로 낸다 (파일과 줄 포함).
+What cannot be expressed goes to `rejects`, what a person must check goes to `reviews` (with file and line).
 """
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ class Proc:
 
 @dataclass
 class Mod:
-    """원본 모듈 하나의 추출 결과."""
+    """Extraction result of one original module."""
     name: str
     ir: dict
     source: dict
@@ -58,8 +58,8 @@ class Mod:
     macro_params: list[str] = field(default_factory=list)
     port_domains: dict[str, str | None] = field(default_factory=dict)
     signature: str = ""
-    tri_split: dict[str, dict] = field(default_factory=dict)   # 나눈 inout 포트 → {style, o, oe, i, 원본 식}
-    removed_params: dict[str, str] = field(default_factory=dict)   # 고른 구조에서 쓰이지 않아 지운 파라미터 → 고정 값
+    tri_split: dict[str, dict] = field(default_factory=dict)   # split inout ports → {style, o, oe, i, original expression}
+    removed_params: dict[str, str] = field(default_factory=dict)   # parameters removed because the chosen structure does not use them → fixed value
 
 
 class Extractor:
@@ -68,13 +68,13 @@ class Extractor:
         self.mods: dict[str, Mod] = {}
         self.rejects: list[dict] = []
         self.reviews: list[dict] = []
-        self.order: list[str] = []          # 하위 모듈부터
+        self.order: list[str] = []          # children first
         self.genvars: dict[tuple, frozenset] = {}
 
-    # ------------------------------------------------------------------ 진입점
+    # ------------------------------------------------------------------ entry point
     def run(self) -> dict:
         self._instance(self.d.top, top=True)
-        styles = {}   # 리셋 방식 → 그 방식을 쓰는 모듈 (모듈 안에서 섞인 것은 _module이 거부함)
+        styles = {}   # reset style → modules using it (mixing inside a module is rejected by _module)
         for mn in self.order:
             own = {d["reset"]["async"] for d in self.mods[mn].ir.get("domains", []) if d.get("reset")}
             if len(own) == 1:
@@ -104,7 +104,7 @@ class Extractor:
         except AttributeError:
             return self.d.where(node.location)
 
-    # ------------------------------------------------------------------ 계층
+    # ------------------------------------------------------------------ hierarchy
     def _instance(self, inst, top: bool = False) -> Mod | None:
         body = inst.body
         name = inst.definition.name
@@ -124,7 +124,7 @@ class Extractor:
         return mod
 
     def _instances(self, scope, prefix: list[str] | None = None, genvars: frozenset = frozenset()):
-        """(IR 인스턴스 이름, 인스턴스 심볼). 고른 generate 갈래 안까지 본다. genvar 이름은 self.genvars에 남긴다."""
+        """(IR instance name, instance symbol). Looks inside the chosen generate branches. genvar names are kept in self.genvars."""
         for m in scope:
             if m.kind == SK.Instance:
                 name = "_".join([m.name, *(prefix or [])]) if prefix else m.name
@@ -158,7 +158,7 @@ class Extractor:
         gens(body)
         return "|".join(parts)
 
-    # ------------------------------------------------------------------ 모듈
+    # ------------------------------------------------------------------ modules
     def _module(self, inst, body, children, top: bool) -> Mod:
         name = inst.definition.name
         src = self.d.module_source(inst.definition)
@@ -171,12 +171,12 @@ class Extractor:
         procs = self._procs(body, name)
         self._misc(body, name)
 
-        # 도메인 키: (clock, edge, reset_port, active, async)
+        # domain key: (clock, edge, reset_port, active, async)
         input_ports = {p.name for p in body.portList if p.kind == SK.Port and p.direction == pyslang.ArgumentDirection.In}
         rsync, procs = self._reset_syncs(procs, input_ports, top, name, body)
         sync_keys: set[tuple] = set()
         keys: dict[tuple, list] = {}
-        clocks: dict[tuple[str, str], None] = {}   # (클럭, 에지). 같은 클럭의 상승·하강 에지는 다른 도메인
+        clocks: dict[tuple[str, str], None] = {}   # (clock, edge). Rising and falling edges of one clock are different domains
         for p in procs:
             if p.kind != "seq":
                 continue
@@ -205,12 +205,12 @@ class Extractor:
                 if ck not in input_ports:
                     self._reject(name, loc, "child_clock", f"{iname}의 클럭 {cd['clock']}에 입력 포트가 아닌 것이 연결됨: {ck or '식'}")
                     continue
-                if not cd.get("reset"):   # 리셋 없는 자식 도메인: 같은 클럭의 부모 도메인에 붙임 (아래에서 정함)
+                if not cd.get("reset"):   # child domain without reset: attach to the parent domain of the same clock (decided below)
                     clocks.setdefault((ck, cd["edge"]))
                     child_maps[iname][cd["name"]] = ("noreset", ck, cd["edge"])
                     continue
                 rs = self._net(c, cd["reset"]["port"])
-                if rs in rsync:   # top 안의 리셋 동기화기 출력 → reset.synchronize 도메인
+                if rs in rsync:   # output of a reset synchronizer in top → reset.synchronize domain
                     sk = rsync[rs]
                     if sk[0] != ck:
                         self._reject(name, loc, "child_reset", f"{iname}의 리셋 {rs}을 동기화한 클럭({sk[0]})이 {iname}의 클럭({ck})과 다름")
@@ -233,7 +233,7 @@ class Extractor:
                     ex = self._net(c, x["port"])
                     if ex not in input_ports:
                         self._reject(name, loc, "child_reset", f"{iname}의 추가 리셋 {x['port']}에 입력 포트가 아닌 것이 연결됨")
-        # 한 설계의 리셋은 모두 비동기이거나 모두 동기다 (ARCHITECTURE 도메인 리셋). 섞이면 원본을 한 방식으로 고친 뒤 옮긴다
+        # all resets of one design are asynchronous or all synchronous (ARCHITECTURE domain reset). If mixed, fix the original to one style before porting
         styles = {k[4] for k in keys}
         if len(styles) > 1:
             where = {asy: next((p.loc for k in keys if k[4] == asy for p in keys[k]), floc) for asy in styles}
@@ -241,14 +241,14 @@ class Extractor:
                          f"비동기 리셋({where[True][0]}:{where[True][1]})과 동기 리셋({where[False][0]}:{where[False][1]})이 섞임. "
                          "한 설계의 리셋은 한 방식이어야 하므로 원본을 모두 비동기나 모두 동기로 고친 뒤 옮김")
         for ck, edge in clocks:
-            if not any(k[:2] == (ck, edge) for k in keys):   # 리셋 없는 도메인
+            if not any(k[:2] == (ck, edge) for k in keys):   # domain without reset
                 keys[(ck, edge, None, None, None)] = []
                 self._review(name, floc, "no_reset", f"클럭 {ck}의 레지스터에 입력 포트 리셋이 없어 리셋 없는 도메인으로 둠")
         for cmap in child_maps.values():
             for cd, key in cmap.items():
                 if key and key[0] == "noreset":
                     cmap[cd] = next(k for k in keys if k[:2] == key[1:3])
-        if not clocks:   # 조합 모듈: 도메인 없이, 포트 도메인은 부모가 연결한 넷에서 물려받음
+        if not clocks:   # combinational module: no domain; port domains are inherited from the nets the parent connects
             self._review(name, floc, "comb_module", "클럭이 없는 조합 모듈 (도메인 없이 옮김. 포트 도메인은 연결한 넷을 따름)")
         order = {p.name: i for i, p in enumerate(body.portList)}
         keys = dict(sorted(keys.items(), key=lambda kv: (order.get(kv[0][0], 1e9), order.get(kv[0][2] or "", 1e9))))
@@ -273,10 +273,10 @@ class Extractor:
                 dom["reset"]["extra"] = [{"port": e, "active": a} for e, a in extra]
                 self._review(name, keys[key][0].loc, "extra_reset", f"{dn} 도메인의 추가 동기 리셋 후보: {', '.join(e for e, _ in extra)}")
             same = next((x for x in domains if x["clock"] == ck), None)
-            if same is not None:   # 클럭 포트가 같은 앞 도메인 (리셋이나 에지만 다름): 같은 클럭 (R2도 같게 둠)
+            if same is not None:   # an earlier domain with the same clock port (only reset or edge differ): same clock (R2 keeps them equal too)
                 dom["sync_to"] = {"domain": same["name"], "div": 1}
             domains.append(dom)
-        # 리셋 없는 seq 블록은 같은 클럭, 같은 에지의 첫 도메인에 붙인다
+        # seq blocks without reset attach to the first domain with the same clock and edge
         def dom_of(p: Proc) -> str | None:
             if p.reset:
                 return dnames.get((p.clock, p.edge, *p.reset))
@@ -284,7 +284,7 @@ class Extractor:
         derived = {d["clock"] for d in domains} | {d["reset"]["port"] for d in domains if d.get("reset")} | \
                   {x["port"] for d in domains if d.get("reset") for x in d["reset"].get("extra", [])}
 
-        # 포트 도메인
+        # port domains
         pdom = self._port_domains(body, procs, dom_of, children, child_maps, dnames, derived, name)
         mod.port_domains = pdom
         for pad, info in self.tri.items():
@@ -343,7 +343,7 @@ class Extractor:
             base = re.sub(r"(^clk_?|_?clk$|_?clock$|^clock_?)", "", k[0], flags=re.I) or k[0]
             if not re.match(r"^[A-Za-z_]", base):
                 base = k[0]
-            if k[1] == "neg":   # 같은 클럭의 하강 에지 도메인
+            if k[1] == "neg":   # falling-edge domain of the same clock
                 base += "_neg"
             n, i = base, 2
             while n in used or n in SV_KEYWORDS:
@@ -352,7 +352,7 @@ class Extractor:
             out[k] = n
         return out
 
-    # ------------------------------------------------------------------ 블록 분석
+    # ------------------------------------------------------------------ block analysis
     def _procs(self, scope, mod: str) -> list[Proc]:
         out: list[Proc] = []
         if not hasattr(self, "tri_skip"):
@@ -364,7 +364,7 @@ class Extractor:
                     out.append(p)
             elif m.kind == SK.ContinuousAssign:
                 r, w = rw(m.assignment)
-                if self.top_mod and loc_key(m) in self.tri_skip:   # top의 3상태 assign은 tristate 블록이 됨
+                if self.top_mod and loc_key(m) in self.tri_skip:   # a tristate assign of top becomes a tristate block
                     continue
                 out.append(Proc("comb", r, w, self._loc(m)))
             elif m.kind == SK.GenerateBlock and not m.isUninstantiated:
@@ -441,7 +441,7 @@ class Extractor:
                 clock = clock[:1] or sigs[:1]
         else:
             clock = sigs
-            # 동기 리셋: 첫 문장 `if (rst) 상수 else ...` 또는 끝 문장 `if (rst) 상수` (끝에서 덮어쓰는 Verilog 관행)
+            # synchronous reset: first statement `if (rst) constant else ...` or last statement `if (rst) constant` (Verilog practice of overriding at the end)
             stmts = top_stmts(stmt)
             cands = [(first, True)] + ([(stmts[-1], False)] if len(stmts) > 1 else [])
             for st, is_first in cands:
@@ -454,7 +454,7 @@ class Extractor:
                     if not is_first:
                         self._review(mod, loc, "reset_at_end", f"리셋 {cond[0]}이 블록 끝에서 일부 레지스터만 덮어씀 (리셋 없는 레지스터와 섞임. Porter가 seq 블록을 나눔)")
                     break
-        extra = []   # 추가 동기 리셋은 동기 리셋 설계에만 둔다. 비동기 리셋 블록의 소프트 리셋은 동작으로 남긴다
+        extra = []   # extra synchronous resets exist only in synchronous-reset designs. A soft reset in an asynchronous-reset block stays as behavior
         nxt = first_stmt(rest_stmt) if rest_stmt is not None and reset and not reset[2] else None
         while reset and nxt is not None:
             c2 = cond_signal(nxt)
@@ -468,12 +468,12 @@ class Extractor:
         r -= {ck[0]}
         return Proc("seq", r, w, loc, clock=ck[0], edge=ck[1], reset=reset, extra=extra)
 
-    # ------------------------------------------------------------------ 리셋 동기화기
+    # ------------------------------------------------------------------ reset synchronizers
     def _reset_syncs(self, procs: list[Proc], input_ports: set[str], top: bool, mod: str, body) -> tuple[dict, list[Proc]]:
-        """리셋 동기화 플롭 패턴 → ({출력 넷: (클럭, 리셋 포트, 극성)}, 남은 블록).
-        입력 포트 리셋으로 비동기 리셋되고, 리셋 아닌 갈래가 자기 레지스터와 상수만 읽고(시프트 체인), 그 레지스터를
-        다른 로직이 읽지 않는 블록이다. 그 레지스터를 그대로 옮긴 wire(assign x = r 또는 r[k])도 출력 넷이다.
-        top에만 둘 수 있다 (IR의 reset.synchronize). 하위 모듈 리셋으로 쓰이는지는 호출한 쪽이 본다."""
+        """Reset synchronizer flop pattern → ({output net: (clock, reset port, polarity)}, remaining blocks).
+        A block that is asynchronously reset by an input port reset, whose non-reset branch reads only its own registers and constants (shift chain), and whose registers
+        no other logic reads. A wire that copies such a register (assign x = r or r[k]) is also an output net.
+        Allowed only in top (IR reset.synchronize). The caller checks whether it is used as a child module reset."""
         cands = [p for p in procs if p.kind == "seq" and p.reset and p.reset[2] and p.reset[0] in input_ports
                  and p.writes and (p.reads - {p.reset[0]}) <= p.writes]
         if not cands:
@@ -500,8 +500,8 @@ class Extractor:
 
     # ------------------------------------------------------------------ inout
     def _tri_assigns(self, body, children, mod: str, top: bool) -> dict[str, dict]:
-        """inout 포트 → {style, o, oe, i, domain, oe_type, ...}. 원본의 `assign P = c ? x : 'z`와 `assign y = P`,
-        하위 인스턴스의 나눈 inout 포트로 정한다. 하위 모듈은 tri_split(나눈 포트 이름)을 남긴다."""
+        """inout port → {style, o, oe, i, domain, oe_type, ...}. Decided from the original `assign P = c ? x : 'z` and `assign y = P`
+        and the split inout ports of child instances. Child modules keep tri_split (names of the split ports)."""
         self.tri_skip, self.top_mod, self._tri_sigs = set(), top, set()
         pads = [p for p in body.portList if p.kind == SK.Port and p.direction == pyslang.ArgumentDirection.InOut]
         if not pads:
@@ -540,7 +540,7 @@ class Extractor:
                     out[r.symbol.name].setdefault("readers", []).append(strip_conv(a.left).symbol.name)
                     if top:
                         self.tri_skip.add(loc_key(m))
-        # 하위 인스턴스로 내려가는 inout (원본은 3상태 assign이 하위 모듈 안에 있음)
+        # inout going down into a child instance (the original tristate assign is inside the child module)
         down: dict[str, list] = {}
         for iname, c in children:
             cm = self.mods.get(c.definition.name)
@@ -589,7 +589,7 @@ class Extractor:
         return out
 
     def _tri_conns(self, iname: str, sp: dict, pc, mod: str, cid) -> list[dict]:
-        """하위 인스턴스의 나눈 inout 포트를 부모에 잇는다 (부모가 top이면 tristate 신호, 아니면 부모의 나눈 포트)."""
+        """Connect the split inout ports of a child instance to the parent (tristate signals if the parent is top, otherwise the parent's split ports)."""
         net = strip_conv(pc.expression).symbol.name if pc.expression is not None else None
         info = self.tri.get(net)
         if info is None:
@@ -645,7 +645,7 @@ class Extractor:
                     if e.kind == SK.GenerateBlock and not e.isUninstantiated:
                         self._misc(e, mod)
 
-    # ------------------------------------------------------------------ 포트 도메인
+    # ------------------------------------------------------------------ port domains
     def _port_domains(self, body, procs, dom_of, children, child_maps, dnames, derived, mod) -> dict[str, str | None]:
         seqw: dict[str, set] = {}
         seqr: dict[str, set] = {}
@@ -669,7 +669,7 @@ class Extractor:
             cm = self.mods.get(c.definition.name)
             if not cm:
                 continue
-            if not cm.ir.get("domains"):   # 조합 하위 모듈은 입력 넷 → 출력 넷 조합 경로
+            if not cm.ir.get("domains"):   # a combinational child is a combinational path from input nets to output nets
                 ins, outs = set(), set()
                 for pc in c.portConnections:
                     if pc.expression is not None:
@@ -746,7 +746,7 @@ class Extractor:
                 pdom[p.name] = doms[0]
             elif not ds:
                 pdom[p.name] = None
-                if doms:   # 조합 모듈은 도메인이 없는 것이 정상
+                if doms:   # it is normal for a combinational module to have no domain
                     self._undecided.add(p.name)
             else:
                 pdom[p.name] = sorted(ds)[0]
@@ -765,9 +765,9 @@ class Extractor:
             out |= self._comb_inputs(r, comb_deps, seen)
         return out
 
-    # ------------------------------------------------------------------ 파라미터와 포트
+    # ------------------------------------------------------------------ parameters and ports
     def _expr(self, node, scope, mod: str) -> str:
-        """원문 식. 숫자 매크로와 package/$unit 상수는 이름을 남기고 localparam으로 옮기고, 다른 매크로는 풀어 쓴다."""
+        """Original expression. Numeric macros and package/$unit constants keep their names and move to localparam; other macros are expanded."""
         text = self.d.text(node)
         return self._fix_text(text, node, scope, mod)
 
@@ -795,7 +795,7 @@ class Extractor:
         return " ".join(text.split())
 
     def _need_macro(self, name: str) -> None:
-        """매크로가 참조하는 매크로를 먼저 넣어 localparam 선언 순서가 참조보다 앞서게 한다 (e203 `E203_ITCM_ADDR_WIDTH → `E203_CFG_...)."""
+        """Macros referenced by a macro are added first, so localparam declarations precede their use (e203 `E203_ITCM_ADDR_WIDTH → `E203_CFG_...)."""
         if name in self._macros_used:
             return
         m = self.d.macros[name]
@@ -843,7 +843,7 @@ class Extractor:
             if top and m.name in self.d.inp.params:
                 default = str(self.d.inp.params[m.name])
             elif not m.isLocalParam:
-                # 고정한 설정의 값 (하위 모듈은 인스턴스에서 elaborate한 값. 펼친 generate 구조와 맞도록)
+                # value of the fixed configuration (for child modules, the value elaborated at the instance, to match the unrolled generate structure)
                 default = const_text(m.value)
             else:
                 init = getattr(m.syntax, "initializer", None) if m.syntax is not None else None
@@ -856,7 +856,7 @@ class Extractor:
                 self._review(mod, self._loc(m), "unused_param",
                              f"파라미터 {m.name}은 고른 구조에서 쓰이지 않음 (generate 조건이나 고르지 않은 갈래에서만 쓰였음). "
                              f"고정 값 {default}로 갈래를 고르고 지움")
-                self._removed_params[m.name] = default   # 원본을 빌드할 때는 이 값을 준다 (r4.ref_params)
+                self._removed_params[m.name] = default   # this value is given when building the original (r4.ref_params)
                 continue
             if m.name not in used and m.isLocalParam:
                 continue
@@ -864,8 +864,8 @@ class Extractor:
         return out
 
     def _scan_body_consts(self, inst, body, mod: str) -> None:
-        """모듈 원문 전체(동작 포함)에서 쓰는 숫자 매크로와 package/$unit 상수도 localparam으로 옮긴다
-        (Porter가 조각에 `DW`, `K`처럼 이름으로 쓸 수 있게)."""
+        """Numeric macros and package/$unit constants used anywhere in the module source (including behavior) move to localparam too
+        (so the Porter can use names such as `DW` or `K` in fragments)."""
         text = self.d.module_source(inst.definition)["text"]
         for u in set(re.findall(r"`([A-Za-z_][A-Za-z0-9_$]*)", text)):
             if u in self.d.macros and self.d.macros[u].numeric:
@@ -898,7 +898,7 @@ class Extractor:
         return self._fix_text(t, ts, body, mod)
 
     def _used_names(self, body) -> set[str]:
-        """고른 구조(포트, 선언, 블록, 인스턴스)의 원문에 나오는 이름. 파라미터 초기식은 쓰이는 파라미터의 것만 (닫힘)."""
+        """Names appearing in the source of the chosen structure (ports, declarations, blocks, instances). Parameter initializers only of the parameters used (closure)."""
         texts: list[str] = []
         pinit: dict[str, str] = {}
 
@@ -959,7 +959,7 @@ class Extractor:
         if re.match(r"^(signed|unsigned)?\s*(\[.*)?$", t):
             sign = re.match(r"^(signed|unsigned)?", t).group(1)
             dims = t[len(sign or ""):].strip()
-            # 원문이 비어 있으면 (non-ANSI 선언이 다른 줄에 있을 때) elaborate한 타입의 폭을 쓴다
+            # if the source is empty (a non-ANSI declaration is on another line) use the width of the elaborated type
             if not dims and p.type.bitWidth > 1 and not t:
                 return f"logic [{p.type.bitWidth - 1}:0]"
             dims = self._fix_text(dims, ts, body, mod) if dims else ""
@@ -976,7 +976,7 @@ class Extractor:
             if p.direction == pyslang.ArgumentDirection.InOut:
                 info = self.tri.get(p.name)
                 if info is None:
-                    continue   # _tri_assigns가 거부함
+                    continue   # rejected by _tri_assigns
                 if self.top_mod:
                     flat.append({"name": p.name, "dir": "inout", "type": t, "domain": info["domain"] or pdom.get(p.name)})
                     continue
@@ -988,7 +988,7 @@ class Extractor:
                 flat.append({"name": sp["i"], "dir": "input", "type": t, "domain": dom})
                 continue
             flat.append({"name": p.name, "dir": d, "type": t, "domain": pdom.get(p.name)})
-        # 번들 후보: <base>_[t]valid / <base>_[t]ready
+        # bundle candidates: <base>_[t]valid / <base>_[t]ready
         names_ = {p["name"]: p for p in flat}
         bundles: dict[str, dict] = {}
         for p in flat:
@@ -997,13 +997,13 @@ class Extractor:
                 continue
             base = mm.group(1)
             ready = next((names_[n] for n in (f"{base}_tready", f"{base}_ready") if n in names_), None)
-            if not ready or ready["dir"] == p["dir"] or base in names_:   # 번들 이름이 포트 이름과 겹치면 묶지 않는다
+            if not ready or ready["dir"] == p["dir"] or base in names_:   # do not group if the bundle name collides with a port name
                 continue
             members = [q for q in flat if q["name"].startswith(base + "_")]
             if any(sum(q["name"].endswith(k) for q in members) != 1 for k in ("valid", "ready")):
-                continue   # 핸드셰이크 쌍이 둘 이상이면 (e203 nice_o와 nice_o_itag) 한 번들로 볼 수 없다
+                continue   # with two or more handshake pairs (e203 nice_o and nice_o_itag) they cannot be seen as one bundle
             known = {q["domain"] for q in members if q["name"] not in self._undecided}
-            if len(known) == 1:   # 쓰이지 않아 도메인을 못 정한 신호는 번들의 도메인을 따른다
+            if len(known) == 1:   # signals whose domain could not be determined because unused follow the bundle's domain
                 for q in members:
                     if q["name"] in self._undecided:
                         q["domain"] = next(iter(known))
@@ -1027,9 +1027,9 @@ class Extractor:
                             "signals": [{k: q[k] for k in ("name", "dir", "type")} for q in flat if q["name"] in v["names"]]})
         return out
 
-    # ------------------------------------------------------------------ 인스턴스와 연결
+    # ------------------------------------------------------------------ instances and connections
     def _net(self, inst, port: str) -> str | None:
-        """하위 인스턴스 포트에 연결된 부모 넷 이름 (이름 하나일 때만)."""
+        """Parent net name connected to a child instance port (only when it is a single name)."""
         try:
             pc = inst.getPortConnection(inst.body.findPort(port))
         except Exception:
@@ -1042,7 +1042,7 @@ class Extractor:
     def _connections(self, body, children, child_maps, dnames, input_ports, mod: str):
         instances, conns, signals, pending = [], [], [], []
         parent_ports = {p.name: p for p in body.portList if p.kind == SK.Port}
-        # 내부 넷: 누가 구동하고 누가 읽는지
+        # internal nets: who drives and who reads
         net_drivers: dict[str, list[str]] = {}
         net_readers: dict[str, list[str]] = {}
         for iname, c in children:
@@ -1057,7 +1057,7 @@ class Extractor:
         logic_reads: set[str] = set()
         for p in self._procs(body, mod):
             logic_reads |= p.reads
-        for info in self.tri.values():   # top의 tristate가 읽는 o, oe (원본의 3상태 assign)
+        for info in self.tri.values():   # o and oe read by the tristate of top (original tristate assign)
             logic_reads |= {info[k] for k in ("o", "oe") if info.get(k)}
         ids = set()
 
@@ -1088,7 +1088,7 @@ class Extractor:
                 pname = pc.port.name
                 if pname in child_derived or cren.get(pname) in child_derived:
                     continue
-                pname = cren.get(pname, pname)   # 하위 모듈에서 바꾼 이름 (SV 예약어)
+                pname = cren.get(pname, pname)   # name changed in the child module (SV reserved word)
                 if pname in cm.tri_split:
                     conns += self._tri_conns(iname, cm.tri_split[pname], pc, mod, cid)
                     continue
@@ -1115,12 +1115,12 @@ class Extractor:
                                 conns.append({"id": cid(f"c_{iname}_{pname}_{r.split('.')[0]}"), "from": f"{iname}.{pname}", "to": r})
                             continue
                         if not readers and n not in logic_reads:
-                            continue  # 아무도 읽지 않는 출력
+                            continue  # output nobody reads
                         self._signal(signals, n, body, mod)
                         conns.append({"id": cid(f"c_{iname}_{pname}"), "from": f"{iname}.{pname}", "to": f"self.{n}"})
                         continue
                     if len(drivers) == 1 and n not in logic_reads:
-                        continue  # 위의 출력 쪽에서 inst→inst로 이음
+                        continue  # connected inst→inst on the output side above
                     self._signal(signals, n, body, mod)
                     conns.append({"id": cid(f"c_{iname}_{pname}"), "from": f"self.{n}", "to": f"{iname}.{pname}"})
                     continue
@@ -1172,7 +1172,7 @@ class Extractor:
         return self._defparams(c, out)
 
     def _defparams(self, c, out: dict[str, str]) -> dict[str, str]:
-        """defparam으로 바뀐 파라미터 (인스턴스 문법에 없음): elaborate한 값으로 대입한다."""
+        """Parameters changed by defparam (not in the instance syntax): assign the elaborated value."""
         cm = self.mods.get(c.definition.name)
         defaults = {p["name"]: p["default"] for p in (cm.ir.get("params", []) if cm else [])}
         for p in c.body.parameters:
@@ -1183,7 +1183,7 @@ class Extractor:
     def _genvars(self, c) -> set[str]:
         return set(next((v for (sc, n, _), v in self.genvars.items() if n == c.name and v), frozenset()))
 
-    # ------------------------------------------------------------------ 이름
+    # ------------------------------------------------------------------ names
     def _apply_renames(self, mod: Mod) -> None:
         ir = mod.ir
         ren = {}
@@ -1210,7 +1210,7 @@ class Extractor:
             return
         mod.renames = ren
         sub = lambda t: IDENT_RE.sub(lambda m: ren.get(m.group(0), m.group(0)), t)
-        # 타입 글자의 키워드(logic 등)는 그대로 두고 대괄호 안의 식만 바꾼다
+        # keywords of type letters (logic, etc.) are kept; only the expression inside brackets is replaced
         sub_type = lambda t: re.sub(r"\[[^\]]*\]", lambda m: sub(m.group(0)), t)
 
         def ident(n: str) -> str:
@@ -1251,7 +1251,7 @@ class Extractor:
                      "SV 예약어인 이름을 바꿈: " + ", ".join(f"{a} → {b}" for a, b in ren.items()))
 
 
-# ---------------------------------------------------------------------- 도우미
+# ---------------------------------------------------------------------- helpers
 def scope_name(scope) -> str:
     try:
         return scope.containingInstance.definition.name
@@ -1260,12 +1260,12 @@ def scope_name(scope) -> str:
 
 
 def loc_key(sym) -> tuple[int, int]:
-    """심볼의 안정한 키 (pyslang은 순회할 때마다 새 파이썬 객체를 줌)."""
+    """Stable key of a symbol (pyslang returns a new Python object on every traversal)."""
     return (sym.location.buffer.id, sym.location.offset)
 
 
 def outside_module(sym) -> bool:
-    """모듈 밖($unit, package)에서 선언한 심볼인지."""
+    """Whether the symbol is declared outside a module ($unit, package)."""
     try:
         return sym.parentScope.containingInstance is None
     except Exception:
@@ -1284,7 +1284,7 @@ def sym_name(expr) -> str | None:
 
 
 def strip_conv(e):
-    """변환을 벗긴다. 출력 포트 연결(넷에 대입하는 꼴)은 왼쪽 넷."""
+    """Strip conversions. For an output port connection (assignment to a net) the left-hand net."""
     if e is not None and e.kind == EK.Assignment:
         e = e.left
     while e is not None and e.kind == EK.Conversion:
@@ -1305,7 +1305,7 @@ def names(node) -> set[str]:
 
 
 def rw(node) -> tuple[set[str], set[str]]:
-    """(읽는 이름, 쓰는 이름). 대입 왼쪽의 뿌리는 쓰기, 왼쪽 인덱스 안의 이름과 오른쪽은 읽기."""
+    """(names read, names written). The root of an assignment target is a write; names inside the target index and the right side are reads."""
     reads: set[str] = set()
     writes: set[str] = set()
 
@@ -1341,7 +1341,7 @@ def has_delay(node) -> bool:
 
 
 def top_stmts(stmt) -> list:
-    """begin/end를 벗긴 맨 위 문장 목록."""
+    """List of top statements with begin/end stripped."""
     s = stmt
     while s is not None and s.kind == STK.Block:
         s = s.body
@@ -1353,7 +1353,7 @@ def top_stmts(stmt) -> list:
 
 
 def first_stmt(stmt):
-    """begin/end와 문장 목록을 벗기고 첫 문장. 문장이 여럿이면 첫 문장이 if일 때만 그것 (나머지가 있으면 None)."""
+    """Strip begin/end and statement lists and return the first statement. With several statements, only if the first is an if (None if there is a rest)."""
     s = stmt
     while s is not None:
         if s.kind == STK.Block:
@@ -1369,7 +1369,7 @@ def first_stmt(stmt):
 
 
 def cond_signal(stmt) -> tuple[str, str] | None:
-    """if 조건이 신호 하나(`x`, `!x`, `~x`, `x == 0/1`, `x != 0/1`)면 (이름, 활성 극성)."""
+    """(name, active polarity) if the if condition is a single signal (`x`, `!x`, `~x`, `x == 0/1`, `x != 0/1`)."""
     if stmt is None or stmt.kind != STK.Conditional or len(stmt.conditions) != 1:
         return None
     e = strip_conv(stmt.conditions[0].expr)
@@ -1397,7 +1397,7 @@ def cond_signal(stmt) -> tuple[str, str] | None:
 
 
 def const_only(stmt) -> bool:
-    """대입의 오른쪽이 모두 상수(파라미터, 리터럴)인지."""
+    """Whether the right-hand sides of assignments are all constants (parameters, literals)."""
     ok = [True]
 
     def cb(n):
@@ -1414,7 +1414,7 @@ def const_only(stmt) -> bool:
 
 
 def const_text(v) -> str:
-    """ConstantValue → SV 리터럴 글자. 정수는 10진수."""
+    """ConstantValue → SV literal text. Integers in decimal."""
     s = str(v)
     m = re.match(r"^(\d+)'s?([bdho])([0-9a-fA-FxXzZ_]+)$", s)
     if m:

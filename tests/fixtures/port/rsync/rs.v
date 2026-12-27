@@ -1,4 +1,4 @@
-// P11 시험용 원본: top 안의 2단 리셋 동기화기가 하위 모듈 리셋을 만듦
+// P11 test original: a 2-stage reset synchronizer in top makes the child module reset
 module rs_core (
     input  wire       clk,
     input  wire       rst_n,

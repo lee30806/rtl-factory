@@ -1,4 +1,4 @@
-// P11 시험용 원본: top이 직접 open-drain으로 구동하는 1비트 패드 (I2C SDA 꼴)
+// P11 test original: a 1-bit pad driven open-drain directly by top (like I2C SDA)
 module od_ctrl (
     input  wire       clk,
     input  wire       rst_n,

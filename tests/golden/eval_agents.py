@@ -1,10 +1,10 @@
-"""P4 에이전트 단독 평가 (golden 블록). 실제 coding agent를 부르므로 CI에서는 돌리지 않는다.
+"""P4 standalone agent evaluation (golden blocks). Calls real coding agents, so not run in CI.
 
-    .venv/bin/python tests/golden/eval_agents.py author [블록 ...] [-o build/agents]
+    .venv/bin/python tests/golden/eval_agents.py author [block ...] [-o build/agents]
 
-author: golden IR의 동결 L1과 block_spec.md만 주고 L2, L3를 쓰게 한 뒤, 방출 RTL을 원본 테스트벤치로 판정한다.
-repair: golden IR에 버그를 넣고(bugs.py) 생성 하니스로 실패시킨 뒤, 실패 리포트로 Repair가 낸 patch를 적용해
-        하니스와 원본 테스트벤치로 다시 판정한다. 최대 2번 반복한다.
+author: give only the frozen L1 of the golden IR and block_spec.md to write L2 and L3, then judge the emitted RTL with the original testbench.
+repair: put a bug into the golden IR (bugs.py), make it fail with the generated harness, apply the patch Repair produces from the failure report and
+        judge again with the harness and the original testbench. At most 2 repetitions.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ from pipeline.agents.task import RUNS, run_task  # noqa: E402
 from pipeline.ir.model import frozen_l1  # noqa: E402
 
 AGENT_BLOCKS = ["axis_adapter", "axis_cobs_decode", "axis_async_fifo"]
-# 에이전트 작업 디렉터리는 저장소 밖에 둔다 (격리). 평가 요약만 저장소의 build/agents에 쓴다.
+# agent work directories are outside the repository (isolation). Only the evaluation summary is written to build/agents of the repository.
 WORK = RUNS / f"eval-{time.strftime('%Y%m%d-%H%M%S')}-{__import__('os').getpid()}"
 
 
@@ -58,7 +58,7 @@ def eval_author(block: str, out: Path, cand: int = 0) -> dict:
 
 
 def _failure(block: str, raw: dict, h: dict) -> dict:
-    """하니스 결과 → Repair에 줄 실패 리포트 (분류 + 불일치 리포트)."""
+    """Harness result → failure report given to Repair (classification + mismatch report)."""
     from pipeline.classifier.classify import classify_findings
     from pipeline.ir.model import Module, load_library
     from pipeline.tb.report import mismatch_report
@@ -172,10 +172,10 @@ def eval_architect(block: str, out: Path) -> dict:
 
 
 ARBITER_CASES = {
-    # 기댓값을 일부러 틀림: 출력 바이트를 높은 레인부터 낸다고 기대 (SPEC ADP-01은 낮은 레인부터)
+    # expected value deliberately wrong: expect output bytes from the high lane (SPEC ADP-01 is low lane first)
     "adapter_wrong_test": ("axis_adapter", None, "test_wrong",
                            lambda src: src.replace("for i in range(n):", "for i in reversed(range(n)):")),
-    # RTL 버그: FSM 전이 조건 (bugs.py)
+    # RTL bug: FSM transition condition (bugs.py)
     "cobs_rtl_bug": ("axis_cobs_decode", "cobs_transition", "rtl_wrong", None),
 }
 

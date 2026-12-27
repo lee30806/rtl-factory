@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _simulate(tmp_path, module):
-    """방출된 RTL을 Verilator로 빌드해 cocotb 테스트를 돌리고 (전체 수, 실패 이름)을 돌려준다."""
+    """Build the emitted RTL with Verilator, run the cocotb tests and return (total count, failed names)."""
     import xml.etree.ElementTree as ET
 
     src = tmp_path / "pkt_parser.sv"
@@ -28,7 +28,7 @@ def _simulate(tmp_path, module):
         runner.test(hdl_toplevel="pkt_parser", test_module="tb_pkt_parser", test_dir=Path(__file__).parent,
                     build_dir=tmp_path / "build", results_xml=str(results))
     except (Exception, SystemExit):
-        pass  # cocotb runner는 테스트가 실패하면 SystemExit를 던진다. 판정은 결과 파일로 한다.
+        pass  # the cocotb runner raises SystemExit if a test fails. The verdict comes from the results file.
     cases = ET.parse(results).getroot().findall(".//testcase")
     return len(cases), [c.get("name") for c in cases if c.find("failure") is not None or c.find("error") is not None]
 

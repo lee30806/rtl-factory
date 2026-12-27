@@ -1,7 +1,7 @@
-"""P11 원본 RTL에서 IR과 SPEC 만들기: 시뮬레이션이 필요한 부분 (R4 사이클 등가, R6 트랜잭션 비교, pl.py porteq, 실행기 전체 흐름).
+"""P11 building IR and SPEC from original RTL: parts needing simulation (R4 cycle equivalence, R6 transaction comparison, pl.py porteq, whole runner flow).
 
-R4와 R6의 '이식 IR'과 '재생성 IR' 자리에는 손으로 쓴 IR(golden, 시험용 원본의 ported/)과 그것을 일부러 틀리게 바꾼 IR을 쓴다.
-실행기 시험은 가짜 에이전트(tests/fake_port_agent.py)와 가짜 재생성 함수로 단계 전환만 본다.
+For the 'ported IR' and 'regenerated IR' of R4 and R6, hand-written IR (golden, ported/ of test originals) and deliberately broken versions are used.
+Runner tests look only at stage transitions with a fake agent (tests/fake_port_agent.py) and a fake regeneration function.
 """
 import copy
 import json
@@ -57,7 +57,7 @@ def test_r4_golden_adapter_equal_and_mutation(tmp_path):
 
 
 def test_r4_reset_only_and_hierarchy(tmp_path):
-    """uart: 원본의 초기값만 있는 레지스터(txd = 1)를 IR은 리셋으로 옮겨 리셋 구간에서만 다름. 아래에서 위로 비교."""
+    """uart: IR moved a register that only has an initial value in the original (txd = 1) to reset, so it differs only in the reset span. Compared bottom-up."""
     r1 = _golden_r1(tmp_path, "uart")
     lib = _lib(G / "uart" / "ir", r1["order"])
     res = r4.run_all(r1["order"], lib, r1, tmp_path / "r4", STUB_CELLS, **FAST)
@@ -73,7 +73,7 @@ def test_r4_mixed_sources_two_define_sets(tmp_path):
         lib = _lib(FX / "mixed" / "ported" / combo, r1["order"])
         res = r4.run_all(r1["order"], lib, r1, tmp_path / combo / "r4", STUB_CELLS, **FAST)
         assert {n: r["status"] for n, r in res.items()} == {"acc": "equal", "mix_top": "equal"}, (combo, res)
-    lib = _lib(FX / "mixed" / "ported" / "default", r1["order"])   # USE_SUB 원본에 기본 설정 IR: 달라야 함
+    lib = _lib(FX / "mixed" / "ported" / "default", r1["order"])   # default-configuration IR against a USE_SUB original: must differ
     res = r4.run_all(r1["order"], lib, r1, tmp_path / "cross", STUB_CELLS, **FAST)
     assert res["acc"]["status"] == "differ" and res["mix_top"]["status"] == "skipped"
 
@@ -84,7 +84,7 @@ def test_r4_inout_pad_model(tmp_path, name, top, mod):
     lib = _lib(FX / "inout" / "ported", r1["order"])
     res = r4.run_all(r1["order"], lib, r1, tmp_path / "r4", STUB_CELLS, **FAST)
     assert {n: r["status"] for n, r in res.items()} == {mod: "equal", top: "equal"}
-    if name == "pp":   # 나눈 포트를 가진 하위 모듈도 원본처럼 합쳐 비교하므로 틀리면 잡힘
+    if name == "pp":   # a child with split ports is compared merged like the original, so a wrong one is caught
         bad = copy.deepcopy(lib)
         bad[mod]["blocks"][0]["body"] = bad[mod]["blocks"][0]["body"].replace("~pad_oe", "pad_oe")
         assert r4.run_module(mod, bad, r1, tmp_path / "r4b", STUB_CELLS, **FAST)["status"] == "differ"
@@ -115,8 +115,8 @@ def test_porteq_tool(tmp_path):
 
 
 def test_refsim_tool(tmp_path):
-    """SpecWriter의 refsim: 원본에 정한 자극을 넣고 출력 트랜잭션을 본다. 오류로 끝나는 프레임의 출력 data(직전 바이트)도
-    원본 그대로 나온다 (실제 실행 R6 1회차에서 SPEC이 놓친 것)."""
+    """SpecWriter's refsim: apply given stimulus to the original and view output transactions. Output data of a frame ending in error (the previous byte) also
+    comes out as the original does (missed by the SPEC in round 1 of a real R6 run)."""
     r1 = _golden_r1(tmp_path / "r1", "axis_cobs_decode")
     work = tmp_path / "w"
     porter.make_ref_dir(r1, work / "ref")
@@ -172,8 +172,8 @@ async def mid_reset(dut):
 
 
 def test_verifier_on_ref_stimulus_replays_with_refsim(tmp_path):
-    """원본에서 실패한 Verifier 테스트의 자극(하니스 기록)을 refsim에 넣으면 원본이 그 테스트에서 낸 출력이 그대로 나온다.
-    도중 리셋과 리셋 사이클의 핸드셰이크, 출력 backpressure 포함 (R6 5회차에서 SPEC이 같은 오류를 세 번 놓친 것)."""
+    """Feeding refsim the stimulus of a Verifier test that failed on the original (harness record) reproduces the output the original gave in that test.
+    Includes mid-run reset, handshakes in reset cycles and output backpressure (the SPEC missed the same error three times in R6 round 5)."""
     blk = "axis_cobs_decode"
     r1 = _golden_r1(tmp_path / "r1", blk)
     top = json.loads((G / blk / "ir" / f"{blk}.ir.json").read_text())
@@ -197,8 +197,8 @@ def test_verifier_on_ref_stimulus_replays_with_refsim(tmp_path):
     assert [{k: t[k] for k in seen[0]} for t in out["outputs"]["m_axis"]] == seen and len(seen) >= 3
 
 def test_port_runner_flow_with_fake_agents(tmp_path, monkeypatch):
-    """start → R2 대기 → answer → resume: Porter(첫 시도 틀림 → R4 차이 → 고치기) → SpecWriter → R6(1차 차이 → 판정 spec_gap
-    → SPEC 고치기 → 2차 같음) → 묶음. R6 첫 재생성은 사람 결정을 기다리다 멈추고(waiting_regen), resume에서 이어 간다."""
+    """start → wait at R2 → answer → resume: Porter (first attempt wrong → R4 difference → fix) → SpecWriter → R6 (first difference → verdict spec_gap
+    → fix SPEC → second equal) → bundle. The first R6 regeneration stops waiting for a human decision (waiting_regen) and continues on resume."""
     blk = "axis_cobs_decode"
     cfg = AgentConfig("fake", "Test", "fake", [sys.executable, str(ROOT / "tests" / "fake_port_agent.py")], "m",
                       env={"FAKE_PORTED": str(G / blk / "ir"), "FAKE_SPEC_BASE": str(G / blk / "block_spec.md"),
@@ -237,7 +237,7 @@ def test_port_runner_flow_with_fake_agents(tmp_path, monkeypatch):
     assert st["modules"][blk] == {"status": "equal", "attempts": 2}
     rounds = pr.state["r6"]["rounds"]
     assert [r["compare"] for r in rounds] == ["differ", "equal"] and rounds[0]["verdict"]["verdict"] == "spec_gap"
-    assert [r["round"] for r in rounds] == [0, 1]   # 기다리던 재생성은 같은 회차로 이어 감
+    assert [r["round"] for r in rounds] == [0, 1]   # the waiting regeneration continues as the same round
     assert "FAKE-99" in calls[2] and "FAKE-99" not in calls[1]
     pkg = run_dir / "package"
     assert (pkg / "spec.md").exists() and (pkg / "ir" / f"{blk}.ir.json").exists() and (pkg / "harness" / f"{blk}_harness.py").exists()
@@ -246,13 +246,13 @@ def test_port_runner_flow_with_fake_agents(tmp_path, monkeypatch):
 
 
 def test_port_runner_regen_failed_but_verifier_fails_on_original(tmp_path):
-    """재생성이 끝나지 않았어도, 그 Verifier 테스트가 원본에서 실패하면 Arbiter 판정(spec_gap) → SPEC 고치기로 넘긴다."""
+    """Even if regeneration did not finish, if its Verifier test fails on the original it goes to Arbiter verdict (spec_gap) → SPEC fix."""
     blk = "axis_cobs_decode"
     cfg = AgentConfig("fake", "Test", "fake", [sys.executable, str(ROOT / "tests" / "fake_port_agent.py")], "m",
                       env={"FAKE_PORTED": str(G / blk / "ir"), "FAKE_SPEC_BASE": str(G / blk / "block_spec.md")}, timeout_s=120)
     roles = Roles({"porter": cfg, "spec_writer": cfg, "arbiter": cfg}, {}, {"agent_retries": 0, "porter_fix": 1, "spec_revise": 2})
     good = json.loads((G / blk / "ir" / f"{blk}.ir.json").read_text())
-    tb = tmp_path / "vtb" / f"test_{blk}.py"   # SPEC을 원본과 다르게 읽은 테스트: 원본은 출력을 내므로 실패
+    tb = tmp_path / "vtb" / f"test_{blk}.py"   # a test that read the SPEC differently from the original: the original gives the output, so it fails
     tb.parent.mkdir()
     tb.write_text("import cocotb\n\n"
                   "@cocotb.test()\nasync def never_outputs(dut):\n    assert False, 'SPEC 해석: 출력이 없어야 함'\n")
@@ -279,7 +279,7 @@ def test_port_runner_regen_failed_but_verifier_fails_on_original(tmp_path):
 
 
 def test_port_runner_spec_gap_at_limit_then_limit_raised(tmp_path):
-    """spec_gap 판정이 고치기 상한에 걸려 멈춘 뒤 상한을 올려 resume하면, 다시 만들기 전에 그 판정으로 SPEC부터 고친다."""
+    """After stopping because the spec_gap verdict hit the fix limit, raising the limit and resuming fixes the SPEC with that verdict before rebuilding."""
     blk = "axis_cobs_decode"
     cfg = AgentConfig("fake", "Test", "fake", [sys.executable, str(ROOT / "tests" / "fake_port_agent.py")], "m",
                       env={"FAKE_PORTED": str(G / blk / "ir"), "FAKE_SPEC_BASE": str(G / blk / "block_spec.md")}, timeout_s=120)
@@ -309,7 +309,7 @@ def test_port_runner_spec_gap_at_limit_then_limit_raised(tmp_path):
 
 
 def test_pipeline_inout_block_top_harness_and_diffsim(tmp_path):
-    """일반 파이프라인이 inout Block Top을 다룸: 생성 하니스(패드 모델 뷰)와 패드 래퍼 top으로 E2 시뮬레이션, run_diffsim."""
+    """The normal pipeline handles an inout Block Top: E2 simulation with generated harness (pad model view) and pad wrapper top, run_diffsim."""
     from pipeline.scheduler.run import emit_lib, run_diffsim
     from pipeline.tb.gen import harness_source, pad_top
     from pipeline.verify.run import sim
@@ -329,7 +329,7 @@ def test_pipeline_inout_block_top_harness_and_diffsim(tmp_path):
 
 @pytest.mark.parametrize("name,top,mods", [("comb/cr", "cr_top", ["dec", "pipe", "cr_top"]), ("rsync/rs", "rs_top", ["rs_core", "rs_top"])])
 def test_r4_comb_noreset_and_reset_sync(tmp_path, name, top, mods):
-    """조합 모듈(가상 클럭 래퍼로 모듈 단위 비교), 리셋 없는 도메인, top의 리셋 동기화기(reset.synchronize)."""
+    """Combinational module (per-module comparison with a virtual clock wrapper), domain without reset, reset synchronizer of top (reset.synchronize)."""
     r1 = _r1(tmp_path, [FX / f"{name}.v"], top)
     assert r1["ok"], r1
     lib = _lib(FX / name.split("/")[0] / "ported", r1["order"])

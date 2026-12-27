@@ -1,4 +1,4 @@
-"""golden 블록: 생성 하니스 + 참조 모델로 T1~T5 회귀, 버그를 넣었을 때 불일치 리포트가 원인 노드를 포함하는지."""
+"""golden blocks: T1~T5 regression with generated harness + reference model, and whether the mismatch report includes the cause node when a bug is injected."""
 import json
 import shutil
 import sys

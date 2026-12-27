@@ -1,34 +1,34 @@
-"""Python 동작 조각 → SV 조각 (모듈 `"lang": "py"`).
+"""Python behavior fragment → SV fragment (module `"lang": "py"`).
 
-동작 조각은 IR 슬롯(`comb`/`seq`의 `body`, `fsm` 전이의 `cond`) 안에 그대로 둔다. Python 파일 하나에서 IR을
-뽑지 않는다. 그래서 소스맵은 SV 줄 → (IR 노드, 조각 안의 Python 줄) 한 번으로 끝난다.
+Behavior fragments stay inside IR slots (the `body` of `comb`/`seq`, the `cond` of `fsm` transitions). The IR is not extracted from a single
+Python file, so the source map is a single step from an SV line → (IR node, Python line inside the fragment).
 
-조각은 Python 문법을 빌린 사이클 단위 기술이다. CPython으로 실행하지 않고, 이 번역기가 SV로 옮기고
-`pysim`이 같은 의미로 실행한다. 두 쪽은 이 파일의 폭 규칙(`Widths`)을 함께 쓴다.
+A fragment is a cycle-level description that borrows Python syntax. CPython does not run it: this translator turns it into SV and
+`pysim` executes it with the same meaning. Both use the width rules of this file (`Widths`).
 
-허용하는 것:
-- 문장: `x = e`, `x[i] = e`, `x[hi:lo] = e`, `mem[a] = e`(메모리, seq만), `x op= e`(+ - & | ^ << >>), `if/elif/else`, `for i in range(a[, b])`,
-  `pass`, 설명 문자열. `comb`에서는 blocking(`=`), `seq`에서는 non-blocking(`<=`)으로 옮긴다.
-- 식: 신호, 상수(파라미터, enum 멤버), 정수, True/False, + - * & | ^ ~ << >>, 비교 하나(== != < <= > >=),
-  and/or/not, `a if c else b`, `x[i]`, `x[hi:lo]`(SV처럼 양 끝 포함, 상수 범위).
-- 메모리(`memory` 블록의 `name`): `mem[주소]`로 한 워드를 읽고 쓴다 (`seq`에서 `mem[a] = e` → `mem[a] <= e;`).
-  워드의 일부는 워드를 신호에 받은 뒤 고른다. 주소가 깊이를 넘으면 쓰기는 무시하고 읽기는 0이다 (SV에서는 X).
-- 도움 함수: `cat(a, b, ...)` → `{a, b}`, `rep(n, x)` → `{n{x}}`, `u(w, v)` → 폭 w의 상수,
+Allowed:
+- Statements: `x = e`, `x[i] = e`, `x[hi:lo] = e`, `mem[a] = e` (memory, seq only), `x op= e` (+ - & | ^ << >>), `if/elif/else`, `for i in range(a[, b])`,
+  `pass`, docstrings. Translated to blocking (`=`) in `comb` and non-blocking (`<=`) in `seq`.
+- Expressions: signals, constants (parameters, enum members), integers, True/False, + - * & | ^ ~ << >>, a single comparison (== != < <= > >=),
+  and/or/not, `a if c else b`, `x[i]`, `x[hi:lo]` (both ends inclusive as in SV, constant range).
+- Memory (`name` of a `memory` block): read and write one word with `mem[address]` (in `seq`, `mem[a] = e` → `mem[a] <= e;`).
+  Part of a word is selected after putting the word into a signal. Writes beyond the depth are ignored and reads give 0 (X in SV).
+- Helper functions: `cat(a, b, ...)` → `{a, b}`, `rep(n, x)` → `{n{x}}`, `u(w, v)` → constant of width w,
   `any_bits(x)` → `|x`, `all_bits(x)` → `&x`, `parity(x)` → `^x`.
-- 모듈의 `functions`: function은 식에서 `f(a, b)`로 부르고 반환 타입의 폭을 가진다. task는 `comb`에서 문장 `t(a, out)`으로
-  부르고, 출력 인자 자리에는 대입 대상(신호나 그 비트 선택, 인자와 폭이 같음)을 쓴다. 인자는 위치로 넘기고, 입력 인자는
-  인자 폭으로 계산해 넘긴다. 본문은 같은 문장을 쓰되 이름은 인자와 지역 변수(`vars`), 상수, 앞에 정의한 function뿐이고
-  모두 blocking(`=`)이다. function 본문은 `return e`로 값을 돌려준다.
+- Module `functions`: a function is called in expressions as `f(a, b)` and has the width of its return type. A task is called in `comb` as the statement `t(a, out)`,
+  with assignment targets (a signal or bit select, same width as the argument) in output argument positions. Arguments are positional; inputs are evaluated
+  at the argument width. The body uses the same statements, but the only names are arguments, local variables (`vars`), constants and functions defined earlier,
+  and everything is blocking (`=`). A function body returns its value with `return e`.
 
-의미 (부호 없는 값만):
-- 폭은 IEEE 1800 규칙을 따른다. + - * & | ^ ~ 와 조건식은 문맥 폭(대입 대상과 피연산자 중 가장 넓은 폭)으로 계산하고,
-  비교는 두 피연산자 중 넓은 폭, 시프트의 오른쪽, 연결 원소, 비트 선택, 축약, 논리 연산의 피연산자는 자기 폭이다.
-- 단, 정수 리터럴은 폭이 없고 문맥 폭을 따른다 (SV의 32비트 규칙과 다름). 문맥 폭에 맞지 않는 리터럴은 오류다.
-  연결 안의 정수는 폭을 정할 수 없으므로 `u(폭, 값)`으로 쓴다.
-- 번역기는 모든 확장과 절단을 캐스트(`16'(a)`)로 적어, 방출한 SV에 암묵적 폭 변환이 없다.
+Semantics (unsigned values only):
+- Widths follow IEEE 1800 rules. + - * & | ^ ~ and conditional expressions are computed at the context width (the widest of target and operands);
+  comparisons at the wider of the two operands; the shift amount, concatenation elements, bit selects, reductions and operands of logical operators at their own width.
+- However, integer literals have no width and follow the context width (unlike SV's 32-bit rule). A literal that does not fit the context width is an error.
+  An integer inside a concatenation has no determinable width, so write it as `u(width, value)`.
+- The translator writes every extension and truncation as a cast (`16'(a)`), so the emitted SV has no implicit width conversion.
 
-문장 하나는 SV 문장 하나(블록은 begin/end 포함)로만 옮긴다. 문장 사이의 최적화나 재배치는 하지 않는다 (합성이 한다).
-`reads`와 `writes`는 AST에서 계산한다.
+One statement translates to exactly one SV statement (a block includes begin/end). No optimization or reordering between statements (synthesis does that).
+`reads` and `writes` are computed from the AST.
 """
 from __future__ import annotations
 
@@ -40,14 +40,14 @@ import textwrap
 import tokenize
 from dataclasses import dataclass, field
 
-# Python 조각 문법이 쓰는 예약어. 나머지 Python 예약어(`del`, `is`, `from`, `class`, `lambda` 등)는 SV에서 흔한 이름(파라미터 `del`)이라
-# 원문 그대로 신호·파라미터 이름으로 쓸 수 있게, 파싱 때만 다른 글자로 바꿨다가 AST에서 원래 이름으로 되돌린다.
+# Reserved words used by the Python fragment syntax. Other Python reserved words (`del`, `is`, `from`, `class`, `lambda`, etc.) are common names in SV (parameter `del`),
+# so to allow them as signal or parameter names unchanged, they are replaced only for parsing and restored to the original name in the AST.
 _PY_GRAMMAR_KW = {"and", "or", "not", "if", "elif", "else", "for", "in", "return", "pass", "True", "False"}
 _KW_PREFIX, _KW_SUFFIX = "__pykw_", "__"
 
 
 def _mangle_keywords(src: str, expr: bool = False) -> str:
-    """조각 문법이 쓰지 않는 Python 예약어 이름 토큰을 `__pykw_<이름>__`로 바꾼다 (문자열 안은 건드리지 않음, 줄·열 유지)."""
+    """Replace name tokens that are Python reserved words unused by the fragment syntax with `__pykw_<name>__` (strings untouched, lines and columns kept)."""
     try:
         toks = list(tokenize.generate_tokens(io.StringIO(src).readline))
     except (tokenize.TokenError, IndentationError, SyntaxError):
@@ -60,9 +60,9 @@ def _mangle_keywords(src: str, expr: bool = False) -> str:
         t = sig[i]
         if t.type != tokenize.NAME or not keyword.iskeyword(t.string) or t.string in _PY_GRAMMAR_KW or t.string == "None":
             continue
-        at_start = not expr and (i == 0 or sig[i - 1].type in starts)   # 식(eval)에는 문장이 없다
+        at_start = not expr and (i == 0 or sig[i - 1].type in starts)   # an expression (eval) has no statements
         nxt = sig[i + 1].string if i + 1 < len(sig) else ""
-        # 문장 맨 앞의 예약어(`while a:` 같은 지원 안 하는 문장)는 그대로 두어 지금처럼 보고한다. 대입 대상 이름(`from = x`, `from[3] = x`)은 이름이다.
+        # a reserved word at the start of a statement (unsupported statements such as `while a:`) is left so it is reported as before. An assignment target name (`from = x`, `from[3] = x`) is a name.
         if at_start and not (nxt in ("=", "[", ".") or (len(nxt) >= 2 and nxt.endswith("=") and nxt not in ("==", "!=", "<=", ">="))):
             continue
         (r, c0), (_, c1) = t.start, t.end
@@ -86,7 +86,7 @@ _BIN = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.BitAnd: "&", ast.BitOr: "
         ast.LShift: "<<", ast.RShift: ">>"}
 _CMP = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
 _REDUCE = {"any_bits": "|", "all_bits": "&", "parity": "^"}
-LOOP_W = 32   # 반복 변수 (SV int)
+LOOP_W = 32   # loop variable (SV int)
 _LIT = re.compile(r"^(\d+)?'([sS])?([bBoOdDhH])([0-9a-fA-F_xXzZ?]+)$")
 
 
@@ -100,9 +100,9 @@ def mask(w: int) -> int:
     return (1 << w) - 1
 
 
-# -- IR의 상수와 타입 --
+# -- IR constants and types --
 def parse_literal(s: str, width: int, consts: dict[str, int]) -> int:
-    """리셋값과 파라미터 기본값 같은 SV 상수: `8'hA5`, `1'b0`, `'0`, `'1`, 10진수, 상수 이름."""
+    """SV constants such as reset values and parameter defaults: `8'hA5`, `1'b0`, `'0`, `'1`, decimal, constant names."""
     s = str(s).strip()
     if s in ("'0", "'b0"):
         return 0
@@ -121,7 +121,7 @@ def parse_literal(s: str, width: int, consts: dict[str, int]) -> int:
 
 
 def clog2(v: int) -> int:
-    """SV `$clog2`: v 이상인 가장 작은 2의 거듭제곱의 지수 ($clog2(0) = $clog2(1) = 0)."""
+    """SV `$clog2`: exponent of the smallest power of two not below v ($clog2(0) = $clog2(1) = 0)."""
     return (v - 1).bit_length() if v > 1 else 0
 
 
@@ -133,7 +133,7 @@ def _clog2_arg(node: ast.expr) -> ast.expr | None:
 
 
 def const_int(node: ast.expr, consts: dict[str, int] | None = None) -> int:
-    """범위, 반복 횟수, 폭 같은 곳의 상수. 정수, 값을 아는 상수 이름, + - *, `$clog2`."""
+    """Constants in ranges, repeat counts, widths, etc.: integers, constant names with known values, + - *, `$clog2`."""
     if (arg := _clog2_arg(node)) is not None:
         return clog2(const_int(arg, consts))
     if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
@@ -142,18 +142,18 @@ def const_int(node: ast.expr, consts: dict[str, int] | None = None) -> int:
         return consts[node.id]
     if isinstance(node, ast.BinOp) and type(node.op) in (ast.Add, ast.Sub, ast.Mult, ast.Pow):
         a, b = const_int(node.left, consts), const_int(node.right, consts)
-        if isinstance(node.op, ast.Pow):   # 메모리 깊이 2**ADDR_WIDTH
+        if isinstance(node.op, ast.Pow):   # memory depth 2**ADDR_WIDTH
             return a ** b
         return a + b if isinstance(node.op, ast.Add) else a - b if isinstance(node.op, ast.Sub) else a * b
     raise FragError("상수 정수가 필요함", getattr(node, "lineno", None))
 
 
-_CLOG2 = "__clog2__"   # 상수식의 `$clog2(...)`를 이 이름의 호출로 읽는다
+_CLOG2 = "__clog2__"   # `$clog2(...)` in a constant expression is read as a call of this name
 
 
 def _const_expr(src: str) -> ast.expr:
-    """타입 범위와 깊이 같은 상수식. `$clog2(N)`도 읽는다 (동결된 L1의 포트 타입에 흔함: 2026-10-22 axis_async_fifo R6에서
-    Python 후보가 `logic [$clog2(DEPTH):0]` 때문에 매번 실패). 그 밖에 Python 식으로 읽을 수 없는 SV 식은 FragError."""
+    """Constant expressions such as type ranges and depths. Also reads `$clog2(N)` (common in frozen L1 port types: on 2026-10-22 in axis_async_fifo R6
+    Python candidates failed every time because of `logic [$clog2(DEPTH):0]`). Other SV expressions that cannot be read as Python raise FragError."""
     try:
         return _py_parse(src.strip().replace("$clog2(", _CLOG2 + "("), mode="eval").body
     except SyntaxError:
@@ -165,7 +165,7 @@ _TYPE = re.compile(r"(?:logic|bit|reg)(?:\s+unsigned)?(?:\s*\[(.+):(.+)\])?")
 
 
 def type_width(t: str, consts: dict[str, int], enums: dict[str, int]) -> int:
-    """타입의 폭 (값으로)."""
+    """Width of a type (as a value)."""
     t = t.strip()
     if t in enums:
         return enums[t]
@@ -181,7 +181,7 @@ def type_width(t: str, consts: dict[str, int], enums: dict[str, int]) -> int:
 
 
 class Lin:
-    """파라미터의 선형식: 계수·이름의 합 + 상수. 폭을 파라미터 식으로 들고 다녀, 방출한 캐스트가 어느 파라미터 값에서도 맞게 한다."""
+    """Linear form of parameters: sum of coefficient·name + constant. Widths are carried as parameter expressions so emitted casts are right for any parameter value."""
     __slots__ = ("terms", "const")
 
     def __init__(self, terms: dict[str, int] | None = None, const: int = 0):
@@ -190,7 +190,7 @@ class Lin:
 
     @classmethod
     def of(cls, n: ast.expr, params: set[str], consts: dict[str, int]) -> "Lin":
-        """params는 기호로 남길 이름, consts는 값을 아는 그 밖의 상수. 파라미터의 `$clog2`는 항 하나(`$clog2(식)`)로 둔다."""
+        """params are names kept symbolic, consts are other constants with known values. `$clog2` of a parameter is kept as one term (`$clog2(expr)`)."""
         if (arg := _clog2_arg(n)) is not None:
             inner = cls.of(arg, params, consts)
             if not inner.terms:
@@ -248,9 +248,9 @@ class Lin:
         return out
 
 
-_CLOG2_TERMS: dict[str, "Lin"] = {}   # `$clog2(식)` 항 이름 → 안의 식 (값을 셀 때)
+_CLOG2_TERMS: dict[str, "Lin"] = {}   # `$clog2(expr)` term name → inner expression (used when evaluating)
 
-SymW = tuple   # 폭: Lin 여럿의 최댓값 (정규화된 튜플). None은 정수 리터럴 (문맥을 따름)
+SymW = tuple   # width: maximum of several Lin (normalized tuple). None is an integer literal (follows context)
 
 
 def w_const(n: int) -> SymW:
@@ -263,7 +263,7 @@ def w_max(*ws: SymW | None) -> SymW | None:
         return None
     keep: dict[tuple, Lin] = {}
     for a in lins:
-        if any((b - a).terms == {} and (b - a).const > 0 for b in lins):   # 상수만큼 더 큰 것이 있으면 뺀다
+        if any((b - a).terms == {} and (b - a).const > 0 for b in lins):   # drop it if another is larger by a constant
             continue
         keep[a.key()] = a
     return tuple(keep[k] for k in sorted(keep))
@@ -278,7 +278,7 @@ def w_val(w: SymW | None, consts: dict[str, int]) -> int:
 
 
 def w_sv(w: SymW) -> str:
-    """폭의 SV 상수식. 최댓값은 조건식으로 적는다."""
+    """SV constant expression of a width. A maximum is written as a conditional expression."""
     out = w[0].sv()
     for x in w[1:]:
         out = f"(({out}) > ({x.sv()}) ? ({out}) : ({x.sv()}))"
@@ -286,12 +286,12 @@ def w_sv(w: SymW) -> str:
 
 
 def w_cast(w: SymW) -> str:
-    """캐스트 앞에 붙일 폭: 상수면 숫자, 아니면 괄호로 묶은 식."""
+    """Width to put before a cast: a number if constant, otherwise a parenthesized expression."""
     return str(w[0].const) if len(w) == 1 and not w[0].terms else f"({w_sv(w)})"
 
 
 def operand_sym(w: SymW | None) -> SymW:
-    """자기 폭으로 계산하는 자리에서 리터럴만 있는 식의 폭."""
+    """Width of a literal-only expression in a place computed at its own width."""
     return w or w_const(32)
 
 
@@ -304,21 +304,21 @@ ONE = w_const(1)
 
 @dataclass
 class Widths:
-    """한 모듈의 이름 → 폭(파라미터 식)과 상수 값. 번역기와 실행기가 같은 규칙(`self_sym`)을 쓴다."""
-    sym: dict[str, SymW] = field(default_factory=dict)      # 읽고 쓰는 신호의 폭
-    width: dict[str, int] = field(default_factory=dict)     # 그 값 (지금 파라미터에서)
-    consts: dict[str, int] = field(default_factory=dict)    # 파라미터와 enum 멤버의 값
+    """Name → width (parameter expression) and constant values of one module. The translator and the executor use the same rule (`self_sym`)."""
+    sym: dict[str, SymW] = field(default_factory=dict)      # widths of signals read and written
+    width: dict[str, int] = field(default_factory=dict)     # their values (at the current parameters)
+    consts: dict[str, int] = field(default_factory=dict)    # values of parameters and enum members
     const_sym: dict[str, SymW] = field(default_factory=dict)
-    enums: dict[str, int] = field(default_factory=dict)     # enum 타입 → 폭
+    enums: dict[str, int] = field(default_factory=dict)     # enum type → width
     params: set[str] = field(default_factory=set)
-    mems: dict[str, SymW] = field(default_factory=dict)     # 메모리 이름 → 워드 폭
-    depth: dict[str, int] = field(default_factory=dict)     # 메모리 이름 → 깊이
-    fns: dict[str, dict] = field(default_factory=dict)      # function/task 이름 → {"kind", "ret", "args": [(이름, 방향, 폭)], "vars"}
-    ret: SymW | None = None                                  # function 본문을 옮길 때 반환 폭
-    rng: dict[str, tuple[int, int]] = field(default_factory=dict)   # 이름 → 선언 범위 [L:R]의 값 (1비트는 (0, 0))
+    mems: dict[str, SymW] = field(default_factory=dict)     # memory name → word width
+    depth: dict[str, int] = field(default_factory=dict)     # memory name → depth
+    fns: dict[str, dict] = field(default_factory=dict)      # function/task name → {"kind", "ret", "args": [(name, direction, width)], "vars"}
+    ret: SymW | None = None                                  # return width while translating a function body
+    rng: dict[str, tuple[int, int]] = field(default_factory=dict)   # name → values of the declared range [L:R] (1 bit is (0, 0))
 
     def type_range(self, t: str) -> tuple[int, int]:
-        """선언 범위 [L:R]의 값. `logic [32:1]`은 (32, 1), 1비트·int·enum은 (폭-1, 0)."""
+        """Values of the declared range [L:R]. `logic [32:1]` is (32, 1); 1 bit, int and enum are (width-1, 0)."""
         t = t.strip()
         m = _TYPE.fullmatch(t)
         if m and m.group(1) is not None:
@@ -326,7 +326,7 @@ class Widths:
         return (w_val(self.type_sym(t), self.consts) - 1, 0)
 
     def bit_pos(self, name: str, i: int) -> int:
-        """선언 범위 안의 비트 번호 i → 값에서의 자리 (LSB가 0). [L:R] 내림차순이면 i-R, 오름차순([0:15])이면 R-i."""
+        """Bit number i within the declared range → position in the value (LSB is 0). i-R for descending [L:R], R-i for ascending ([0:15])."""
         lo_, hi_ = self.rng.get(name, (None, None))
         if lo_ is None:
             return i
@@ -364,7 +364,7 @@ class Widths:
         for p in raw.get("ports", []):
             for s in p.get("signals", [p]):
                 w.sym[s["name"]], w.rng[s["name"]] = w.type_sym(s["type"]), w.type_range(s["type"])
-        for d in raw.get("domains", []):   # 리셋 포트 (comb 조각이 읽을 수 있음)
+        for d in raw.get("domains", []):   # reset ports (comb fragments may read them)
             r = d.get("reset")
             for x in ([r, *r.get("extra", [])] if r else []):
                 w.sym[x["port"]] = ONE
@@ -387,7 +387,7 @@ class Widths:
         return w
 
     def fn_scope(self, name: str) -> "Widths":
-        """function/task 본문의 이름 공간: 인자와 지역 변수만 (모듈 신호와 메모리는 없음). 상수와 앞에 정의한 function은 그대로."""
+        """Namespace of a function/task body: only arguments and local variables (no module signals or memories). Constants and earlier functions as usual."""
         f = self.fns[name]
         names = list(self.fns)
         w = Widths(sym={n: s for n, _, s in f["args"]} | dict(f["vars"]), consts=self.consts, const_sym=self.const_sym,
@@ -406,7 +406,7 @@ class Widths:
         raise FragError(f"모르는 이름 {name}")
 
     def self_sym(self, n: ast.expr, loops=()) -> SymW | None:
-        """자기 폭 (파라미터 식). 정수 리터럴은 None (문맥을 따름)."""
+        """Own width (parameter expression). An integer literal is None (follows context)."""
         if isinstance(n, ast.Name):
             return self.name_sym(n.id, loops)
         if isinstance(n, ast.Constant):
@@ -452,7 +452,7 @@ class Widths:
         raise FragError(f"쓸 수 없는 식 {type(n).__name__}", getattr(n, "lineno", None))
 
     def self_w(self, n: ast.expr, loops=()) -> int:
-        """자기 폭의 값 (지금 파라미터에서). 정수 리터럴은 0."""
+        """Value of the own width (at the current parameters). 0 for an integer literal."""
         return w_val(self.self_sym(n, loops), self.consts)
 
     def const(self, n: ast.expr, loops: dict[str, int] | None = None) -> int:
@@ -462,7 +462,7 @@ class Widths:
 @dataclass
 class Lowered:
     sv: str
-    lines: list[tuple[int, int, int]] = field(default_factory=list)  # (SV 시작 줄, 끝 줄, Python 줄), 조각 안에서 1부터
+    lines: list[tuple[int, int, int]] = field(default_factory=list)  # (SV start line, end line, Python line), counted from 1 within the fragment
     reads: list[str] = field(default_factory=list)
     writes: list[str] = field(default_factory=list)
 
@@ -482,7 +482,7 @@ def parse_expr(src: str) -> ast.expr:
 
 
 def _lit(v: int, w: SymW, consts: dict[str, int], ln) -> str:
-    """폭 w의 상수. 폭이 파라미터 식이면 캐스트로 쓴다 (값이 맞는지는 지금 파라미터 값으로 본다)."""
+    """Constant of width w. If the width is a parameter expression it is written as a cast (whether the value fits is checked at the current parameter value)."""
     n = w_val(w, consts)
     if v < 0 or v > mask(n):
         raise FragError(f"정수 {v}가 폭 {n}에 맞지 않음", ln)
@@ -507,7 +507,7 @@ class _Tr:
     def ext(sv: str, w: SymW, ctx: SymW) -> str:
         return sv if w_eq(w, ctx) else f"{w_cast(ctx)}'({sv})"
 
-    # -- 식: ctx 폭으로 계산되는 SV 식 (자기 폭이 정확히 ctx) --
+    # -- expressions: SV expressions computed at width ctx (own width exactly ctx) --
     def expr(self, n: ast.expr, ctx: SymW) -> str:
         ln = getattr(n, "lineno", None)
         if isinstance(n, ast.Name):
@@ -558,7 +558,7 @@ class _Tr:
         raise FragError(f"쓸 수 없는 식 {type(n).__name__}", ln)
 
     def bound(self, n: ast.expr) -> str:
-        """범위 선택 끝과 반복 범위: 상수(정수, 파라미터, 반복 변수)."""
+        """Range select ends and loop ranges: constants (integers, parameters, loop variables)."""
         names = {x.id for x in ast.walk(n) if isinstance(x, ast.Name)}
         if names - set(self.wd.consts) - set(self.loops):
             raise FragError("범위의 끝은 상수 (정수, 파라미터, 반복 변수)", getattr(n, "lineno", None))
@@ -571,14 +571,14 @@ class _Tr:
         raise FragError("범위의 끝은 상수식 (+ - * 만)", getattr(n, "lineno", None))
 
     def _check_range(self, base: str, hi: ast.expr, lo: ast.expr, ln: int) -> None:
-        """상수 비트 선택이 선언 범위 [L:R]를 벗어나면 오류. 그대로 방출하면 설계 모델(0)과 RTL이 달라져 생성기 버그로
-        잘못 분류된다 (RTLLM adder_pipe_64bit: 32비트 신호에 [63:48])."""
+        """Error if a constant bit select goes outside the declared range [L:R]. Emitted as is, the design model (0) and RTL would differ and be
+        misclassified as a generator bug (RTLLM adder_pipe_64bit: [63:48] on a 32-bit signal)."""
         if base not in self.wd.rng:
             return
         try:
             h, l = self.wd.const(hi, {}), self.wd.const(lo, {})
         except Exception:
-            return   # 반복 변수 등 상수가 아니면 검사하지 않음
+            return   # not checked if not constant, such as a loop variable
         L, R = self.wd.rng[base]
         lo_b, hi_b = min(L, R), max(L, R)
         if not (lo_b <= h <= hi_b and lo_b <= l <= hi_b):
@@ -617,7 +617,7 @@ class _Tr:
         return f"{base}[{self.expr(idx, operand_sym(self.sw(idx)))}]"
 
     def args_sv(self, f: str, n: ast.Call) -> str:
-        """function/task 호출의 인자: 입력은 인자 폭으로 계산해 넘기고, 출력은 같은 폭의 대입 대상."""
+        """Arguments of a function/task call: inputs are evaluated at the argument width, outputs are assignment targets of the same width."""
         spec = self.wd.fns[f]["args"]
         if len(n.args) != len(spec) or n.keywords:
             raise FragError(f"{f}의 인자는 위치로 {len(spec)}개", n.lineno)
@@ -663,7 +663,7 @@ class _Tr:
             raise FragError(f"{f}(값)", ln)
         return f"({_REDUCE[f]}{self.expr(a[0], operand_sym(self.sw(a[0])))})"
 
-    # -- 문장 --
+    # -- statements --
     def target(self, t: ast.expr) -> tuple[str, SymW]:
         if isinstance(t, ast.Name):
             if t.id in self.wd.mems:
@@ -677,12 +677,12 @@ class _Tr:
         raise FragError("대입 대상은 신호 이름이나 그 비트 선택", getattr(t, "lineno", None))
 
     def assign(self, t: ast.expr, val: ast.expr, pad: str) -> None:
-        op = "<=" if self.kind == "seq" else "="   # comb, function, task 본문은 blocking
+        op = "<=" if self.kind == "seq" else "="   # comb, function and task bodies are blocking
         lhs, lw = self.target(t)
         ctx = w_max(lw, self.sw(val))
         rhs = self.expr(val, ctx)
         if not w_eq(ctx, lw):
-            rhs = f"{w_cast(lw)}'({rhs})"   # 문맥 폭이 대상보다 넓으면 명시적으로 자름
+            rhs = f"{w_cast(lw)}'({rhs})"   # truncate explicitly if the context width is wider than the target
         self.out.append(f"{pad}{lhs} {op} {rhs};")
 
     def stmts(self, body: list[ast.stmt], depth: int) -> None:
@@ -739,7 +739,7 @@ class _Tr:
             ctx = w_max(self.wd.ret, self.sw(s.value))
             sv = self.expr(s.value, ctx)
             if not w_eq(ctx, self.wd.ret):
-                sv = f"{w_cast(self.wd.ret)}'({sv})"   # 문맥 폭이 반환 폭보다 넓으면 명시적으로 자름
+                sv = f"{w_cast(self.wd.ret)}'({sv})"   # truncate explicitly if the context width is wider than the return width
             self.out.append(f"{pad}return {sv};")
         elif isinstance(s, ast.Expr) and isinstance(s.value, ast.Call) and isinstance(s.value.func, ast.Name) \
                 and s.value.func.id in self.wd.fns:
@@ -751,13 +751,13 @@ class _Tr:
             self.out.append(f"{pad};")
         elif isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and isinstance(s.value.value, str):
             text = s.value.value.strip().splitlines()
-            self.out.append(f"{pad}// {text[0] if text else ''}")   # 설명 문자열
+            self.out.append(f"{pad}// {text[0] if text else ''}")   # docstring
         else:
             raise FragError(f"쓸 수 없는 문장 {type(s).__name__}", s.lineno)
 
 
 def lower_body(src: str, kind: str, wd: Widths) -> Lowered:
-    """`comb`/`seq` 블록의 Python body → SV body와 줄 대응, reads, writes."""
+    """Python body of a `comb`/`seq` block → SV body with line mapping, reads, writes."""
     tr = _Tr(kind, wd)
     tr.stmts(parse_body(src), 0)
     if not tr.out:
@@ -766,7 +766,7 @@ def lower_body(src: str, kind: str, wd: Widths) -> Lowered:
 
 
 def lower_expr(src: str, wd: Widths) -> tuple[str, list[str]]:
-    """`fsm` 전이 조건 같은 식 → (SV 식, reads). 자기 폭으로 계산한다."""
+    """An expression such as an `fsm` transition condition → (SV expression, reads). Computed at its own width."""
     tr = _Tr("comb", wd)
     n = parse_expr(src)
     sv = tr.expr(n, operand_sym(tr.sw(n)))
@@ -774,9 +774,9 @@ def lower_expr(src: str, wd: Widths) -> tuple[str, list[str]]:
 
 
 def lower_module(raw: dict) -> tuple[dict, list[tuple[str, str]], dict[str, list[tuple[int, int, int]]]]:
-    """`lang: py` 모듈의 IR → SV 조각 IR. (낮춘 IR, [(노드, 오류)], {조각 노드: 줄 대응})
+    """IR of a `lang: py` module → SV fragment IR. (lowered IR, [(node, error)], {fragment node: line mapping})
 
-    reads/writes는 계산한 값으로 채운다. 실패한 조각은 원문을 그대로 두고 오류만 적는다 (Validator가 V4로 보고).
+    reads/writes are filled with computed values. A failed fragment keeps its source and only the error is recorded (the Validator reports it as V4).
     """
     import copy
 

@@ -1,13 +1,13 @@
-"""SpecWriter 에이전트 (P11 R5, R6): 원본 RTL과 이식한 IR을 읽고 10개 섹션 SPEC을 쓴다.
+"""SpecWriter agent (P11 R5, R6): read the original RTL and the ported IR and write a 10-section SPEC.
 
-볼 수 있는 것: 원본 RTL과 헤더, 이식 IR 묶음, 미리 만든 SPEC 2~4절 표(`tables.md`, L1에서 결정론적으로 만듦),
-R1~R4가 남긴 메모(`notes.json`: define 설정, 헤더 상수, 지운 파라미터, 검토 항목, 리셋 직후 차이), SPEC 작성 템플릿,
-원본 시뮬레이션 묶음(`ref/`).
-쓸 수 있는 것: `out/spec.md` 하나.
-도구: `pl.py refsim`(원본 RTL에 정한 자극을 넣고 출력 트랜잭션과 사이클을 봄), `pl.py spec_gate`.
-종료 게이트: SPEC 검사 게이트 통과, SPEC 2~4절에서 만든 L1이 이식 IR의 L1과 같음(role, 허용 범위 제외), 제목의 모듈 이름.
-고치기 과제(make_revise_task, R6): SPEC만으로 다시 만든 설계가 원본과 다르게 동작했고 Arbiter가 SPEC 누락으로 판정하면,
-줄인 자극과 원본·재생성 출력을 받아 SPEC을 고친다.
+What it can see: original RTL and header, ported IR bundle, prebuilt SPEC section 2-4 tables (`tables.md`, made deterministically from L1),
+notes left by R1~R4 (`notes.json`: define settings, header constants, removed parameters, review items, differences right after reset), SPEC writing template,
+original simulation bundle (`ref/`).
+What it can write: only `out/spec.md`.
+Tools: `pl.py refsim` (apply given stimulus to the original RTL and view output transactions and cycles), `pl.py spec_gate`.
+Exit gate: passes the SPEC check gate, the L1 made from SPEC sections 2-4 equals the L1 of the ported IR (excluding role and allowed ranges), module name in the title.
+Fix task (make_revise_task, R6): when a design regenerated from the SPEC only behaved differently from the original and the Arbiter judged it a SPEC omission,
+it receives the reduced stimulus and the original and regenerated outputs and fixes the SPEC.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from pipeline.spec.check import run as spec_check
 from pipeline.spec.l1 import SpecTableError, block_top_l1
 from pipeline.spec.parse import load
 
-TEMPLATE = ROOT / "docs" / "SPEC 작성 템플릿.md"
+TEMPLATE = ROOT / "docs" / "spec_template.md"
 OUT = "out/spec.md"
 
 TASK = """\
@@ -104,7 +104,7 @@ in `.refsim/` to confirm the original's rule, then pin down the SPEC sentence so
 def make_task(name: str, top: str, tables: str, sources: dict[str, Path], irs: dict[str, dict], notes: dict,
               prev_spec: Path | None = None, r6: dict | None = None, ref_dir: Path | None = None,
               stims: dict[str, Path] | None = None) -> Task:
-    """ref_dir: `porter.make_ref_dir`로 만든 원본 묶음 (`refsim`이 읽음). stims: 원본에서 실패한 Verifier 테스트의 자극."""
+    """ref_dir: original bundle made by `porter.make_ref_dir` (read by `refsim`). stims: stimuli of Verifier tests that failed on the original."""
     inputs: dict = {"template.md": TEMPLATE, "tables.md": tables, "notes.json": json.dumps(notes, ensure_ascii=False, indent=1)}
     if ref_dir is not None:
         inputs["ref"] = ref_dir
@@ -125,7 +125,7 @@ def make_task(name: str, top: str, tables: str, sources: dict[str, Path], irs: d
 
 
 def gate(spec_path: Path, top_l1: dict, allow_domain_refine: bool = False) -> list[str]:
-    """SPEC 검사 게이트 + 2~4절 왕복(또는 헤더 인터페이스 대조) + 제목."""
+    """SPEC check gate + section 2-4 round trip (or header interface comparison) + title."""
     try:
         spec = load(spec_path)
     except (OSError, UnicodeDecodeError) as e:

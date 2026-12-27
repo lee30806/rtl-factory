@@ -1,4 +1,4 @@
-"""SV 텍스트의 module 블록 다루기: 이름 찾기, 중복 정의 제거, 제공 셀과 겹치는 정의 제거 (ChipVerilog·RealBench·CVDP 채점 공통)."""
+"""Handling module blocks in SV text: find names, remove duplicate definitions, remove definitions overlapping provided cells (shared by ChipVerilog, RealBench, CVDP grading)."""
 from __future__ import annotations
 
 import re
@@ -20,7 +20,7 @@ def modules_in_files(files: list[Path]) -> set[str]:
 
 
 def dedupe_modules(text: str) -> tuple[str, list[str]]:
-    """같은 이름의 module 정의가 둘 이상이면 처음 것만 남긴다 (파일 목록은 제공 셀이 먼저 온다)."""
+    """If there are two or more module definitions of the same name, keep only the first (provided cells come first in the file list)."""
     seen: set[str] = set()
     dropped: list[str] = []
 
@@ -35,7 +35,7 @@ def dedupe_modules(text: str) -> tuple[str, list[str]]:
 
 
 def drop_modules(text: str, names: set[str]) -> tuple[str, list[str]]:
-    """채점 환경이 따로 컴파일하는 모듈(제공 셀, 테스트벤치 쪽 라이브러리)과 이름이 같은 정의를 후보 텍스트에서 뺀다."""
+    """Remove from the candidate text definitions with the same name as modules the grading environment compiles separately (provided cells, testbench-side libraries)."""
     dropped: list[str] = []
 
     def keep(m: re.Match) -> str:
@@ -48,7 +48,7 @@ def drop_modules(text: str, names: set[str]) -> tuple[str, list[str]]:
 
 
 def merge_candidate(sv_files: list[Path], provided: set[str] | None = None) -> tuple[str, list[str]]:
-    """후보 SV 파일들을 한 텍스트로 합친다: 중복 정의는 처음 것만, 채점 환경이 제공하는 모듈은 뺀다."""
+    """Merge candidate SV files into one text: keep only the first of duplicate definitions and remove modules the grading environment provides."""
     text, dropped = dedupe_modules("\n\n".join(Path(p).read_text(encoding="utf-8", errors="replace") for p in sv_files))
     if provided:
         text, d2 = drop_modules(text, provided)

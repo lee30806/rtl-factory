@@ -1,17 +1,17 @@
-"""번역기 검사용 cocotb 테스트 (사람이 검증하는 부분). `pyequiv.check`가 부른다.
+"""cocotb test for the translator check (the part a person verifies). Called by `pyequiv.check`.
 
-같은 무작위 입력(가끔 리셋 포함)을 RTL과 설계 모델 실행기(`pysim`)에 넣고, 사건마다 모든 출력을 비교한다.
-클럭은 이 테스트가 직접 움직여 RTL과 실행기의 에지 시각을 맞춘다 (상승 에지에서 실행기도 그 도메인들을 진행).
+Feed the same random input (with occasional reset) to the RTL and the design model executor (`pysim`) and compare all outputs at every event.
+This test drives the clocks itself to align the edge times of RTL and executor (at a rising edge the executor advances those domains too).
 
-클럭 그룹(기준 도메인과 그 분주 도메인)마다 기준 클럭의 반주기를 2h ns(h는 홀수, `phases`의 값)로 둔다. 모든 에지는
-시작 시각(짝수 ns)에서 짝수 ns 떨어진 곳에 있고, 입력은 그룹 기준 클럭의 하강 에지에서 h ns 뒤(홀수 ns)에 바꾸므로 어느
-클럭의 상승·하강 에지와도 겹치지 않는다 (겹치면 RTL에서 경쟁이 되어 비교할 수 없음. 하강 에지 도메인도 있으므로 하강 에지도 피함).
-분주 도메인은 기준과 같은 시각에 처음 오르고, 반주기는 기준 × 분주비다. 상승 에지에서는 상승 에지 도메인을, 하강 에지에서는
-하강 에지 도메인(`edge: neg`)을 실행기에서도 진행한다.
-`phases`(그룹 기준 도메인 → h)를 차례로 바꿔 가며 도메인 사이 위상을 바꾸고, 실행기와 RTL은 이어서 돌린다.
-inout 포트가 있는 top은 하니스와 같은 패드 모델 포트(P_pad_o, P_pad_oe, P_pad_val)로 비교한다 (RTL 쪽은 패드 래퍼).
-도메인이 없는 조합 top은 하니스와 같은 가상 클럭 뷰(`comb_view`)로 돌린다 (RTL 쪽은 가상 클럭 포트를 받는 래퍼).
-첫 불일치를 결과 파일에 쓰고 실패한다.
+Per clock group (base domain and its divided domains) the base clock half period is 2h ns (h odd, a value of `phases`). All edges are at
+even ns from the start time (even ns), and inputs change h ns (odd) after the falling edge of the group base clock, so they coincide with
+no rising or falling edge of any clock (coinciding would race in RTL and could not be compared. Falling-edge domains exist, so falling edges are avoided too).
+Divided domains first rise at the same time as the base, with half period base × division ratio. At rising edges the executor advances rising-edge domains, at falling edges
+falling-edge domains (`edge: neg`).
+`phases` (group base domain → h) is switched in turn to change the phase between domains, and executor and RTL run on continuously.
+A top with inout ports is compared through the same pad model ports (P_pad_o, P_pad_oe, P_pad_val) as the harness (the pad wrapper on the RTL side).
+A combinational top without domains runs with the same virtual clock view (`comb_view`) as the harness (a wrapper taking the virtual clock port on the RTL side).
+The first mismatch is written to the result file and it fails.
 """
 import json
 import os
@@ -27,7 +27,7 @@ from pipeline.tb.gen import comb_view
 
 
 def _groups(top: Module) -> dict[str, list[str]]:
-    """클럭 그룹 기준 도메인 → 그룹의 도메인."""
+    """Clock group base domain → domains of the group."""
     out: dict[str, list[str]] = {}
     for d in top.domains:
         out.setdefault(top.clock_root(d)[0], []).append(d)
@@ -38,15 +38,15 @@ def _groups(top: Module) -> dict[str, list[str]]:
 async def pyequiv(dut):
     cfg = json.loads(Path(os.environ["PYEQUIV_CFG"]).read_text(encoding="utf-8"))
     lib = {n: Module(r) for n, r in cfg["library"].items()}
-    lib[cfg["top"]] = Module(comb_view(cfg["library"][cfg["top"]]))   # 조합 top: 가상 클럭 하나 (RTL 쪽은 pad_top 래퍼)
+    lib[cfg["top"]] = Module(comb_view(cfg["library"][cfg["top"]]))   # combinational top: one virtual clock (pad_top wrapper on the RTL side)
     top = lib[cfg["top"]]
     sim = PySim(top, lib)
     rng = random.Random(cfg["seed"])
     groups = _groups(top)
     ins, in_dom = sim.inputs(), sim.input_domains()
     first_root = next(iter(groups))
-    in_root = {n: (top.clock_root(d)[0] if d else first_root) for n, d in in_dom.items()}   # 비동기 입력은 첫 그룹에서 바꿈
-    resets = {}   # 리셋 포트 → (활성 값, 주 리셋인지)
+    in_root = {n: (top.clock_root(d)[0] if d else first_root) for n, d in in_dom.items()}   # asynchronous inputs change with the first group
+    resets = {}   # reset port → (active value, whether main reset)
     for d, dd in top.domains.items():
         r = dd.get("reset")
         if r is None:
@@ -55,34 +55,34 @@ async def pyequiv(dut):
         for x in r.get("extra", []):
             resets.setdefault(x["port"], (0 if x["active"] == "low" else 1, False))
     outs = list(sim.outputs())
-    ports = {}   # 클럭 포트 → (그룹 기준 도메인, 분주비, 그 클럭의 상승 에지 도메인, 하강 에지 도메인)
+    ports = {}   # clock port → (group base domain, division ratio, rising-edge domains of the clock, falling-edge domains)
     for d, dd in top.domains.items():
         root, div = top.clock_root(d)
         ports.setdefault(dd["clock"], (root, div, [], []))[3 if dd["edge"] == "neg" else 2].append(d)
 
-    # 리셋은 비활성으로 시작한다. 2-state RTL에서 처음부터 활성 값이면 에지가 없어 비동기 리셋이 동작하지 않는다
-    # (RTLLM traffic_light: 리셋값 10인 레지스터가 첫 클럭 전까지 0이라 설계 모델과 다르다고 나옴)
+    # reset starts inactive. In 2-state RTL, a value active from the start has no edge, so an asynchronous reset does not act
+    # (RTLLM traffic_light: a register with reset value 10 was 0 until the first clock and reported as differing from the design model)
     for n, (act, _) in resets.items():
         getattr(dut, n).value = 1 - act
     mismatch = None
     t0, now, cyc = 0, 0, {r: 0 for r in groups}
-    # 처음부터 걸린 비동기 리셋은 2-state RTL에서 에지가 없어 첫 클럭 전까지 레지스터가 초기값(0)이다. 설계 모델은 리셋값을
-    # 바로 가지므로, 모든 클럭 포트가 첫 상승 에지를 지난 뒤부터 비교한다 (RTLLM asyn_fifo rempty 리셋값 1)
+    # in 2-state RTL an asynchronous reset asserted from the start has no edge, so registers hold the initial value (0) until the first clock. The design model has the reset value
+    # immediately, so compare only after every clock port has passed its first rising edge (RTLLM asyn_fifo rempty reset value 1)
     seen_up: set[str] = set()
     for phase in cfg["phases"]:
         half = {p: 2 * phase[root] * div for p, (root, div, _, _) in ports.items()}   # ns
         fast = min(phase[r] for r in groups)
         end = t0 + 4 * fast * cfg["cycles"]
-        events: dict[int, tuple[set, set, set]] = {}   # 시각 → (오르는 포트, 내리는 포트, 입력을 바꾸는 그룹)
+        events: dict[int, tuple[set, set, set]] = {}   # time → (rising ports, falling ports, groups changing inputs)
         for p, (root, div, _, _) in ports.items():
             h0 = 2 * phase[root]
-            t = t0 + h0                 # 첫 상승: 기준과 같은 시각
+            t = t0 + h0                 # first rise: same time as the base
             while t <= end:
                 events.setdefault(t, (set(), set(), set()))[0].add(p)
                 if t + half[p] <= end:
                     events.setdefault(t + half[p], (set(), set(), set()))[1].add(p)
                 t += 2 * half[p]
-        for r in groups:   # 기준 클럭의 하강 에지(짝수 ns)에서 h ns 뒤 (홀수 ns)
+        for r in groups:   # h ns after the falling edge (even ns) of the base clock (odd ns)
             for t in range(t0 + phase[r], end + 1, 4 * phase[r]):
                 events.setdefault(t, (set(), set(), set()))[2].add(r)
         for p in ports:
@@ -129,7 +129,7 @@ async def pyequiv(dut):
                 break
         if mismatch:
             break
-        await Timer(1, unit="ns")   # 다음 위상은 짝수 ns에서 시작 (위의 겹치지 않는 조건)
+        await Timer(1, unit="ns")   # the next phase starts at an even ns (the non-overlap condition above)
         now += 1
         t0 = now + (now % 2)
         for r in groups:

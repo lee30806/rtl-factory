@@ -1,14 +1,14 @@
-"""L1에서 cocotb 하니스를 생성한다.
+"""Generate the cocotb harness from L1.
 
-- `<module>_harness.py`: L1(도메인, 포트, 번들)만으로 만든 하니스 설정. Verifier가 테스트에서 import한다.
-- `<module>_trace.json`: 트레이스할 내부 신호(L2)와 도메인. Verify 툴만 쓰고 Verifier에게는 주지 않는다.
+- `<module>_harness.py`: harness settings made from L1 (domains, ports, bundles) only. The Verifier imports it in tests.
+- `<module>_trace.json`: internal signals (L2) and domains to trace. Used only by the Verify tool, not given to the Verifier.
 
-    python3 -m pipeline.tb.gen <ir.json> -o <하니스 dir> --trace-out <Verify 전용 dir>
+    python3 -m pipeline.tb.gen <ir.json> -o <harness dir> --trace-out <Verify-only dir>
 
-트레이스 파일은 Verifier에게 주는 디렉터리와 다른 곳에 써야 한다.
+The trace file must be written somewhere other than the directory given to the Verifier.
 
-번들 프로토콜은 지금 `valid_ready`만 안다 (표준 프로토콜 목록은 P0 자료로 확정).
-번들 안의 신호 이름은 `..._valid`, `..._ready`로 끝나는 것이 각각 valid, ready이고 나머지가 data다.
+The only bundle protocol known now is `valid_ready` (the standard protocol list is settled by P0 material).
+Signal names in a bundle ending with `..._valid` and `..._ready` are valid and ready; the rest are data.
 """
 from __future__ import annotations
 
@@ -33,11 +33,11 @@ def _width1(type_: str) -> bool:
 
 
 def signal_widths(raw: dict) -> dict[str, int]:
-    """L1 포트 신호의 비트 폭. 파라미터 기본값으로 계산하고, 계산할 수 없으면 8로 둔다."""
+    """Bit width of an L1 port signal. Computed with parameter defaults; 8 if it cannot be computed."""
     import re
     params = {p["name"]: int(p["default"]) for p in raw.get("params", []) if str(p["default"]).isdigit()}
     out = {}
-    raw = pad_view(raw)   # inout 포트는 패드 모델 포트로
+    raw = pad_view(raw)   # inout ports become pad model ports
     for p in raw["ports"]:
         for s in p.get("signals", [p]):
             m = re.search(r"\[(.+?):(.+?)\]", s["type"])
@@ -67,9 +67,9 @@ def _bundle(p: dict) -> dict:
 
 
 def harness_config(m: Module) -> dict:
-    """L1만 읽는다. inout 포트가 있으면 패드 모델 뷰(pad_view)로 바꿔 읽는다 (DUT 자리에는 pad_top_sv 래퍼를 둠).
-    도메인이 없는 조합 모듈은 가상 클럭 뷰(comb_view)로 읽는다 (DUT 자리에는 pad_top 래퍼를 둠).
-    pads는 패드 체커(동시 구동 충돌)가 볼 inout 포트 이름이다."""
+    """Reads L1 only. With inout ports it reads the pad model view (pad_view) (the DUT slot gets the pad_top_sv wrapper).
+    A combinational module without domains is read as the virtual clock view (comb_view) (the DUT slot gets the pad_top wrapper).
+    pads are the inout port names the pad checker (simultaneous drive conflict) watches."""
     if not m.domains:
         m = Module(comb_view(m.raw))
     pads = [p["name"] for p in inout_ports(m.raw)]
@@ -77,9 +77,9 @@ def harness_config(m: Module) -> dict:
         m = Module(pad_view(m.raw))
     clocks = {d["name"]: (d["clock"], round(1000.0 / d["freq_mhz"], 3) if d.get("freq_mhz") else DEFAULT_PERIOD_NS)
               for d in m.domains.values()}
-    # 리셋 없는 도메인은 resets에 넣지 않는다
+    # domains without reset are not put in resets
     resets = {d["name"]: (d["reset"]["port"], 0 if d["reset"]["active"] == "low" else 1) for d in m.domains.values() if d.get("reset")}
-    # 분주 도메인: 하니스가 기준 클럭 주기(ps) × 분주비로 맞춰 상승 에지를 정렬한다
+    # divided domains: the harness aligns rising edges by base clock period (ps) × division ratio
     clock_sync = {d["name"]: (d["sync_to"]["domain"], d["sync_to"]["div"]) for d in m.domains.values() if d.get("sync_to")}
     extra_resets = {d["name"]: [(x["port"], 0 if x["active"] == "low" else 1) for x in d["reset"]["extra"]]
                     for d in m.domains.values() if (d.get("reset") or {}).get("extra")}
@@ -94,10 +94,10 @@ def harness_config(m: Module) -> dict:
     port_domains = {p.name: p.domain for p in m.ports if not p.derived}
     cfg = {"module": m.name, "clocks": clocks, "resets": resets, "bundles": bundles, "outputs": outputs,
            "inputs": inputs, "port_domains": port_domains}
-    if clock_sync:   # 단일 클럭 블록의 하니스는 예전과 같게 둔다
+    if clock_sync:   # the harness of a single-clock block stays as before
         cfg["clock_sync"] = clock_sync
     neg = [d["name"] for d in m.domains.values() if d["edge"] == "neg"]
-    if neg:   # 하강 에지 도메인: 입력은 상승 에지에서 바꾸고 DUT는 하강 에지에서 받는다
+    if neg:   # falling-edge domain: inputs change at the rising edge and the DUT samples at the falling edge
         cfg["neg_edge"] = neg
     if pads:
         cfg["pads"] = pads
@@ -107,12 +107,12 @@ def harness_config(m: Module) -> dict:
 
 
 def trace_names(m: Module, library: dict[str, Module] | None = None) -> dict:
-    """트레이스 설정. names: 신호 → 도메인 (포트, 내부 신호, FSM 상태. 도메인이 없는 wire는 모든 도메인 표본에서 읽음).
-    library가 있으면 인스턴스 포트도 `<인스턴스>.<포트>`로 넣는다 (Block Top에서 원인 모듈을 좁히려고).
-    outputs: DUT 출력 포트. Verify가 시드별 결과를 비교할 때(T1) 쓴다.
-    qualifiers: DUT가 내는 번들의 data 출력 → 그 번들의 valid. valid가 0인 사이클의 data 값은 비교하지 않는다.
-    domains: 클럭 도메인. 둘 이상이면 T1은 사이클 비교를 하지 않는다 (시드에 따라 도메인 사이 위상이 바뀜).
-    inout 포트가 있거나 조합 모듈이면 DUT 자리에 래퍼가 오므로 래퍼의 포트만 넣는다 (내부 신호는 래퍼 안이라 보이지 않음)."""
+    """Trace settings. names: signal → domain (ports, internal signals, FSM states. Wires without a domain are read in samples of all domains).
+    With library, instance ports are added as `<instance>.<port>` too (to narrow the cause module in Block Top).
+    outputs: DUT output ports. Used when Verify compares per-seed results (T1).
+    qualifiers: data output of a bundle the DUT drives → valid of that bundle. data values in cycles where valid is 0 are not compared.
+    domains: clock domains. With two or more, T1 does no cycle comparison (the phase between domains changes with the seed).
+    With inout ports or a combinational module a wrapper takes the DUT slot, so only wrapper ports are listed (internal signals are inside the wrapper and invisible)."""
     if inout_ports(m.raw) or not m.domains:
         v = Module(pad_view(comb_view(m.raw)))
         return {"names": {p.name: p.domain for p in v.ports if not p.derived}, "outputs": [p.name for p in v.ports if p.dir == "output"],
@@ -162,7 +162,7 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-# ---------------------------------------------------------------- inout 패드 모델 (P11)
+# ---------------------------------------------------------------- inout pad model (P11)
 PAD_SUFFIX = ("_pad_o", "_pad_oe", "_pad_val")
 
 
@@ -171,7 +171,7 @@ def inout_ports(raw: dict) -> list[dict]:
 
 
 def _param_header(raw: dict) -> str:
-    """래퍼의 파라미터 머리 (포트 타입이 IR 파라미터를 씀). 모두 IR 기본값(고정한 설정)."""
+    """Parameter header of the wrapper (port types use IR parameters). All IR defaults (fixed settings)."""
     ps = raw.get("params", [])
     if not ps:
         return ""
@@ -179,14 +179,14 @@ def _param_header(raw: dict) -> str:
 
 
 def _esc(name: str) -> str:
-    """SV 예약어인 원본 이름은 이스케이프 식별자로 (Verilog 원본의 포트 `logic` 등)."""
+    """Original names that are SV reserved words become escaped identifiers (port `logic` of a Verilog original, etc.)."""
     from pipeline.validator.checks import SV_KEYWORDS
     return f"\\{name} " if name in SV_KEYWORDS else name
 
 
 def pad_view(raw: dict) -> dict:
-    """inout 포트 P를 바깥 장치의 구동값 P_pad_o(입력), 구동 enable P_pad_oe(입력), 패드 값 P_pad_val(출력)로 바꾼 L1.
-    하니스와 차분 시뮬레이션은 이 L1로 패드 래퍼(pad_wrapper_sv)를 구동한다."""
+    """L1 with inout port P replaced by the outside device drive value P_pad_o (input), drive enable P_pad_oe (input) and pad value P_pad_val (output).
+    The harness and differential simulation drive the pad wrapper (pad_wrapper_sv) with this L1."""
     pads = inout_ports(raw)
     if not pads:
         return raw
@@ -207,9 +207,9 @@ def pad_view(raw: dict) -> dict:
 
 def pad_wrapper_sv(raw: dict, inner: str, wrapper: str, params: dict[str, str] | None = None,
                    pin: dict[str, str] | None = None, inner_raw: dict | None = None) -> str:
-    """패드 래퍼 (와 이름 바꾼 포트 연결). 바깥 장치는 약한 구동(weak)이라 DUT가 구동하면 DUT 값이 이긴다. 패드마다 풀업.
-    pin: IR 포트 이름 → inner 모듈의 포트 이름 (원본 RTL의 이름이 다를 때). params: inner에 줄 파라미터.
-    inner_raw: inner 모듈의 L1 (raw가 하니스용 뷰라 포트가 다를 때, 예: 조합 모듈의 가상 클럭)."""
+    """Pad wrapper (and renamed port connections). The outside device drives weakly so the DUT value wins when the DUT drives. Each pad has a pull-up.
+    pin: IR port name → port name of the inner module (when the original RTL name differs). params: parameters given to inner.
+    inner_raw: L1 of the inner module (when raw is the harness view and ports differ, e.g. virtual clock of a combinational module)."""
     pin = pin or {}
     view = Module(pad_view(raw))
     pads = {p["name"]: p for p in inout_ports(raw)}
@@ -235,7 +235,7 @@ def pad_wrapper_sv(raw: dict, inner: str, wrapper: str, params: dict[str, str] |
 
 
 def merge_view(raw: dict, tri_split: dict[str, dict]) -> dict:
-    """inout을 o/oe/i로 나눈 하위 모듈의 L1을 원본처럼 inout 포트 하나로 되돌린다 (원본과 모듈 단위로 비교할 때)."""
+    """Turn the L1 of a child module with inout split into o/oe/i back into one inout port like the original (for module-wise comparison with the original)."""
     if not tri_split:
         return raw
     split = {v[k]: pad for pad, v in tri_split.items() for k in ("o", "oe", "i") if v.get(k)}
@@ -252,7 +252,7 @@ def merge_view(raw: dict, tri_split: dict[str, dict]) -> dict:
 
 
 def merge_wrapper_sv(raw: dict, tri_split: dict[str, dict], wrapper: str) -> str:
-    """나눈 포트를 가진 모듈을 감싸 inout 포트로 되돌린 모듈 (원본의 3상태 assign과 같은 구동)."""
+    """Module wrapping a module with split ports back into an inout port (same drive as the original tristate assign)."""
     view = Module(merge_view(raw, tri_split))
     decl = []
     for p in view.ports:
@@ -284,8 +284,8 @@ COMB_CLK = "tb_comb_clk"
 
 
 def comb_view(raw: dict) -> dict:
-    """도메인이 없는 조합 모듈을 하니스로 돌리기 위한 L1: 가상 클럭 하나(리셋 없음)의 도메인에 모든 포트를 둔다.
-    래퍼(pad_wrapper_sv의 inner_raw)는 이 클럭을 DUT에 잇지 않는다. 도메인이 있으면 그대로 돌려준다."""
+    """L1 for running a combinational module without domains in the harness: all ports in the domain of one virtual clock (without reset).
+    The wrapper (inner_raw of pad_wrapper_sv) does not connect this clock to the DUT. Returned as is if there are domains."""
     if raw.get("domains"):
         return raw
     if any(p.get("name") == COMB_CLK for p in raw.get("ports", [])):
@@ -295,8 +295,8 @@ def comb_view(raw: dict) -> dict:
 
 
 def pad_top(raw: dict, out_dir: Path) -> tuple[list[Path], str]:
-    """시뮬레이션 top: inout 포트가 있거나 조합 모듈(하니스의 가상 클럭 포트가 필요)이면 래퍼 파일과 그 이름,
-    없으면 ([], 모듈 이름)."""
+    """Simulation top: the wrapper file and its name if there are inout ports or it is combinational (needing the harness virtual clock port),
+    otherwise ([], module name)."""
     view = comb_view(raw)
     if not inout_ports(raw) and view is raw:
         return [], raw["module"]

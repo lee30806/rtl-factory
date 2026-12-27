@@ -1,4 +1,4 @@
-"""axis_cobs_decode: 생성된 하니스 + 손으로 쓴 참조 모델 (Verifier 역할). SPEC(spec.md)과 L1만 본다."""
+"""axis_cobs_decode: generated harness + hand-written reference model (Verifier role). Looks only at SPEC (spec.md) and L1."""
 import itertools
 import random
 
@@ -31,7 +31,7 @@ def cobs_decode(block):
 
 
 class Model:
-    """COBS-01, 02, 03: 프레임 끝(tlast)에서 디코딩해 출력 바이트를 기대한다."""
+    """COBS-01, 02, 03: decode at frame end (tlast) and expect the output bytes."""
 
     def __init__(self):
         self.buf = []

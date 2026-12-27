@@ -1,14 +1,14 @@
-"""Verifier 에이전트: SPEC과 동결된 L1만 보고 참조 모델, 속성, 시나리오를 쓴다.
+"""Verifier agent: looks only at the SPEC and the frozen L1 and writes the reference model, properties and scenarios.
 
-볼 수 있는 것: SPEC, 동결된 L1, L1에서 생성한 하니스, 테스트벤치 안내서. L2, L3, RTL은 입력에 없다 (격리).
-쓸 수 있는 것: `out/test_<module>.py` 하나 (cocotb 테스트 모듈, `Model` 클래스 포함).
-종료 게이트: 파이썬 문법, `Model.on_input`이 무작위 입력에서 예외 없이 돌 것, cocotb 테스트가 둘 이상일 것.
+What it can see: SPEC, frozen L1, harness generated from L1, testbench guide. L2, L3 and RTL are not in the input (isolation).
+What it can write: only `out/test_<module>.py` (cocotb test module including a `Model` class).
+Exit gate: Python syntax, `Model.on_input` runs without exception on random inputs, at least two cocotb tests.
 
-수정 작업(`make_revise_task`): 사람이 승인한 기댓값 수정안(Arbiter의 test_wrong 판정)대로 자기 테스트를 고친다.
-게이트는 같고, 테스트가 실제로 바뀌어야 한다.
+Revise task (`make_revise_task`): fix its own tests according to the human-approved expected value fix proposal (Arbiter test_wrong verdict).
+The gate is the same, and the test must actually change.
 
-보강 작업(`make_augment_task`): 통과한 RTL 후보들이 같은 무작위 자극에 다른 출력을 냈을 때(후보 간 차분 시뮬레이션),
-그 상황을 SPEC으로 판정하는 directed 테스트를 더한다. SPEC이 정하지 않은 동작이면 테스트를 바꾸지 않고 그렇다고 쓴다.
+Augment task (`make_augment_task`): when passing RTL candidates gave different outputs for the same random stimulus (differential simulation between candidates),
+add a directed test that decides that situation by the SPEC. If it is behavior the SPEC does not define, leave the tests unchanged and say so.
 """
 from __future__ import annotations
 
@@ -304,7 +304,7 @@ def make_spec_update_task(name: str, l1: dict, spec: str | Path, old_spec: str |
 
 
 def no_change(work: Path) -> str | None:
-    """SPEC 개정 작업에서 Verifier가 고칠 것이 없다고 답했으면 그 이유."""
+    """The reason if the Verifier answered that there is nothing for it to fix in a SPEC revision task."""
     try:
         v = json.loads((Path(work) / DIFF_VERDICT).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -323,7 +323,7 @@ def check_spec_update(l1: dict, before: str, tb_lang: str = "cocotb", cells: lis
 
 
 def spec_undefined(work: Path) -> str | None:
-    """보강 작업에서 Verifier가 SPEC이 정하지 않은 동작이라고 답했으면 그 이유."""
+    """The reason if the Verifier answered in an augment task that it is behavior the SPEC does not define."""
     p = Path(work) / DIFF_VERDICT
     try:
         v = json.loads(p.read_text(encoding="utf-8"))
@@ -333,7 +333,7 @@ def spec_undefined(work: Path) -> str | None:
 
 
 def check_augment(l1: dict, before: str, tb_lang: str = "cocotb", cells: list[Path] | None = None):
-    """테스트를 보강했거나(일반 게이트 + 바뀜), SPEC이 정하지 않았다고 이유와 함께 답했으면 통과."""
+    """Pass if the tests were augmented (general gate + changed) or it answered with a reason that the SPEC does not define it."""
     inner = check(l1, before, tb_lang=tb_lang, cells=cells)
 
     def _check(work: Path) -> list[str]:
@@ -344,9 +344,9 @@ def check_augment(l1: dict, before: str, tb_lang: str = "cocotb", cells: list[Pa
 
 
 def api_misuse(tree: ast.AST, l1: dict) -> list[str]:
-    """하니스 API에 L1에 없는 이름을 넘긴 호출 (시뮬레이션 전에 잡는다. 실행하면 KeyError로 TB 실행 오류가 됨).
-    send는 입력 번들, set_ready·allow_overwrite는 출력 번들, drive와 flag_input은 단독 입력,
-    flag_output은 단독 출력, add_property의 둘째 인자는 도메인이다."""
+    """Calls passing names not in L1 to the harness API (caught before simulation; running would raise KeyError and become a TB execution error).
+    send takes input bundles, set_ready and allow_overwrite output bundles, drive and flag_input lone inputs,
+    flag_output lone outputs, and the second argument of add_property is a domain."""
     cfg = harness_config(Module(l1))
     in_b = {b["name"] for b in cfg["bundles"] if not b["dut_drives"]}
     out_b = {b["name"] for b in cfg["bundles"] if b["dut_drives"]}
@@ -355,7 +355,7 @@ def api_misuse(tree: ast.AST, l1: dict) -> list[str]:
 
     def names(want: set[str], what: str, extra: str = "") -> str:
         return f"{what}: {', '.join(sorted(want)) or '없음'}{extra}"
-    rules = {   # 메서드 → (인자 위치, 허용 이름, 설명)
+    rules = {   # method → (argument position, allowed names, description)
         "send": (0, in_b, names(in_b, "입력 번들", f". {single}")),
         "set_ready": (0, out_b, names(out_b, "출력 번들", f". {single}")),
         "allow_overwrite": (0, out_b, names(out_b, "출력 번들")),
@@ -371,7 +371,7 @@ def api_misuse(tree: ast.AST, l1: dict) -> list[str]:
         k, allowed, desc = rules[n.func.attr]
         args = [*n.args[k:k + 1]]
         if n.func.attr in ("flag_input", "flag_output") and len(n.args) > 2 and isinstance(n.args[2], (ast.List, ast.Tuple)):
-            args += n.args[2].elts   # data 포트 목록
+            args += n.args[2].elts   # data port list
         for a in args:
             if isinstance(a, ast.Constant) and isinstance(a.value, str) and a.value not in allowed:
                 errs.append(f"{n.lineno}번째 줄 h.{n.func.attr}({a.value!r}): 이 블록에 없는 이름 ({desc})")
@@ -379,7 +379,7 @@ def api_misuse(tree: ast.AST, l1: dict) -> list[str]:
 
 
 def _sv_stub(l1: dict) -> str:
-    """출력을 구동하지 않는 가짜 DUT 모듈 (SV 테스트벤치 컴파일·판정 게이트용)."""
+    """Fake DUT module that drives no output (for the SV testbench compile and verdict gate)."""
     import re
     params = ", ".join(f"parameter {p['name']} = {p['default']}" for p in l1.get("params", []))
     ports = []
@@ -391,7 +391,7 @@ def _sv_stub(l1: dict) -> str:
 
 
 def check(l1: dict, before: str | None = None, tb_lang: str = "cocotb", cells: list[Path] | None = None):
-    """before: 수정 작업이면 고치기 전 테스트 내용 (바뀌지 않았으면 거부)."""
+    """before: for a revise task, the test content before fixing (rejected if unchanged)."""
     module = l1["module"]
 
     if tb_lang == "sv":
@@ -436,7 +436,7 @@ def check(l1: dict, before: str | None = None, tb_lang: str = "cocotb", cells: l
         if not any(isinstance(n, ast.ClassDef) and n.name == "Model" for n in ast.walk(tree)):
             errs.append("Model 클래스가 없음")
             return errs
-        # 하니스 import는 모델 단독 실행에서 필요 없으므로, 하니스 디렉터리를 경로에 넣고 실행한다
+        # the harness import is not needed to run the model alone, so put the harness directory in the path and run
         p = subprocess.run([sys.executable, str(ROOT / "pipeline" / "agents" / "pl.py"), "model", str(work / out_rel(module)),
                             str(work / "l1.json")], capture_output=True, text=True, cwd=work / "harness",
                            env={"PYTHONPATH": str(work / "harness"), "PATH": "/usr/bin:/bin", "PL_NO_LOG": "1"}, timeout=120)

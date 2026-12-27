@@ -1,4 +1,4 @@
-"""테스트 도중 리셋: 하니스가 그 도메인 입력 큐에 남은 전송을 버리는지 본다."""
+"""Reset during the test: see that the harness discards the transfers left in the input queue of that domain."""
 import cocotb
 from cocotb.triggers import ClockCycles
 from pkt_parser_harness import make
@@ -26,8 +26,8 @@ async def reset_flushes_inputs(dut):
     dut.rst_n.value = 1
     accepted = m.n
     await h.drain()
-    assert 0 < accepted < 40 and m.n == accepted, (accepted, m.n)   # 리셋 뒤에는 더 들어가지 않음
-    h.send("s", {"s_data": 7})   # 리셋을 푼 뒤 다시 넣은 것은 들어감
+    assert 0 < accepted < 40 and m.n == accepted, (accepted, m.n)   # nothing more goes in after reset
+    h.send("s", {"s_data": 7})   # what is sent again after releasing reset goes in
     await h.drain()
     assert m.n == accepted + 1
     h.finish()

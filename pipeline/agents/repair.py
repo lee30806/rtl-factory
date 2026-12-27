@@ -1,10 +1,10 @@
-"""Repair 에이전트: 실패 리포트를 보고 자기 후보의 IR을 고치는 patch 목록을 낸다.
+"""Repair agent: looks at the failure report and produces a patch list that fixes its candidate's IR.
 
-볼 수 있는 것: SPEC, 자기 후보의 IR, 실패 리포트(분류 결과, 불일치 리포트), 이전 patch 이력.
-하위 모듈이 여럿이면 Block Top의 인스턴스와 연결, 형제 모듈의 L1도 본다 (`block.json`).
-Repair끼리 원인을 서로 넘겨 lead가 이 모듈을 고칠 곳으로 지정했으면(`lead.json`) 형제 모듈을 지목할 수 없다.
-쓸 수 있는 것: `out/patches.json`. IR을 직접 고치지 않는다. 테스트와 모델은 볼 수 없고 고칠 수도 없다.
-종료 게이트: patch 툴이 거부하지 않고(쓰기 범위, 동결 범위, waiver), 적용 결과가 Validator를 통과한다.
+What it can see: SPEC, the IR of its candidate, the failure report (classification, mismatch report), earlier patch history.
+With several child modules it also sees the Block Top instances and connections and sibling L1 (`block.json`).
+If Repairs passed the cause to each other and the lead designated this module as the place to fix (`lead.json`), sibling modules cannot be named.
+What it can write: `out/patches.json`. It does not edit IR directly. It cannot see or edit tests and models.
+Exit gate: the patch tool does not reject (write scope, freeze scope, waiver) and the applied result passes the Validator.
 """
 from __future__ import annotations
 
@@ -105,8 +105,8 @@ and change this module's behavior so the Block Top outputs satisfy the SPEC. If 
 
 def make_task(name: str, ir: dict, spec: str | Path, failure: dict, history: list[dict], block: dict | None = None,
               lead: dict | None = None) -> Task:
-    """block: 하위 모듈이 여럿일 때 {"top": 이름, "instances", "connections", "siblings": {이름: L1}, "contracts": [...]}.
-    lead: lead가 이 모듈을 고칠 곳으로 지정한 결정 {"id", "note", "chain", "claims"}."""
+    """block: for several child modules {"top": name, "instances", "connections", "siblings": {name: L1}, "contracts": [...]}.
+    lead: the lead's decision designating this module as the place to fix {"id", "note", "chain", "claims"}."""
     inputs = {"ir.json": json.dumps(ir, ensure_ascii=False, indent=1), "spec.md": Path(spec), "spec_guide.md": SPEC_GUIDE, "guide.md": GUIDE,
               "failure.json": json.dumps(failure, ensure_ascii=False, indent=1),
               "history.json": json.dumps(history, ensure_ascii=False, indent=1)}
@@ -121,7 +121,7 @@ def make_task(name: str, ir: dict, spec: str | Path, failure: dict, history: lis
 
 
 def interface_change(patches: object) -> str | None:
-    """Repair가 L1 변경을 요청했으면 그 이유. 스케줄러가 Architect로 올린다."""
+    """The reason if Repair requested an L1 change. The scheduler escalates to the Architect."""
     if isinstance(patches, list) and patches and all(isinstance(p, dict) for p in patches):
         req = [p for p in patches if p.get("op") == "request_interface_change"]
         if req:
@@ -130,7 +130,7 @@ def interface_change(patches: object) -> str | None:
 
 
 def suspect(patches: object) -> tuple[str, str] | None:
-    """Repair가 원인을 형제 모듈로 지목했으면 (모듈, 이유). 스케줄러가 그 모듈의 Repair로 넘긴다."""
+    """(module, reason) if Repair named a sibling module as the cause. The scheduler passes it to that module's Repair."""
     if isinstance(patches, list) and patches and all(isinstance(p, dict) for p in patches):
         req = [p for p in patches if p.get("op") == "suspect_module"]
         if req:
@@ -139,7 +139,7 @@ def suspect(patches: object) -> tuple[str, str] | None:
 
 
 def check(ir: dict, library: dict[str, Module] | None = None, siblings: set[str] | None = None, pinned: bool = False):
-    """pinned: lead가 이 모듈을 고칠 곳으로 지정함. 형제 모듈 지목을 받지 않는다."""
+    """pinned: the lead designated this module as the place to fix. Naming sibling modules is not accepted."""
     def _check(work: Path) -> list[str]:
         try:
             patches = json.loads((work / OUT).read_text(encoding="utf-8"))

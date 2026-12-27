@@ -1,4 +1,4 @@
-"""axis_async_fifo: 생성된 하니스 + 손으로 쓴 참조 모델 (Verifier 역할). SPEC과 L1만 본다. 두 클럭 도메인."""
+"""axis_async_fifo: generated harness + hand-written reference model (Verifier role). Looks only at SPEC and L1. Two clock domains."""
 import random
 
 import cocotb
@@ -7,7 +7,7 @@ from axis_async_fifo_harness import make
 
 
 class Model:
-    """AFIFO-01, 02: 같은 순서로 그대로 나온다. 출력 tkeep은 1. 상태 출력은 예측하지 않는다 (속성으로 봄)."""
+    """AFIFO-01, 02: come out unchanged in the same order. Output tkeep is 1. Status outputs are not predicted (checked by properties)."""
 
     streams = {"m_axis"}
 

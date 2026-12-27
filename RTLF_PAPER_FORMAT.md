@@ -1,55 +1,55 @@
-# rtl-factory ChipVerilog 결과 — 논문(arXiv 2607.13079) 실험 형식
+# rtl-factory ChipVerilog results — experiment format of the paper (arXiv 2607.13079)
 
-2026-11-16 · 논문 표 3(과제별), 표 4(평균 pass@k), 표 5(하위 모듈 수별), 그림 2(정답 길이별)와 같은 형식으로 정리했다.
+2026-11-16 · Arranged in the same format as the paper's Table 3 (per task), Table 4 (mean pass@k), Table 5 (by number of submodules) and Figure 2 (by reference length).
 
-## 0. 비교 조건 (먼저 읽기)
+## 0. Comparison conditions (read first)
 
-| 항목 | 논문 3모델 | 단독 생성 (우리 haiku·sonnet 5.5) | rtl-factory + haiku 5.5 |
+| Item | The paper's 3 models | Standalone generation (our haiku and sonnet 5.5) | rtl-factory + haiku 5.5 |
 | --- | --- | --- | --- |
-| 실행 | 논문 캐시 | 2026-11-14~15 | 2026-11-07~09 (`chipverilog_haiku55_medium_skipver`) |
-| 입력 | description.txt | description.txt (논문 프롬프트 그대로) | pymtl CVDP 변환본 (원문 + 추가 안내) + include + 재사용 셀 |
-| 과제당 후보 | 5 (독립) | 5 (독립) | 2 (c0 SV, c1 Py) + 선택 결과 1 |
-| 피드백 | 없음 | 없음 | **공식 채점 결과를 외부 판정으로 Repair에 줌 (정답 참조)** |
-| 채점 | 논문 환경 (Yosys 0.62) | 공식 도구, 로컬 (Yosys 0.70) | 공식 도구, 로컬 (Yosys 0.70) |
+| Run | paper cache | 2026-11-14~15 | 2026-11-07~09 (`chipverilog_haiku55_medium_skipver`) |
+| Input | description.txt | description.txt (paper prompt as is) | pymtl CVDP converted version (original + extra guidance) + include + reusable cells |
+| Candidates per task | 5 (independent) | 5 (independent) | 2 (c0 SV, c1 Py) + 1 chosen result |
+| Feedback | none | none | **official grading results given to Repair as external verdict (reference used)** |
+| Grading | paper environment (Yosys 0.62) | official tool, local (Yosys 0.70) | official tool, local (Yosys 0.70) |
 
-- rtl-factory 행은 n=2라서 pass@5가 없다. 같은 추정식으로 pass@1과 pass@2를 내고, 파이프라인이 최종으로 고른 RTL의 통과율을 따로 적었다.
-- 피드백 조건이 다르므로 rtl-factory 행은 논문 행과 순위 비교를 할 수 없다. 피드백을 받았는데도 단독 생성보다 낮다는 점이 핵심이다.
-- 이 실행은 SPEC 원문 보존 보상(2026-11-14)과 SPEC 읽기 안내 도입 **이전**이다. 그 뒤 재실행한 3문제 중 or1200_sprs는 통과했다(이 표에는 넣지 않음).
-- 로컬 채점은 논문 캐시보다 조금 엄격하다. 논문 후보를 다시 채점하면 Claude 기능 pass@1이 17.50에서 16.88로 내려간다. 원인은 Yosys 버전이 아니라 공개된 도구의 TB 판정 로직이다 (`REPORT.md` 2절).
+- The rtl-factory row has n=2, so there is no pass@5. pass@1 and pass@2 are computed with the same estimator, and the pass rate of the RTL the pipeline finally chose is listed separately.
+- Because the feedback condition differs, the rtl-factory row cannot be ranked against the paper rows. The key point is that it is lower than standalone generation even though it received feedback.
+- This run is from **before** the SPEC original-text preservation compensation (2026-11-14) and the SPEC reading guide. Of 3 problems rerun afterwards, or1200_sprs passed (not included in this table).
+- Local grading is slightly stricter than the paper cache. Regrading the paper candidates lowers Claude's functional pass@1 from 17.50 to 16.88. The cause is not the Yosys version but the TB verdict logic of the published tool (section 2 of `REPORT.md`).
 
-## 표 4 형식: 평균 pass@k (64과제)
+## Table 4 format: mean pass@k (64 tasks)
 
-| 모델 | 후보 수 n | Syntax pass@1 | Syntax pass@n | Function pass@1 | Function pass@n | 최종 출력 기능 통과 |
+| Model | Candidates n | Syntax pass@1 | Syntax pass@n | Function pass@1 | Function pass@n | Final output function pass |
 | --- | --- | --- | --- | --- | --- | --- |
-| Claude Opus 4.5 (논문) | 5 | 78.75 | 96.88 | 17.50 | 35.94 | – |
-| GPT-5.4 (논문) | 5 | 83.12 | 93.75 | 23.12 | 37.50 | – |
-| DeepSeek V4 Pro (논문) | 5 | 45.94 | 78.12 | 13.44 | 23.44 | – |
-| haiku 5.5 단독 (우리) | 5 | 80.62 | 90.62 | 23.12 | 26.56 | – |
-| sonnet 5.5 단독 (우리) | 5 | 83.12 | 93.75 | 27.81 | 39.06 | – |
+| Claude Opus 4.5 (paper) | 5 | 78.75 | 96.88 | 17.50 | 35.94 | – |
+| GPT-5.4 (paper) | 5 | 83.12 | 93.75 | 23.12 | 37.50 | – |
+| DeepSeek V4 Pro (paper) | 5 | 45.94 | 78.12 | 13.44 | 23.44 | – |
+| haiku 5.5 standalone (ours) | 5 | 80.62 | 90.62 | 23.12 | 26.56 | – |
+| sonnet 5.5 standalone (ours) | 5 | 83.12 | 93.75 | 27.81 | 39.06 | – |
 | **rtl-factory + haiku 5.5** | 2 | 69.53 | 71.88 | 17.19 | 18.75 | 18.75 (12/64) |
 
-## 표 5 형식: 하위 모듈 수별 (논문은 세 모델 합산)
+## Table 5 format: by number of submodules (the paper sums three models)
 
-| 하위 모듈 | 과제 | 논문 3모델 합산 Func pass@1 / @5 | sonnet 5.5 단독 Func pass@1 / @5 | rtl-factory Func pass@1 / @2 / 최종 |
+| Submodules | Tasks | Paper 3 models combined Func pass@1 / @5 | sonnet 5.5 standalone Func pass@1 / @5 | rtl-factory Func pass@1 / @2 / final |
 | --- | --- | --- | --- | --- |
 | 0 | 37 | 23.24 / 41.44 | 31.35 / 43.24 | 29.73 / 32.43 / 12/37 |
 | 1 | 10 | 25.33 / 46.67 | 48.00 / 70.00 | 0.00 / 0.00 / 0/10 |
 | 2+ | 17 | 2.35 / 3.92 | 8.24 / 11.76 | 0.00 / 0.00 / 0/17 |
 
-## 그림 2 형식: 정답 RTL 길이별 Function pass@1
+## Figure 2 format: Function pass@1 by reference RTL length
 
-| 모델 | <100 (14) | 100-300 (31) | 300-500 (14) | 500+ (5) |
+| Model | <100 (14) | 100-300 (31) | 300-500 (14) | 500+ (5) |
 | --- | --- | --- | --- | --- |
-| Claude Opus 4.5 (논문) | 50.00 | 10.32 | 5.71 | 4.00 |
-| GPT-5.4 (논문) | 61.43 | 12.90 | 8.57 | 20.00 |
-| DeepSeek V4 Pro (논문) | 40.00 | 9.03 | 1.43 | 0.00 |
-| haiku 5.5 단독 (우리) | 48.57 | 21.29 | 10.00 | 0.00 |
-| sonnet 5.5 단독 (우리) | 57.14 | 20.00 | 25.71 | 0.00 |
+| Claude Opus 4.5 (paper) | 50.00 | 10.32 | 5.71 | 4.00 |
+| GPT-5.4 (paper) | 61.43 | 12.90 | 8.57 | 20.00 |
+| DeepSeek V4 Pro (paper) | 40.00 | 9.03 | 1.43 | 0.00 |
+| haiku 5.5 standalone (ours) | 48.57 | 21.29 | 10.00 | 0.00 |
+| sonnet 5.5 standalone (ours) | 57.14 | 20.00 | 25.71 | 0.00 |
 | rtl-factory + haiku 5.5 | 42.86 | 16.13 | 0.00 | 0.00 |
 
-## 표 3 형식: 과제별 (Syn = 컴파일 통과 후보 수, Func = 하나라도 통과)
+## Table 3 format: per task (Syn = number of compiling candidates, Func = at least one passes)
 
-| 과제 | 줄 | 하위 | Claude | GPT | DeepSeek | haiku 단독 | sonnet 단독 | rtl-factory (2후보) | rtl-factory 최종 |
+| Task | Lines | Sub | Claude | GPT | DeepSeek | haiku standalone | sonnet standalone | rtl-factory (2 candidates) | rtl-factory final |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | cordic | 380 | 2+ | 4 ✗ | 5 ✗ | 3 ✗ | 4 ✓ | 5 ✓ | 0 - | ✗ |
 | fpu | 268 | 2+ | 0 - | 0 - | 0 - | 4 ✗ | 4 ✗ | 0 - | ✗ |
@@ -116,18 +116,18 @@
 | rotator | 255 | 2+ | 1 ✗ | 0 - | 1 ✗ | 2 ✗ | 3 ✗ | 1 ✗ | ✗ |
 | signed_shifter | 182 | 0 | 0 - | 0 - | 4 ✗ | 3 ✗ | 5 ✗ | 1 ✗ | ✗ |
 
-## 표·그림 형식에 대한 주의
+## Notes on the table and figure formats
 
-- **표 5:** 하위 모듈 수는 논문 표 2의 `multi(n)`를 따랐다. 1개 그룹은 논문 수치와 같다 (25.33 / 46.67). 0개와 2+ 그룹은 조금 다르다.
-  논문은 2+ 그룹을 0.00으로 적었는데, 공개 캐시에서는 or1200_top(multi 13)을 GPT-5.4가 5/5, Claude가 1/5 통과한다. 이 차이가 전부 or1200_top에서 나온다.
-- **그림 2:** 정답 파일의 물리적 줄 수로 구간을 나눴다. 논문의 구간 배정 방식(줄 세는 방법)은 재현하지 못했다. 논문 그림의 <100 전체 평균은 58.0인데, 이 표는 같은 캐시로 50.5다. 모델 간 상대 비교로만 본다.
-- **표 3:** 칸은 "컴파일 통과 후보 수 + 기능 통과 표시"다 (✓ = 하나라도 통과, ✗ = 컴파일 통과 후보는 있으나 기능 실패, - = 컴파일 통과 후보 없음). rtl-factory 칸은 후보 2개 기준이다.
+- **Table 5:** the number of submodules follows `multi(n)` of the paper's Table 2. The 1-submodule group equals the paper figures (25.33 / 46.67). The 0 and 2+ groups differ slightly.
+  The paper records the 2+ group as 0.00, but in the published cache GPT-5.4 passes or1200_top (multi 13) 5/5 and Claude 1/5. The whole difference comes from or1200_top.
+- **Figure 2:** bins are by physical line count of the reference file. The paper's binning (how lines are counted) could not be reproduced. The overall <100 mean in the paper figure is 58.0, while this table gives 50.5 from the same cache. Use only for relative comparison between models.
+- **Table 3:** a cell is "number of compiling candidates + function pass mark" (✓ = at least one passes, ✗ = compiling candidates exist but fail functionally, - = no compiling candidate). The rtl-factory cells are based on 2 candidates.
 
-## 요약
+## Summary
 
-1. rtl-factory + haiku 5.5의 최종 출력은 12/64 (18.75%)를 통과했다. 같은 haiku의 단독 생성 pass@5(26.56%)와 sonnet 단독(39.06%)보다 낮다. 논문 DeepSeek(23.44%)보다도 낮다.
-2. 손실은 하위 모듈이 있는 27과제에 몰려 있다 (0/27). 하위 모듈이 없는 37과제에서는 12/37 (pass@2 32.43)로 sonnet 단독 pass@1(31.35)과 비슷하다.
-   하위 모듈 과제의 주된 실패는 하네스 결함이다. 재사용 셀과 같은 이름 모듈이 중복 정의되는 8건, 메모리 배열 등가 검사 불가 12건이 이에 해당한다.
-3. 문법 통과율(pass@1 69.5)이 단독 생성(80~83)보다 낮다. SPEC 실패 3건, 후보 없음 6건, 보류 1건처럼 후보 자체가 없는 과제가 10건이기 때문이다.
-4. rtl-factory만 푼 과제는 mips_instruction_mem 하나다. 다섯 단독 생성 모델이 모두 못 풀었다.
-5. 다음 비교에 필요한 것: 하네스 결함(중복 정의, 메모리)을 고치고, 보상 규칙과 SPEC 읽기 안내를 반영해 64과제를 다시 실행한다. 피드백 없는 조건(Verifier만)으로도 실행해 논문과 같은 조건의 행을 만든다.
+1. The final output of rtl-factory + haiku 5.5 passed 12/64 (18.75%). This is lower than standalone generation pass@5 of the same haiku (26.56%) and sonnet standalone (39.06%), and lower than the paper's DeepSeek (23.44%).
+2. The loss is concentrated in the 27 tasks with submodules (0/27). On the 37 tasks without submodules it is 12/37 (pass@2 32.43), similar to sonnet standalone pass@1 (31.35).
+   The main failures of submodule tasks are harness defects: 8 cases where a module with the same name as a reusable cell is defined twice and 12 cases where memory array equivalence cannot be checked.
+3. The syntax pass rate (pass@1 69.5) is lower than standalone generation (80~83), because there are 10 tasks with no candidate at all: 3 SPEC failures, 6 with no candidate, 1 on hold.
+4. The only task solved by rtl-factory alone is mips_instruction_mem, which all five standalone generation models failed.
+5. Needed for the next comparison: fix the harness defects (duplicate definitions, memory), apply the compensation rule and SPEC reading guide, and rerun the 64 tasks. Also run without feedback (Verifier only) to make a row under the same conditions as the paper.

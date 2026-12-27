@@ -1,19 +1,19 @@
-"""사람 결정: 스케줄러가 멈춰 기다리는 항목을 보고 결정한다. 항목은 두 종류다.
-- 기댓값 수정안 (expectation_change): 승인자가 승인하거나 거절한다.
-- Repair 충돌 (repair_conflict): 형제 모듈의 Repair들이 원인을 서로 넘김. Design-lead가 고칠 모듈을 지정하거나 Architect 재구성을 요청한다.
+"""Human decisions: look at the items the scheduler is stopped waiting on and decide. There are two kinds of items.
+- expected value fix proposals (expectation_change): the approver approves or rejects.
+- Repair conflicts (repair_conflict): Repairs of sibling modules pass the cause to each other. The Design-lead designates the module to fix or requests an Architect restructure.
 
     python3 -m pipeline.scheduler.approve <run_dir> list
     python3 -m pipeline.scheduler.approve <run_dir> show <id>
-    python3 -m pipeline.scheduler.approve <run_dir> approve <id>... --by <이름> [--note "..."]
-    python3 -m pipeline.scheduler.approve <run_dir> reject <id>... --by <이름> [--note "..."]
-    python3 -m pipeline.scheduler.approve <run_dir> resolve <id> (--repair <모듈> | --architect) --by <이름> [--note "..."]
+    python3 -m pipeline.scheduler.approve <run_dir> approve <id>... --by <name> [--note "..."]
+    python3 -m pipeline.scheduler.approve <run_dir> reject <id>... --by <name> [--note "..."]
+    python3 -m pipeline.scheduler.approve <run_dir> resolve <id> (--repair <module> | --architect) --by <name> [--note "..."]
 
-결정은 `<run_dir>/decisions.json`에 쌓이고(실행 ID, 요구사항 ID, SPEC 버전과 함께), 스케줄러를 같은 명령으로 다시 실행하면 반영된다.
-- 승인: 그 Verifier가 수정안대로 테스트를 고치고, 그 Verifier를 기다리던 후보를 모두 다시 검증한다.
-- 거절: 테스트가 맞다고 보고, 그 후보의 그 Verifier 실패를 Arbiter 없이 Repair로 보낸다.
-- 고칠 모듈 지정: 그 후보 묶음을 다시 검증하고, Repair는 지정한 모듈에서만 한다 (형제 모듈 지목 금지).
-- Architect 재구성: Architect가 충돌 경위를 보고 모듈 트리를 다시 정하고, 모든 후보를 Author부터 다시 돌린다.
-결정은 되돌리지 않는다. 같은 항목을 두 번 결정할 수 없다.
+Decisions accumulate in `<run_dir>/decisions.json` (with run ID, requirement ID, SPEC version) and are applied when the scheduler is run again with the same command.
+- approve: that Verifier fixes its test as proposed, and all candidates waiting on that Verifier are verified again.
+- reject: the test is considered correct, and that candidate's failure of that Verifier goes to Repair without the Arbiter.
+- designate module: the candidate set is verified again and Repair happens only in the designated module (naming sibling modules forbidden).
+- Architect restructure: the Architect looks at the conflict history and decides the module tree again, and all candidates are rerun from the Author.
+Decisions are not undone. The same item cannot be decided twice.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def _state(run_dir: Path) -> dict:
 
 
 def pending(run_dir: Path) -> list[dict]:
-    """결정을 기다리는 항목 (이미 결정된 것은 뺀다)."""
+    """Items waiting for a decision (already decided ones excluded)."""
     decided = {d["id"] for d in load_decisions(run_dir)}
     return [p for p in _state(run_dir).get("pending", []) if p["id"] not in decided and not p.get("applied")]
 
@@ -41,7 +41,7 @@ DECISIONS = {"expectation_change": ("approved", "rejected"), "repair_conflict": 
 
 
 def decide(run_dir: Path, ids: list[str], decision: str, by: str, note: str = "", module: str | None = None) -> list[dict]:
-    """module: repair_conflict를 repair로 결정할 때 고칠 모듈 (그 항목의 후보 묶음 모듈 가운데 하나)."""
+    """module: the module to fix when deciding a repair_conflict as repair (one of the candidate set modules of the item)."""
     if not by.strip():
         raise ValueError("결정한 사람(--by)이 필요함")
     st = _state(run_dir)
@@ -73,7 +73,7 @@ def decide(run_dir: Path, ids: list[str], decision: str, by: str, note: str = ""
 
 
 def _reqs(p: dict) -> str:
-    """요구사항 ID (Repair 충돌은 Repair마다 목록이라 펼친다)."""
+    """Requirement IDs (Repair conflicts have a list per Repair, so flatten them)."""
     out = []
     for r in p.get("reqs") or []:
         out += r if isinstance(r, list) else [r]
@@ -87,7 +87,7 @@ def _summary(p: dict) -> str:
         return (f"{p['id']}  Repair 충돌  {p['group']} 후보 {p['c']}  {_reqs(p)}  {ff.get('reason', '')}{left}\n"
                 + "\n".join(f"    {x['module']}" + (f" → {x['suspects']}" if x.get('suspects') else "") + f": {x['reason'][:160]}" for x in p["claims"]))
     where = ff.get("property") or ff.get("stream") or ff.get("bundle") or ""
-    cs = ",".join(str(c) for c in [p["c"]] + [x["c"] for x in p.get("also", [])])   # 같은 실패로 묶인 후보들
+    cs = ",".join(str(c) for c in [p["c"]] + [x["c"] for x in p.get("also", [])])   # candidates grouped by the same failure
     return (f"{p['id']}  {p['group']} 후보 {cs}  Verifier {p['verifier']}  {_reqs(p)}  "
             f"{ff.get('check', '')} {where}\n    수정안: {(p.get('proposal') or '')[:200]}")
 

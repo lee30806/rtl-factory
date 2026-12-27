@@ -1,7 +1,7 @@
-"""BENCHMARK_PLAN B0·B1 단위 및 통합 시험:
-1. 기존 axis_adapter 원본 헤더 + 설명 → to_spec.py L1 추출 및 10개 섹션 spec.md 생성·검증 (정답 RTL 격리 확인)
-2. 무인 승인 루프(auto_decide): 기댓값 수정 승인(expectation_change) 및 Repair 충돌(첫 회 architect 재구성, 이후 repair 모듈 지정)
-3. RTLLM 2.0 pulse_detect 파일럿 예제: 헤더 추출 → SPEC 생성 → 파이프라인(c0 SV, c1 Python) → iverilog 외부 TB 채점 및 Yosys PPA 집계
+"""BENCHMARK_PLAN B0/B1 unit and integration tests:
+1. original axis_adapter header + description → to_spec.py L1 extraction and 10-section spec.md generation and verification (reference RTL isolation checked)
+2. unattended approval loop (auto_decide): expected value fix approval (expectation_change) and Repair conflict (first time architect restructure, then designate repair module)
+3. RTLLM 2.0 pulse_detect pilot example: header extraction → SPEC generation → pipeline (c0 SV, c1 Python) → iverilog external TB grading and Yosys PPA aggregation
 """
 from __future__ import annotations
 
@@ -41,8 +41,8 @@ def _fake_roles(tmp_path: Path, files: dict[str, dict[str, str]]) -> Roles:
 
 
 def test_b0_axis_adapter_header_to_spec_and_isolation(tmp_path: Path):
-    """B0 완료 기준 2: axis_adapter의 원본 헤더와 설명만 넣었을 때 to_spec.py가 유효한 10개 섹션 spec.md를 만들고 spec.check를 통과함.
-    또한 reference_rtl이 있더라도 SpecWriter 작업 디렉터리에는 노출되지 않음을 확인한다."""
+    """B0 completion criterion 2: given only the original header and description of axis_adapter, to_spec.py makes a valid 10-section spec.md that passes spec.check.
+    Also confirm reference_rtl is not exposed to the SpecWriter work directory even if present."""
     golden_cfg = json.loads((G / "golden.json").read_text(encoding="utf-8"))
     params = {k: str(v) for k, v in golden_cfg["upstream_params"]["axis_adapter"].items()}
     upstream_v = G / "upstream" / "rtl" / "axis_adapter.v"
@@ -64,7 +64,7 @@ def test_b0_axis_adapter_header_to_spec_and_isolation(tmp_path: Path):
     assert roundtrip_diff(top_l1, golden_spec_l1) == []
     assert comparable(top_l1) == comparable(golden_spec_l1)
 
-    # 정답 RTL 격리 확인: Task inputs에 reference_rtl이나 구현 본문이 들어가지 않음
+    # reference RTL isolation check: reference_rtl or implementation body does not enter Task inputs
     hdr_text = (tmp_path / "l1" / "header.sv").read_text(encoding="utf-8")
     assert "always" not in hdr_text
     task = make_bench_spec_task(item, tables, hdr_text, notes)
@@ -76,14 +76,14 @@ def test_b0_axis_adapter_header_to_spec_and_isolation(tmp_path: Path):
 
 
 def test_b0_auto_decide_expectation_and_conflict(tmp_path: Path):
-    """B0 완료 기준 1 (무인 승인 정책):
-    - expectation_change: max_auto_approves까지 자동 승인(approved), 초과 시 자동 거절(rejected)
-    - repair_conflict: 첫 충돌은 architect 재구성, 재구성 상한 도달 후에는 남은 Repair 예산이 가장 많은 모듈로 repair 지정"""
+    """B0 completion criterion 1 (unattended approval policy):
+    - expectation_change: auto approve (approved) up to max_auto_approves, reject (rejected) beyond
+    - repair_conflict: first conflict is an architect restructure; after the restructure limit, designate repair to the module with the most Repair budget left"""
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     spec_file = G / "block_spec.md"
 
-    # 1) expectation_change 2회 (max_auto_approves=1로 설정하여 첫 회 approved, 둘째 회 rejected 확인)
+    # 1) expectation_change twice (with max_auto_approves=1, the first is approved and the second rejected)
     state = {
         "spec": str(spec_file),
         "status": "waiting_approval",
@@ -99,7 +99,7 @@ def test_b0_auto_decide_expectation_and_conflict(tmp_path: Path):
         ("E2", "rejected", "bench_auto"),
     ]
 
-    # 2) repair_conflict 첫 번째 발생 → architect 재구성
+    # 2) first repair_conflict → architect restructure
     state["pending"].append(
         {
             "id": "E3",
@@ -115,7 +115,7 @@ def test_b0_auto_decide_expectation_and_conflict(tmp_path: Path):
     decs2 = auto_decide(run_dir, max_auto_approves=1, max_arch_revisions=1)
     assert [(d["id"], d["decision"]) for d in decs2] == [("E3", "architect")]
 
-    # 3) repair_conflict 두 번째 발생 (architect 상한 도달) → remaining이 큰 m_b(2 > 1)로 repair 지정
+    # 3) second repair_conflict (architect limit reached) → designate repair to m_b with the larger remaining (2 > 1)
     state["pending"].append(
         {
             "id": "E4",
@@ -354,7 +354,7 @@ async def test_ignore_long_high(dut):
 
 
 def test_b1_rtllm_pulse_detect_e2e(tmp_path: Path):
-    """RTLLM 2.0 pulse_detect 파일럿 문제를 로드하여 SPEC 변환 → 파이프라인(SV & Python 후보) → iverilog 채점 → Yosys PPA까지 검증한다."""
+    """Load the RTLLM 2.0 pulse_detect pilot problem and verify SPEC conversion → pipeline (SV & Python candidates) → iverilog grading → Yosys PPA."""
     pytest.importorskip("cocotb_tools.runner")
     if not shutil.which("verilator") or not shutil.which("iverilog") or not shutil.which("yosys"):
         pytest.skip("verilator/iverilog/yosys 필요")
@@ -379,7 +379,7 @@ def test_b1_rtllm_pulse_detect_e2e(tmp_path: Path):
     assert (tmp_path / "out" / "summary.md").exists()
 
 
-# ---------------------------------------------------------------- 외부 TB 보정
+# ---------------------------------------------------------------- external TB correction
 def _axis_item_and_l1(tmp_path: Path):
     golden_cfg = json.loads((G / "golden.json").read_text(encoding="utf-8"))
     params = {k: str(v) for k, v in golden_cfg["upstream_params"]["axis_adapter"].items()}
@@ -406,7 +406,7 @@ CHANGE = [{"reqs": ["ADP-04"], "before": "m_axis_tkeep은 항상 1이다.", "aft
 
 
 def test_ext_fix_check_requires_change_reasons_and_alarm(tmp_path: Path):
-    """고친 SPEC은 게이트를 통과하고, 바뀌었고, 바꾼 요구사항마다 수정 사유와 10절 재검토 알람이 있어야 한다."""
+    """A corrected SPEC passes the gate, has changed, and every changed requirement has a reason and a section 10 review alarm."""
     from experiments.bench.common import ext_fix
 
     _, top_l1, _ = _axis_item_and_l1(tmp_path)
@@ -426,7 +426,7 @@ def test_ext_fix_check_requires_change_reasons_and_alarm(tmp_path: Path):
     assert any("reason" in e for e in chk(work(_revised_spec(tmp_path), [{**CHANGE[0], "reason": ""}])))
     assert any("없는 요구사항" in e for e in chk(work(_revised_spec(tmp_path), [{**CHANGE[0], "reqs": ["ADP-99"]}])))
     assert any("하나 이상" in e for e in chk(work(_revised_spec(tmp_path), [])))
-    # 요구사항이 아닌 곳의 수정: 시나리오·질문 ID, 절 번호는 받고, 없는 ID는 거절
+    # changes outside requirements: scenario and question IDs and section numbers are accepted, unknown IDs rejected
     assert chk(work(_revised_spec(tmp_path), [{**CHANGE[0], "reqs": ["SC-01", "Q-02", "2절", "8절 SC-01", "10절 Q-01"]}])) == []
     assert len(chk(work(_revised_spec(tmp_path), [{**CHANGE[0], "reqs": ["SC-99", "Q-99", "11절"]}]))) == 3
     w = work(_revised_spec(tmp_path), [{**CHANGE[0], "reqs": ["SC-09"]}])
@@ -436,7 +436,7 @@ def test_ext_fix_check_requires_change_reasons_and_alarm(tmp_path: Path):
 
 
 def test_ext_fix_revise_spec_with_agent_hides_reference_rtl(tmp_path: Path):
-    """SpecWriter가 외부 TB, 후보 RTL, 로그를 받아 SPEC을 고친다. 정답 RTL은 작업 디렉터리에 들어가지 않는다."""
+    """The SpecWriter receives external TB, candidate RTL and logs and fixes the SPEC. The reference RTL does not enter the work directory."""
     from experiments.bench.common import ext_fix
     from experiments.bench.common.runner import _prepare_iverilog_tb
     from experiments.bench.common.to_spec import with_prompt_appendix
@@ -461,7 +461,7 @@ def test_ext_fix_revise_spec_with_agent_hides_reference_rtl(tmp_path: Path):
     assert "candidates/c0/sim.log" in task.inputs and "tb" in task.inputs
     assert not any("verified" in k or "upstream" in k for k in task.inputs)
 
-    # 원문 부록은 agent에게 주지 않는다. 부록을 뗀 것과 같은 SPEC은 '바뀌지 않음'이다
+    # the original text appendix is not given to the agent. A SPEC equal to the one without the appendix is 'unchanged'
     with_appx = tmp_path / "with_appendix.md"
     with_appx.write_text(with_prompt_appendix((G / "block_spec.md").read_text(encoding="utf-8"), item.prompt_text), encoding="utf-8")
     given = ext_fix.make_task(item, "external_fail", with_appx, tables, "", tb_dir, cands, {}).inputs["spec.md"]
@@ -501,24 +501,24 @@ def test_ext_fix_trigger():
     item = BenchItem(benchmark="rtllm", id="x", category="sequential", top="x", prompt_text="", header_sv="")
     assert ext_fix_trigger(item, _scored("pass", True, [True, True])) is None
     assert ext_fix_trigger(item, _scored("pass", False, [False, False])) == "external_fail"
-    assert ext_fix_trigger(item, _scored("waiting_approval", False, [True, False])) is None   # 통과 후보를 golden으로 골라 보정 불필요
+    assert ext_fix_trigger(item, _scored("waiting_approval", False, [True, False])) is None   # a passing candidate is chosen as golden, no correction needed
     no_golden = {**_scored("waiting_approval", False, [True, False]), "golden": None, "golden_pass": False}
     assert ext_fix_trigger(item, no_golden) == "internal_mismatch"
-    assert ext_fix_trigger(item, _scored("failed", False, [None, None])) is None          # 채점까지 간 후보가 없음: 근거 없음
+    assert ext_fix_trigger(item, _scored("failed", False, [None, None])) is None          # no candidate reached grading: no evidence
     assert ext_fix_trigger(item, _scored("paused_quota", False, [False, None])) is None
     item.eval = EvalSpec(kind="yosys_lec")
     assert ext_fix_trigger(item, _scored("pass", False, [False, False])) is None
 
 
 def test_ext_fix_trigger_chipverilog_tb_or_counterexample(tmp_path: Path):
-    """ChipVerilog는 자체 검사 TB가 있든, 등가로만 채점하든(반례 counterexample.log가 근거) 외부 보정을 한다. 정답이 없으면 하지 않는다."""
+    """ChipVerilog gets external correction whether it has a self-checking TB or is equivalence-graded only (counterexample.log is the evidence). Not without a reference."""
     from experiments.bench.common.runner import ext_fix_trigger, has_external_tb, repair_trigger, _grading_defects
     des = tmp_path / "des"
     des.mkdir()
     (des / "x.v").write_text("module x; endmodule\n", encoding="utf-8")
     item = BenchItem("chipverilog", "x", "standalone", "x", "", "", reference_rtl=[str(des / "x.v")], eval=EvalSpec(kind="chipverilog"))
     sc = _scored("failed", False, [False, False])
-    assert has_external_tb(item) and ext_fix_trigger(item, sc) == "external_fail"   # 등가만: 반례가 근거
+    assert has_external_tb(item) and ext_fix_trigger(item, sc) == "external_fail"   # equivalence only: the counterexample is the evidence
     no_ref = BenchItem("chipverilog", "y", "standalone", "y", "", "", eval=EvalSpec(kind="chipverilog"))
     assert not has_external_tb(no_ref) and ext_fix_trigger(no_ref, sc) is None
     (des / "x_TB.v").write_text('module tb; initial $display("Error! out is incorrect"); endmodule\n', encoding="utf-8")
@@ -530,7 +530,7 @@ def test_ext_fix_trigger_chipverilog_tb_or_counterexample(tmp_path: Path):
 
 
 def test_run_bench_item_ext_fix_keeps_first_result(tmp_path: Path, monkeypatch):
-    """외부 TB 보정 뒤에도 pass@1 필드는 첫 실행 결과 그대로이고, 보정 결과와 수정 사유는 ext_fix와 *_final에 따로 남는다."""
+    """After external TB correction the pass@1 fields stay at the first run result; correction results and reasons stay separately in ext_fix and *_final."""
     from experiments.bench.common import runner as rmod
 
     spec_dir = tmp_path / "out" / "spec"
@@ -547,7 +547,7 @@ def test_run_bench_item_ext_fix_keeps_first_result(tmp_path: Path, monkeypatch):
     roles = Roles({}, {"author": 2}, {})
     res = rmod.run_bench_item(item, tmp_path / "out", roles, isolate=False, ext_fix_rounds=2)
     assert [c[0] for c in calls] == ["run", "run"] and calls[1][1] == revised
-    assert res.bench_pass_chosen is False and res.bench_pass_any is False          # 첫 결과 그대로
+    assert res.bench_pass_chosen is False and res.bench_pass_any is False          # first result as is
     assert res.bench_pass_chosen_final and res.bench_pass_any_final
     assert len(res.ext_fix) == 1 and res.ext_fix[0]["trigger"] == "external_fail" and res.ext_fix[0]["changes"] == CHANGE
     assert res.agent_runs == 3 + 1 + 3
@@ -558,7 +558,7 @@ def test_run_bench_item_ext_fix_keeps_first_result(tmp_path: Path, monkeypatch):
 
 
 def test_select_golden_prefers_pipeline_then_external_tb():
-    """파이프라인이 고른 후보가 외부 TB를 통과하면 그것, 못 골랐으면 외부 TB를 통과한 후보(파이프라인 통과·Repair 적은 순)를 golden으로."""
+    """Golden is the candidate the pipeline chose if it passes the external TB, else a candidate passing the external TB (pipeline pass, fewest Repairs)."""
     from experiments.bench.common.runner import select_golden
     cands = lambda *oks, repairs=(0, 0), pipe=(True, True): {   # noqa: E731
         f"c{i}": {"pipeline_ok": pipe[i], "repairs": repairs[i], "bench_eval": {"ok": ok, "stage": "sim"}} for i, ok in enumerate(oks)}
@@ -567,9 +567,9 @@ def test_select_golden_prefers_pipeline_then_external_tb():
     g = select_golden({**rep, "chosen": None}, cands(False, True), False)
     assert g == {"chosen": {"a": 1, "b": 1}, "by": "external_tb", "candidate": 1}
     g = select_golden({**rep, "chosen": None}, cands(True, True, repairs=(2, 1), pipe=(True, True)), False)
-    assert g["candidate"] == 1                                       # Repair가 적은 후보
+    assert g["candidate"] == 1                                       # candidate with fewer Repairs
     g = select_golden({**rep, "chosen": None}, cands(True, True, repairs=(2, 1), pipe=(True, False)), False)
-    assert g["candidate"] == 0                                       # 파이프라인 통과 후보가 먼저
+    assert g["candidate"] == 0                                       # pipeline-passing candidate first
     assert select_golden({**rep, "chosen": None}, cands(False, False), False) is None
 
 
@@ -578,12 +578,12 @@ def test_repair_trigger_needs_spec_gaps_and_candidate():
     item = BenchItem(benchmark="rtllm", id="x", category="sequential", top="x", prompt_text="", header_sv="")
     sc = _scored("failed", False, [False, False])
     sc["candidates"]["c1"]["pipeline_ok"] = True
-    assert repair_trigger(item, sc) is None                          # 미정의 동작이 없음: Repair가 고칠 근거 없음
+    assert repair_trigger(item, sc) is None                          # no undefined behavior: no basis for Repair to fix
     sc["rep"]["review"] = [{"code": "UNDEFINED", "message": "EXC-06 미정의: rempty=1인 동안 rdata 값"},
                            {"code": "ASSUMPTION", "message": "[spec_gap, reset] wfull=1일 때의 winc=1 쓰기는 막는다"},
                            {"code": "ASSUMPTION", "message": "[timing] 그레이 포인터는 1사이클 늦게 래치"}]
     assert spec_gaps(sc) == ["EXC-06 미정의: rempty=1인 동안 rdata 값", "[spec_gap, reset] wfull=1일 때의 winc=1 쓰기는 막는다"]
-    assert repair_trigger(item, sc) == 1                             # 파이프라인을 통과한 후보를 들여온다
+    assert repair_trigger(item, sc) == 1                             # bring in the candidate that passed the pipeline
     assert repair_trigger(item, _scored("pass", True, [True, False])) is None
     assert repair_trigger(item, {**sc, "rep": {**sc["rep"], "sim_model": True}}) is None
     item.eval = EvalSpec(kind="yosys_lec")
@@ -591,8 +591,8 @@ def test_repair_trigger_needs_spec_gaps_and_candidate():
 
 
 def test_run_bench_item_external_repair_round_then_golden(tmp_path: Path, monkeypatch):
-    """외부 TB 실패 + SPEC 미정의 동작이면 SPEC을 고치기 전에 같은 SPEC으로 외부 TB를 보며 Repair하는 회차(ext_repair)를 돌린다.
-    그 회차에서 외부 TB를 통과한 후보가 있으면 golden으로 골라 최종 PASS이고 SPEC 보정 회차는 돌지 않는다."""
+    """With external TB failure + SPEC-undefined behavior, before fixing the SPEC run a round (ext_repair) where Repair looks at the external TB with the same SPEC.
+    If a candidate passes the external TB in that round, choose it as golden for a final PASS and run no SPEC correction round."""
     from experiments.bench.common import runner as rmod
 
     spec_dir = tmp_path / "out" / "spec"
@@ -601,7 +601,7 @@ def test_run_bench_item_external_repair_round_then_golden(tmp_path: Path, monkey
     first = _scored("failed", False, [False, False])
     first["rep"]["review"] = [{"code": "UNDEFINED", "message": "EXC-06 미정의: rempty=1인 동안 rdata 값"}]
     first["candidates"]["c1"]["pipeline_ok"] = True
-    repaired = _scored("failed", False, [True, None])                # 들여온 c0만 돌고 외부 TB 통과, 파이프라인 판정은 실패
+    repaired = _scored("failed", False, [True, None])                # only the brought-in c0 runs and passes the external TB; the pipeline verdict is failure
     runs = iter([first, repaired])
     calls = []
     monkeypatch.setattr(rmod, "run_and_score", lambda item, run_dir, eval_root, spec, *a, **k: (calls.append((run_dir.parent.name, k)), next(runs))[1])
@@ -622,7 +622,7 @@ def test_run_bench_item_external_repair_round_then_golden(tmp_path: Path, monkey
 
 
 def test_run_bench_item_golden_without_rounds(tmp_path: Path, monkeypatch):
-    """첫 실행에서 파이프라인이 못 골랐어도 외부 TB를 통과한 후보가 있으면 그것이 golden이고 보정 회차는 없다."""
+    """Even if the pipeline could not choose in the first run, a candidate passing the external TB is golden and there is no correction round."""
     from experiments.bench.common import runner as rmod
     spec_dir = tmp_path / "out" / "spec"
     spec_dir.mkdir(parents=True)
@@ -635,7 +635,7 @@ def test_run_bench_item_golden_without_rounds(tmp_path: Path, monkeypatch):
 
 
 def test_run_spec_gaps_and_external_evidence(tmp_path: Path):
-    """Run은 SPEC 검사의 UNDEFINED 항목과 Architect의 spec_gap 가정을 외부 TB 실패 항목에 붙인다 (Repair가 TB 기대값으로 정하도록)."""
+    """Run attaches the UNDEFINED items of the SPEC check and the spec_gap assumptions of the Architect to external TB failure items (so Repair decides by TB expected values)."""
     from pipeline.scheduler.run import Run
     run = Run(tmp_path / "run", _tick_spec(tmp_path), _fake_roles(tmp_path, {}), isolate=False)
     run.state["review"] = [{"code": "UNDEFINED", "message": "EXC-01 미정의: 비정규 입력의 결과"}, {"code": "ASSUMPTION", "message": "x"}]
@@ -649,7 +649,7 @@ def test_run_spec_gaps_and_external_evidence(tmp_path: Path):
 
 
 def test_seed_modules_takes_candidate_when_parent_chose_none(tmp_path: Path):
-    """부모 실행이 후보를 고르지 못했어도 seed["candidate"]가 지정한 후보의 모듈 IR을 c0으로 들여온다."""
+    """Even if the parent run did not choose a candidate, bring the module IR of the candidate named by seed["candidate"] in as c0."""
     from pipeline.scheduler.run import Run
     parent = tmp_path / "parent"
     (parent / "modules").mkdir(parents=True)
@@ -684,7 +684,7 @@ def test_external_tb_files_excludes_reference(tmp_path: Path):
     assert external_tb_files(BenchItem("x", "z", "c", "z", "", "", eval=EvalSpec(kind="yosys_lec"))) == {}
 
 
-# -- 시뮬레이션 모델 경로 --
+# -- simulation model path --
 TICK_L1 = {"module": "tick", "role": "block_top", "params": [{"name": "HALF", "type": "int", "default": "5"}], "domains": [],
            "ports": [{"name": "o", "dir": "output", "type": "logic", "domain": None}]}
 TICK_MODEL = "`timescale 1ns/1ps\nmodule tick #(parameter HALF = 5) (output logic o);\n  initial o = 1'b0;\n  always #HALF o <= ~o;\nendmodule\n"
@@ -753,7 +753,7 @@ def test_spec_gate_requires_kind_for_block_without_inputs(tmp_path: Path):
     assert res["gate"] == "pass", res["issues"]
     assert check.is_sim_model(spec)
     assert not check.is_sim_model(load_spec(G / "block_spec.md"))
-    # 출력 포트만 있어도 클럭 도메인이 있으면 입력이 있는 블록이다
+    # a block with only output ports but with a clock domain is a block with inputs
     clocked = {"ports": TICK_L1["ports"], "domains": [{"name": "sys", "clock": "clk"}]}
     assert check.check_impl_kind(load_spec(_tick_spec(tmp_path, "")), clocked) == []
 
@@ -770,7 +770,7 @@ def test_sim_model_gates(tmp_path: Path):
 
     tb.write_text(TICK_TB, encoding="utf-8")
     assert sm.check_tb(TICK_L1)(tmp_path) == []
-    # 아무것도 검사하지 않는 테스트벤치와 끝나지 않는 테스트벤치는 가짜 모델에서 걸린다
+    # a testbench checking nothing and a testbench that never ends are caught by the fake model
     tb.write_text('`timescale 1ns/1ps\nmodule tick_tb; logic o; tick d(.o(o));\n'
                   'initial begin $display("TEST PASSED"); if (0) $display("TEST FAILED"); $finish; end endmodule\n', encoding="utf-8")
     assert "통과함" in " ".join(sm.check_tb(TICK_L1)(tmp_path))
@@ -784,7 +784,7 @@ def test_sim_model_gates(tmp_path: Path):
 
 
 def test_run_sim_model_path_repairs_and_skips_ir(tmp_path: Path):
-    """Architect, IR 없이 테스트벤치와 동작 모델만 돌고, 실패 로그로 고친다."""
+    """Run only testbench and behavioral model without Architect or IR, and fix with failure logs."""
     from pipeline.scheduler.run import Run
     from experiments.bench.common.runner import extract_candidate_rtl
     spec = _tick_spec(tmp_path)
@@ -811,7 +811,7 @@ def test_run_sim_model_fails_when_repairs_run_out(tmp_path: Path):
 
 
 def test_bench_sim_model_scores_without_ppa(tmp_path: Path):
-    """외부 TB가 출력 변화 시각에 값을 읽어도 비블로킹 대입 모델은 바뀌기 전 값을 보아 통과한다."""
+    """Even if the external TB reads values at the output change time, a non-blocking assignment model shows the value before change and passes."""
     from experiments.bench.common.runner import run_and_score
     tb = tmp_path / "ext_tb.v"
     tb.write_text("""module ext_tb;
@@ -832,7 +832,7 @@ endmodule
 
 
 def test_skip_verifier_sim_model(tmp_path: Path):
-    """skip_verifier=True이면 시뮬레이션 모델에서도 Verifier 에이전트를 호출하지 않고 외부 TB로 직접 검증·수리한다."""
+    """With skip_verifier=True the simulation model path also calls no Verifier agent and verifies and repairs directly with the external TB."""
     from experiments.bench.common.runner import run_and_score
     tb = tmp_path / "ext_tb.v"
     tb.write_text("""`timescale 1ns/1ps
@@ -847,7 +847,7 @@ module ext_tb;
 endmodule
 """, encoding="utf-8")
     item = BenchItem("rtllm", "tick", "combinational", "tick", "p", "module tick(output o); endmodule", eval=EvalSpec(tb_files=[str(tb)]))
-    # Verifier 응답을 주지 않아도 skip_verifier=True이면 Author + 외부 TB만으로 통과하고, 첫 시도 실패 시 외부 TB 로그로 수리한다.
+    # even without Verifier responses, with skip_verifier=True Author + external TB suffice, and if the first attempt fails it is repaired with the external TB log.
     files = {
         "Author|failures.json": {"out/tick.sv": TICK_MODEL},
         "Author|simulation model": {"out/tick.sv": TICK_STUCK},
@@ -855,20 +855,20 @@ endmodule
     scored = run_and_score(item, tmp_path / "run", tmp_path / "eval", _tick_spec(tmp_path), _fake_roles(tmp_path, files), [],
                            isolate=False, skip_verifier=True)
     assert scored["bench_pass_chosen"]
-    # Verifier 2회가 생략되고 Author 2개 후보가 각각 초기 1회 + 수리 1회 = 총 4회만 실행됨
+    # 2 Verifier runs are omitted and each of 2 Author candidates runs initial 1 + repair 1 = 4 runs in total
     assert scored["rep"]["agent_runs"] == 4
     calls = (tmp_path / "calls.log").read_text(encoding="utf-8")
     assert "verifier" not in calls.lower()
 
 
 def test_skip_verifier_rtllm_pulse_detect_e2e(tmp_path: Path):
-    """skip_verifier=True이면 일반 RTL 파이프라인에서 Verifier 에이전트(v0, v1)를 생략하고 E2에서 외부 TB를 직접 실행한다."""
+    """With skip_verifier=True the normal RTL pipeline omits the Verifier agents (v0, v1) and runs the external TB directly at E2."""
     if not shutil.which("verilator") or not shutil.which("iverilog") or not shutil.which("yosys"):
         pytest.skip("verilator/iverilog/yosys 필요")
 
     pilot_item = materialize_builtin_pilot(tmp_path / "dataset")
     fake_files = _pulse_detect_fake_files(tmp_path)
-    fake_files.pop("Verifier", None)  # Verifier 에이전트 응답 제거
+    fake_files.pop("Verifier", None)  # remove the Verifier agent response
 
     roles = _fake_roles(tmp_path, fake_files)
     res = run_bench_item(pilot_item, tmp_path / "out" / "pulse_detect", roles, isolate=False, auto_approve=True, skip_verifier=True)
@@ -877,7 +877,7 @@ def test_skip_verifier_rtllm_pulse_detect_e2e(tmp_path: Path):
     assert res.pipeline_status == "pass"
     assert res.bench_pass_chosen
     assert res.bench_pass_any
-    # SpecWriter(1) + Architect(1) + Author c0, c1(2) = 총 4회 (기존 6회에서 Verifier 2회 절감)
+    # SpecWriter(1) + Architect(1) + Author c0, c1(2) = 4 runs (2 Verifier runs saved from 6)
     assert res.agent_runs == 4
     st = json.loads((tmp_path / "out" / "pulse_detect" / "run" / "state.json").read_text(encoding="utf-8"))
     assert st["steps"]["verifiers"] == ["external_tb"]
@@ -885,7 +885,7 @@ def test_skip_verifier_rtllm_pulse_detect_e2e(tmp_path: Path):
 
 
 def test_strip_to_header_conditional_directives_and_lessons():
-    """조건부 지시문은 중복을 지우지 않고 짝을 맞춘다. 모듈이 `ifdef 안에 있으면 닫아 주고 LESSON을 남긴다."""
+    """Conditional directives are not removed as duplicates but paired. A module inside `ifdef is closed and a LESSON left."""
     from experiments.bench.common.to_spec import strip_to_header
     lessons: list[str] = []
     hdr = strip_to_header("`ifdef A\n`endif\n`ifdef B\n`endif\n`define W 8\n`define W 8\nmodule t(input a);\nendmodule\n", "t", lessons)
@@ -897,7 +897,7 @@ def test_strip_to_header_conditional_directives_and_lessons():
 
 
 def test_reset_traits_follow_prompt_and_record_lesson():
-    """프롬프트가 동기 리셋을 명시하면 `!rst_n`이나 모듈 이름과 상관없이 동기로 쓰고, 이름 추정과 어긋나면 LESSON을 남긴다."""
+    """If the prompt states synchronous reset, write it as synchronous regardless of `!rst_n` or module name, and leave a LESSON if it disagrees with the name guess."""
     from experiments.bench.common.to_spec import infer_reset_and_clock_traits as traits
     lessons: list[str] = []
     assert traits("Synchronous reset. if (!rst_n) q <= 0;", "clk", "rst_n", lessons=lessons) == ("pos", "low", False)
@@ -911,7 +911,7 @@ def test_reset_traits_follow_prompt_and_record_lesson():
 
 
 def test_reset_falling_edge_phrase_is_async_and_default_lesson():
-    """프롬프트의 "falling edge of reset signal B (brstn)"는 비동기 리셋이다 (RTLLM synchronizer). 언급이 없으면 비동기 + LESSON."""
+    """The prompt's "falling edge of reset signal B (brstn)" is an asynchronous reset (RTLLM synchronizer). Asynchronous + LESSON if not mentioned."""
     from experiments.bench.common.to_spec import infer_reset_and_clock_traits as traits
     assert traits("On the positive edge of clock B (clk_b) or the falling edge of reset signal B (brstn), update.",
                   "clk_b", "brstn")[2] is True
@@ -921,7 +921,7 @@ def test_reset_falling_edge_phrase_is_async_and_default_lesson():
 
 
 def test_header_l1_does_not_read_reference_rtl(tmp_path: Path):
-    """헤더 추출은 정답 RTL을 읽지 않는다: 정답 파일이 없어도 같은 L1이 나온다 (엔진 간 공정 비교)."""
+    """Header extraction does not read reference RTL: the same L1 comes out without the reference file (fair cross-engine comparison)."""
     item = BenchItem(benchmark="rtllm", id="t", category="sequential", top="t", header_sv="module t(input clk, input rst_n, input a, output reg y);\nendmodule\n",
                      prompt_text="On the rising edge of clk, y <= a. Synchronous reset when rst_n is low.",
                      reference_rtl=[str(tmp_path / "missing_gold.v")])
@@ -936,7 +936,7 @@ def test_dedupe_modules_keeps_first_definition():
 
 
 def test_reset_sync_phrase_variants_are_explicit():
-    """"rst (Active-High, Synchronous to `clk`)" 같은 어순도 동기 명시다 (ChipVerilog 추가 프롬프트). 거짓 '기본값' LESSON을 내지 않는다."""
+    """An order like "rst (Active-High, Synchronous to `clk`)" also states synchronous (ChipVerilog additional prompt). No false 'default' LESSON."""
     from experiments.bench.common.to_spec import infer_reset_and_clock_traits as traits
     lessons: list[str] = []
     assert traits("- **Reset Signal**: `rst` (Active-High (1 to reset), Synchronous to `clk`).", "clk", "rst", top="fpu_mul", lessons=lessons) == ("pos", "high", False)
@@ -946,7 +946,7 @@ def test_reset_sync_phrase_variants_are_explicit():
 
 
 def test_prompt_param_conflicts_and_stage_depth():
-    """헤더 DEPTH=16 대 본문 "depth 8"은 충돌 LESSON (asyn_fifo). 고정 지연 설계의 단 번호 레지스터 sign_1~sign_20은 깊이 20 힌트 (fpu_mul_pipeline)."""
+    """Header DEPTH=16 vs body "depth 8" is a conflict LESSON (asyn_fifo). Stage number registers sign_1~sign_20 of a fixed latency design are a depth 20 hint (fpu_mul_pipeline)."""
     from experiments.bench.common.to_spec import prompt_param_conflicts, prompt_stage_depth
     params = [{"name": "DEPTH", "default": 16}, {"name": "WIDTH", "default": 8}]
     out = prompt_param_conflicts("parameter DEPTH = 16, WIDTH = 8. Use 4-bit Gray code as pointer for a FIFO with depth 8.", params)
@@ -968,7 +968,7 @@ def test_header_l1_records_param_conflict_and_depth_hint(tmp_path: Path):
 
 
 def test_lessons_collect_spec_alarms(tmp_path: Path):
-    """결과 lessons는 notes.json의 LESSON과 SPEC 10절의 [LESSON]·[SPEC 재검토 알람] 줄을 합치고 같은 문장은 하나로 둔다."""
+    """The result lessons merge the LESSON of notes.json and the [LESSON] and [SPEC 재검토 알람] lines of SPEC section 10, keeping equal sentences once."""
     from experiments.bench.common.runner import _lessons
     (tmp_path / "spec" / "l1_extract").mkdir(parents=True)
     (tmp_path / "spec" / "l1_extract" / "notes.json").write_text(json.dumps({"lessons": ["리셋 판정 기본값: x"]}), encoding="utf-8")
@@ -987,18 +987,18 @@ def test_chipverilog_diagnose_sim():
     d = diagnose_sim(lag, tb)
     assert "1 검사 간격 늦게" in d and "길다" in d
     assert diagnose_sim("no checks here") == ""
-    # 틀린 검사마다 입력(TB 대입을 검사 순서로 묶음)·기대·실제: 미정의 입력(특수값)인지 Repair가 알아보게
+    # per wrong check: input (TB assignments grouped in check order), expected, actual, so Repair recognizes undefined inputs (special values)
     from experiments.bench.adapters.chipverilog import tb_stimuli
     tb2 = ("rst = 1'b1;\nopa = 64'b0100;\nopb = 64'h0001;\n#10;\nopa = 64'b1111;\nopb = 64'hfff0_0000;\n"
            "if (out==64'h1111) ...\nif (out==64'h2222)\n")
-    assert tb_stimuli(tb2) == [{"opa": "4", "opb": "0001"}, {"opa": "f", "opb": "fff00000"}]   # rst는 피연산자보다 드물어 뺀다
+    assert tb_stimuli(tb2) == [{"opa": "4", "opb": "0001"}, {"opa": "f", "opb": "fff00000"}]   # rst is rarer than operands, so dropped
     two = "   1ps Answer is correct 1111\n   2ps Error! out is incorrect 0000\n"
     d = diagnose_sim(two, tb2)
     assert "검사 2: 입력 {'opa': 'f', 'opb': 'fff00000'} 기대 2222 실제 0000" in d
 
 
 def test_generate_spec_proceeds_with_warning_when_only_undefined_output_remains(tmp_path: Path):
-    """재시도(spec_retries)를 다 쓰고 출력 미정의만 남으면 SPEC을 쓰고 경고를 남긴다. 다른 게이트 오류가 있으면 실패다."""
+    """If retries (spec_retries) are used up and only undefined outputs remain, write the SPEC and leave a warning. Other gate errors are failures."""
     from experiments.bench.common.to_spec import generate_spec
 
     item, _, _ = _axis_item_and_l1(tmp_path)
@@ -1022,7 +1022,7 @@ def test_generate_spec_proceeds_with_warning_when_only_undefined_output_remains(
 
 
 def test_header_l1_resolves_nested_macro_widths(tmp_path: Path):
-    """다른 매크로를 참조하는 폭 매크로(e203 `E203_DTCM_RAM_AW)는 포트 타입에 매크로 이름이 남지 않는다."""
+    """A width macro referencing another macro (e203 `E203_DTCM_RAM_AW) leaves no macro name in the port type."""
     inc = tmp_path / "inc"
     inc.mkdir()
     (inc / "d.v").write_text("`define CFG_W 16\n`define RAM_AW (`CFG_W-2)\n`define RAM_AW2 `RAM_AW\n")
@@ -1031,11 +1031,11 @@ def test_header_l1_resolves_nested_macro_widths(tmp_path: Path):
                      prompt_text="y is the OR of a.", incdirs=[str(inc)])
     l1, _, _ = extract_header_l1(item, tmp_path / "l1")
     a = next(p for p in l1["ports"] if p["name"] == "a")
-    assert a["type"].endswith("[13:0]"), a["type"]   # 16-2 폭을 숫자로 접음
+    assert a["type"].endswith("[13:0]"), a["type"]   # width 16-2 folded to a number
 
 
 def test_header_l1_does_not_bundle_two_handshake_pairs(tmp_path: Path):
-    """이름 앞부분이 같은 핸드셰이크 쌍이 둘이면 (e203 nice_o) 한 번들로 묶지 않아 시험 틀이 만들어진다."""
+    """With two handshake pairs of the same prefix (e203 nice_o), do not group into one bundle so the test harness is made."""
     from pipeline.ir.model import Module
     from pipeline.tb.gen import harness_config
 

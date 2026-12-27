@@ -1,8 +1,8 @@
-"""생성된 하니스(ne_top_harness)로 하강 에지 도메인이 있는 블록을 돌린다.
+"""Run a block with a falling-edge domain with the generated harness (ne_top_harness).
 
-상승 에지 도메인(clk)은 하강 에지에서 입력을 바꾸고, 하강 에지 도메인(clk_neg)은 상승 에지에서 입력을 바꾼다.
-- m_data(clk_neg 출력)는 받은 바이트 ^ 0x5A를 반주기 뒤에 낸다 (값이 바뀔 때마다 트랜잭션).
-- n_cnt(clk_neg)는 하강 에지마다 n_in을 더한다. 표본이 하강 에지 도메인의 사이클을 따르면 n_cnt(c) = n_cnt(c-1) + n_in(c-1).
+The rising-edge domain (clk) changes inputs at the falling edge and the falling-edge domain (clk_neg) at the rising edge.
+- m_data (clk_neg output) emits received byte ^ 0x5A half a period later (a transaction each time the value changes).
+- n_cnt (clk_neg) adds n_in at every falling edge. If samples follow the falling-edge domain cycle, n_cnt(c) = n_cnt(c-1) + n_in(c-1).
 """
 import random
 
@@ -12,7 +12,7 @@ from ne_top_harness import make
 
 
 class Model:
-    """NE-01: 받은 바이트 ^ 0x5A. 리셋 뒤 첫 하강 에지에서 0(리셋값) → 0x5A(보관값 0의 변환)로 한 번 바뀐다."""
+    """NE-01: received byte ^ 0x5A. At the first falling edge after reset it changes once from 0 (reset value) → 0x5A (conversion of held value 0)."""
     streams = {"m_data"}
 
     def __init__(self):
@@ -44,9 +44,9 @@ async def neg_edge_domains(dut):
 
     async def drive_n_in():
         while True:
-            await RisingEdge(dut.clk)   # 하강 에지 도메인의 입력은 상승 에지에서 바꾼다
+            await RisingEdge(dut.clk)   # inputs of the falling-edge domain change at the rising edge
             dut.n_in.value = rng.randrange(16)
-    async def drive_m_ready():   # m은 번들이 아니라(m_data가 하강 에지 도메인) 테스트가 ready를 직접 구동
+    async def drive_m_ready():   # m is not a bundle (m_data is in the falling-edge domain), so the test drives ready directly
         pattern = [1, 1, 0, 1, 0, 0, 1]
         for i in range(10**6):
             await FallingEdge(dut.clk)
@@ -56,7 +56,7 @@ async def neg_edge_domains(dut):
     last = 0
     for _ in range(40):
         d = rng.randrange(1, 256)
-        while d == last:   # 같은 값이 이어지면 m_data가 바뀌지 않아 트랜잭션이 생기지 않음
+        while d == last:   # while the same value continues m_data does not change and no transaction occurs
             d = rng.randrange(1, 256)
         last = d
         h.send("s", {"s_data": d}, idle=rng.randint(0, 2))

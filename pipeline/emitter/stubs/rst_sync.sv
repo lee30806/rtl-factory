@@ -1,5 +1,5 @@
-// 임시 표준 리셋 동기화 셀. 사내 표준 셀 이름과 포트를 받으면 바꾼다 (P0 자료).
-// 비동기 assert(rst_n이 0이면 바로 rst_n_sync = 0), 동기 deassert(rst_n이 1이 된 뒤 clk 상승 에지 두 번째에 1).
+// Temporary standard reset synchronizer cell. Replace when the in-house standard cell name and ports are received (P0 material).
+// Asynchronous assert (rst_n_sync = 0 as soon as rst_n is 0), synchronous deassert (1 at the second rising edge of clk after rst_n becomes 1).
 module rst_sync (
   input  logic clk,
   input  logic rst_n,

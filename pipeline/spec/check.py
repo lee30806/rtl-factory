@@ -1,22 +1,22 @@
-"""SPEC 검사 게이트의 툴 검사. 결과는 검토 항목(review)으로 모은다.
+"""Tool checks of the SPEC check gate. Results are collected as review items (review).
 
-검사
-- 필수 섹션 10개와 제목, 순서
-- 2~4번 섹션 표의 파싱과, 표에서 만든 Block Top L1의 Validator V1~V3
-- 요구사항: ID 중복, 의무 수준 표시(필수/권장/허용/미정의), 인용한 ID가 있는지, 한 문장에 동작 하나(경고)
-- 포트: 출력 포트마다 그 포트를 다루는 요구사항이 있는지(오류), 입력 포트가 요구사항에서 참조되는지(경고)
-- 번들의 프로토콜 태그가 표준 목록에 있는지(경고)
-- 예시 시나리오: 정상 하나와 코너 하나 이상, 시나리오마다 입력과 기대 출력이 있는 표
-- 리셋 문장(경고): 동기 리셋 도메인에서 "리셋이 1인 동안/사이클에 출력이 ~"처럼 리셋이 걸린 그 사이클을 요구하는 문장
-  (P8 CRC-E01, P8a COBS-E01·AFIFO-E02: 레지스터 출력은 리셋을 본 다음 사이클에야 바뀜). 리셋 도메인이 둘 이상(다른
-  클럭)인데 모든 리셋을 함께 거는 사용 조건 문장이 없음 (P11 axis_async_fifo: 한쪽 리셋 동작은 두 클럭 위상에 따라 달라짐)
-- 리셋 없는 도메인(오류): 그 도메인의 출력에 초기값을 정한 문장 (RTLLM right_shifter: IR에 initial이 없어 만족할 수 없음).
-  시뮬레이션 모델은 IR을 쓰지 않으므로 예외
-- 구현 종류(오류): 입력 포트가 없는 블록은 9절에 `구현 종류: 합성` 또는 `구현 종류: 시뮬레이션 모델`을 밝힘.
-  입력이 없으면 합성 회로는 상수만 낼 수 있어 시간에 따라 바뀌는 출력은 시뮬레이션 모델이다
-- 레지스터 맵을 주면 레지스터 검사와 SPEC 대조 (`regmap.py`)
-검토 항목으로 올리는 것: 미정의 동작(7번 섹션의 "미정의"), 열린 질문(10번 섹션), 위 검사의 경고,
-LLM 검사의 질문(`--llm`, llm_check.py)
+Checks
+- the 10 required sections with titles and order
+- parsing of the section 2-4 tables and Validator V1~V3 of the Block Top L1 made from them
+- requirements: duplicate IDs, obligation level marks (필수/권장/허용/미정의), existence of cited IDs, one behavior per sentence (warning)
+- ports: for every output port there is a requirement covering it (error); input ports are referenced by requirements (warning)
+- whether bundle protocol tags are in the standard list (warning)
+- example scenarios: at least one normal and one corner, each scenario with a table of inputs and expected outputs
+- reset sentences (warning): sentences in a synchronous reset domain demanding the very cycle the reset is applied, like "while reset is 1 / in that cycle the output is ~"
+  (P8 CRC-E01, P8a COBS-E01·AFIFO-E02: a registered output changes only in the cycle after it sees reset). There are two or more reset domains (different
+  clocks) and no usage condition sentence applying all resets together (P11 axis_async_fifo: one-sided reset behavior varies with the two clock phases)
+- domains without reset (error): sentences fixing initial values of that domain's outputs (RTLLM right_shifter: IR has no initial, so it cannot be satisfied).
+  Simulation models do not use IR, so they are excepted
+- implementation kind (error): a block without input ports states `구현 종류: 합성` or `구현 종류: 시뮬레이션 모델` in section 9.
+  Without inputs a synthesized circuit can only produce constants, so time-varying outputs mean a simulation model
+- if a register map is given, register checks and comparison with the SPEC (`regmap.py`)
+Raised as review items: undefined behavior ("미정의" in section 7), open questions (section 10), warnings of the above checks,
+and questions of the LLM check (`--llm`, llm_check.py)
 
     python3 -m pipeline.spec.check <spec.md> [--regmap registers.csv] [--array DCT=DAT_DEPTH] -o <dir>
 """
@@ -31,7 +31,7 @@ from pathlib import Path
 from pipeline.spec.issues import SpecIssue, errors
 from pipeline.spec.parse import TEMPLATE, Spec, load
 
-PROTOCOLS = {"valid_ready"}   # 임시 표준 (experiments/p0/substitutes.md). 사내 목록을 받으면 바꿈
+PROTOCOLS = {"valid_ready"}   # temporary standard (experiments/p0/substitutes.md). Change when the in-house list is received
 LEVELS = {"필수", "권장", "허용", "미정의"}
 KIND_RE = re.compile(r"^\s*-\s*구현 종류:\s*(합성|시뮬레이션 모델)\s*$")
 INIT_WORDS = re.compile(r"초기\s*(?:값|상태|화\s*시점)|초깃값|시뮬레이션\s*시작|전원\s*인가|power[- ]on|\binitial\b", re.I)
@@ -72,7 +72,7 @@ def check_l1(spec: Spec) -> tuple[dict | None, list[SpecIssue]]:
     out = []
     for i in validate(Module(ir), {}, upto=3):
         if "tristate 블록 하나가 맡아야" in i.message:
-            continue   # SPEC 표의 L1에는 블록이 없다. inout을 맡는 tristate는 Architect와 Author가 둔다 (2026-10-22 od_top)
+            continue   # L1 of the SPEC tables has no blocks. The tristate handling inout is placed by the Architect and Author (2026-10-22 od_top)
         line = prov.get(i.node) or prov.get(i.node.rsplit("/", 1)[0])
         out.append(SpecIssue(f"L1_{i.stage}", "error", f"{f}:{line}" if line else i.node, i.message))
     for p in ir["ports"]:
@@ -111,7 +111,7 @@ def check_ports(spec: Spec, ir: dict | None) -> list[SpecIssue]:
     f = _name(spec)
     _, prov = port_rows(spec, ir["domains"])
     text = "\n".join(r.text for r in spec.requirements if r.section in (5, 6, 7))
-    # 요구사항 줄 아래 디코드 표(| 조건 | 출력 |)의 칸도 그 요구사항의 일부다
+    # cells of decode tables (| condition | output |) under a requirement line are part of that requirement too
     text += "\n" + "\n".join(" ".join(t.header + [c for row in t.rows for c in row])
                              for n in (5, 6, 7) if n in spec.sections for t in spec.sections[n].tables)
     out = []
@@ -144,7 +144,7 @@ def check_scenarios(spec: Spec) -> list[SpecIssue]:
 
 
 def impl_kind(spec: Spec) -> str | None:
-    """9절의 구현 종류 줄."""
+    """The implementation kind line of section 9."""
     sec = spec.sections.get(9)
     return next((m.group(1) for _, ln in (sec.lines if sec else []) if (m := KIND_RE.match(ln))), None)
 
@@ -154,7 +154,7 @@ def is_sim_model(spec: Spec) -> bool:
 
 
 def check_impl_kind(spec: Spec, ir: dict | None) -> list[SpecIssue]:
-    if ir is None or impl_kind(spec) or ir["domains"]:   # 클럭, 리셋은 도메인에 있어 포트 목록에 없다
+    if ir is None or impl_kind(spec) or ir["domains"]:   # clocks and resets are in domains, not in the port list
         return []
     if any(s["dir"] == "input" for p in ir["ports"] for s in (p["signals"] if "bundle" in p else [p])):
         return []
@@ -170,10 +170,10 @@ _REQUIRE = re.compile(r"(?:으|로)\s*구현|(?:만|을|를)\s*(?:쓴다|사용|
 
 
 def _reset_sync_conflicts(spec: Spec, rdoms: list[dict], f: str) -> list[SpecIssue]:
-    """2절 표(L1)의 리셋 동기/비동기와 5~9절 문장이 어긋나면 오류. Architect는 표를, Repair는 9절을 따르다 충돌한다
-    (ChipVerilog register_file: 표는 비동기, 9절은 "동기 리셋으로 구현, 비동기 리셋 사용 금지")."""
+    """Error if the synchronous/asynchronous reset of the section 2 table (L1) contradicts the sentences of sections 5-9. The Architect follows the table and Repair section 9, and they collide
+    (ChipVerilog register_file: the table says asynchronous, section 9 says "implement as synchronous reset, asynchronous reset forbidden")."""
     out = []
-    lines: list[tuple[int, str, bool]] = []   # (줄, 글, 금지 항목 아래인가)
+    lines: list[tuple[int, str, bool]] = []   # (line, text, under a prohibition item)
     for n in (5, 6, 7, 8, 9):
         forbid_ctx = False
         for ln, text in getattr(spec.sections.get(n), "lines", []):
@@ -217,8 +217,8 @@ def check_resets(spec: Spec, ir: dict | None) -> list[SpecIssue]:
                 out.append(SpecIssue("RESET_SAME_CYCLE", "warning", f"{f}:{r.line}",
                                      f"{r.id}: 동기 리셋({port})이 걸린 그 사이클의 출력을 정함. 레지스터 출력은 리셋을 본 다음 "
                                      f"사이클부터 바뀌므로 \"{port}={act}을 본 다음 사이클부터\"처럼 쓴다"))
-    # 리셋 없는 도메인의 출력에 초기값을 요구하는 문장: IR에는 initial이 없고 시뮬레이터는 초기값을 무작위로 두므로
-    # 어떤 RTL도 만족할 수 없다 (RTLLM right_shifter, square_wave)
+    # sentences demanding initial values for outputs of domains without reset: IR has no initial and the simulator randomizes initial values,
+    # so no RTL can satisfy them (RTLLM right_shifter, square_wave)
     norst = {d["name"] for d in ir["domains"] if not d.get("reset")}
     outs = [s["name"] for p in ir["ports"] for s in (p["signals"] if "bundle" in p else [p])
             if s["dir"] == "output" and (s.get("domain") or p.get("domain")) in norst]
@@ -239,7 +239,7 @@ def check_resets(spec: Spec, ir: dict | None) -> list[SpecIssue]:
 
 
 def review_items(spec: Spec) -> list[SpecIssue]:
-    """사람이 최종 승인에서 볼 항목: 미정의 동작과 열린 질문."""
+    """Items a person should see at final approval: undefined behavior and open questions."""
     f = _name(spec)
     out = [SpecIssue("UNDEFINED", "info", f"{f}:{r.line}", f"{r.id} 미정의: {r.text}") for r in spec.requirements if r.level == "미정의"]
     out += [SpecIssue("SPEC_REVIEW" if "재검토" in q["text"] else "OPEN_QUESTION", "question", f"{f}:{q['line']}", f"{q['id']} {q['text']}", "open_question") for q in spec.questions]
@@ -248,7 +248,7 @@ def review_items(spec: Spec) -> list[SpecIssue]:
 
 def run(spec: Spec, regmap: Path | None = None, array_depth: dict[str, str] | None = None,
         llm_review: list[dict] | None = None) -> dict:
-    """llm_review: llm_check.py가 낸 질문 (검토 항목에 그대로 더함)."""
+    """llm_review: questions from llm_check.py (added to the review items as is)."""
     issues = check_sections(spec)
     ir, l1 = check_l1(spec)
     issues += l1 + check_requirements(spec) + check_ports(spec, ir) + check_scenarios(spec) + check_resets(spec, ir) + check_impl_kind(spec, ir)

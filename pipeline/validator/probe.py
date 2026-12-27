@@ -1,7 +1,7 @@
-"""V3, V4용 탐침 모듈.
+"""Probe module for V3 and V4.
 
-IR 모듈 하나의 선언과 SV 문자열(타입, 리셋값, 조건식, 조각)을 한 SV 모듈에 모아
-pyslang으로 컴파일한다. 줄마다 IR 노드를 기록해 두고, 진단이 난 줄을 노드로 되돌린다.
+Gathers the declarations and SV strings (types, reset values, conditions, fragments) of one IR module into one SV module
+and compiles it with pyslang. Each line records its IR node, and lines with diagnostics are mapped back to nodes.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ CLK = "__probe_clk"
 @dataclass
 class Probe:
     lines: list[str] = field(default_factory=list)
-    nodes: list[tuple[str, str]] = field(default_factory=list)  # 줄별 (단계, 노드)
+    nodes: list[tuple[str, str]] = field(default_factory=list)  # per line (stage, node)
 
     def add(self, text: str, stage: str, node: str) -> None:
         for line in text.split("\n"):
@@ -56,7 +56,7 @@ def build(m: Module, library: dict[str, Module] | None = None) -> Probe:
     for port in m.ports:
         if not port.derived:
             p.add(f"  {port.type} {port.name};", "V3", f"ports/{port.name}")
-    for name in sorted(m.all_reset_ports()):   # comb 조각이 리셋 포트를 읽을 수 있음
+    for name in sorted(m.all_reset_ports()):   # comb fragments may read reset ports
         p.add(f"  logic {name};", "V3", f"domains/{name}")
     for s in m.signals:
         p.add(f"  {s.type} {s.name};", "V3", f"signals/{s.name}")
@@ -66,14 +66,14 @@ def build(m: Module, library: dict[str, Module] | None = None) -> Probe:
         if b["kind"] == "memory":
             p.add(f'  {b["word_type"]} {b["name"]} [{b["depth"]}];', "V3", f'blocks/{b["id"]}')
     from pipeline.emitter.sv import function_head, function_tail
-    for f in m.functions:   # 함수 선언 줄이 노드를 정한다 (v3_v4가 선언 시작 줄로 함수를 찾음)
+    for f in m.functions:   # function declaration lines determine the node (v3_v4 finds functions by declaration start line)
         node = f'functions/{f["name"]}'
         p.add("  " + function_head(f), "V4", node)
         for v in f.get("vars", []):
             p.add(f'    {v["type"]} {v["name"]};', "V4", node)
         p.add(f["body"], "V4", node)
         p.add("  " + function_tail(f), "V4", node)
-    # 리셋값은 대상의 타입으로 대입이 되는지 본다 (SPEC-First 원칙: SPEC이 요구하는 동적 리셋 식도 수용하도록 wire로 검사).
+    # reset values are checked to be assignable to the target type (SPEC-first principle: checked with a wire so dynamic reset expressions the SPEC demands are accepted).
     for port in m.ports:
         if port.reset is not None:
             p.add(f"  wire {port.type} __rst_{port.name} = ({port.reset});", "V3", f"ports/{port.name}/reset")
@@ -89,9 +89,9 @@ def build(m: Module, library: dict[str, Module] | None = None) -> Probe:
             p.add(f'  always_comb begin\n{b["body"]}\n  end', "V4", f'blocks/{b["id"]}')
         elif b["kind"] == "seq":
             p.add(f'  always_ff @(posedge {CLK}) begin\n{b["body"]}\n  end', "V4", f'blocks/{b["id"]}')
-    for a in m.assertions:   # 클럭과 disable iff는 Emitter가 씌우므로 식만 본다
+    for a in m.assertions:   # the Emitter wraps clock and disable iff, so only the expression is looked at
         p.add(f'  {a["kind"]} property (@(posedge {CLK}) ({a["expr"]}));', "V4", f'assertions/{a["id"]}')
-    # 인스턴스 파라미터 값은 자식 모듈의 파라미터 타입으로 검사한다.
+    # instance parameter values are checked with the parameter type of the child module.
     for inst in m.instances:
         child = (library or {}).get(inst["module"])
         if not child:
@@ -104,7 +104,7 @@ def build(m: Module, library: dict[str, Module] | None = None) -> Probe:
     return p
 
 
-# 경고 중에서도 폭이 맞지 않는 대입은 오류로 다룬다.
+# among warnings, assignments with mismatched width are treated as errors.
 _WIDTH_CODES = ("WidthTrunc", "WidthExpand", "ConstantConversion", "SignConversion")
 
 

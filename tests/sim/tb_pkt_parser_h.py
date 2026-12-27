@@ -1,6 +1,6 @@
-"""생성된 하니스(pkt_parser_harness)에 손으로 쓴 참조 모델을 붙인 테스트. Verifier가 쓸 테스트의 형태다.
+"""Test attaching a hand-written reference model to the generated harness (pkt_parser_harness). The form of test a Verifier will write.
 
-Verifier는 SPEC과 L1(하니스)만 본다. 내부 신호 이름은 이 파일에 나오지 않는다.
+The Verifier looks only at SPEC and L1 (harness). Internal signal names do not appear in this file.
 """
 import random
 
@@ -11,7 +11,7 @@ SYNC = 0xA5
 
 
 class Model:
-    """SPEC FR-01~03: sync 바이트 → 길이 N → 페이로드 N바이트. 마지막 바이트를 받으면 pkt_valid 한 번."""
+    """SPEC FR-01~03: sync byte → length N → N payload bytes. pkt_valid once when the last byte is received."""
 
     def __init__(self):
         self.state, self.left = "IDLE", 0
@@ -32,7 +32,7 @@ class Model:
 
 
 def properties(h):
-    """T4. FR-04: s_ready는 항상 1. FR-05: pkt_valid는 한 사이클 펄스."""
+    """T4. FR-04: s_ready is always 1. FR-05: pkt_valid is a one-cycle pulse."""
     last = {"pv": 0}
 
     def ready_always(s, c):
@@ -45,7 +45,7 @@ def properties(h):
 
     h.add_property("ready_always", "sys", ready_always, "FR-04")
     h.add_property("pkt_valid_pulse", "sys", pulse, "FR-05")
-    # 표본에는 리셋 포트도 있다 (표본은 리셋을 푼 사이클부터 읽으므로 이 테스트에서는 늘 비활성)
+    # samples also contain the reset port (samples are read from the cycle reset is released, so always inactive in this test)
     h.add_property("reset_in_sample", "sys", lambda s, c: None if s.get("rst_n") == 1 else f"rst_n={s.get('rst_n')}")
 
 
@@ -78,7 +78,7 @@ async def noise_and_gaps(dut):
 
 @cocotb.test()
 async def properties_only(dut):
-    """참조 모델 없이 속성만 보는 테스트. 출력은 스코어보드로 가지 않는다."""
+    """Test looking only at properties without a reference model. Outputs do not go to the scoreboard."""
     h = make(dut, None, name="properties_only")
     properties(h)
     await h.start()
@@ -90,7 +90,7 @@ async def properties_only(dut):
 
 @cocotb.test()
 async def cocotb_seeded_stimulus(dut):
-    """모듈 수준 random은 cocotb 시드로 정해진다. T1 비교가 이것을 초기값 차이로 오인하면 안 된다."""
+    """The module-level random is fixed by the cocotb seed. The T1 comparison must not mistake it for an initial value difference."""
     items = []
     for _ in range(10):
         items += packet(random.randint(1, 4), random, gap=1)

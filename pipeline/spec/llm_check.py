@@ -1,10 +1,10 @@
-"""SPEC 검사 게이트의 LLM 검사. coding agent가 모호한 문장, 모순, 빠진 코너 케이스를 질문으로 낸다.
+"""LLM check of the SPEC check gate. A coding agent raises ambiguous sentences, contradictions and missing corner cases as questions.
 
-에이전트는 작업 디렉터리의 `spec.md`와 TASK.md만 보고 `out/questions.json`을 쓴다. 툴은 결과의 형식, 인용한
-요구사항 ID, 쓰기 범위를 확인하고 질문을 검토 항목으로 바꾼다. 답하지 않고 넘긴 질문은 "해석이 갈린 지점"으로
-최종 승인의 검토 항목에 남는다.
+The agent sees only `spec.md` and TASK.md in the work directory and writes `out/questions.json`. The tool checks the result format, the cited
+requirement IDs and the write scope, and turns questions into review items. Questions passed over without answer remain in the review items of
+final approval as "points where interpretation diverged".
 
-    python3 -m pipeline.spec.llm_check <spec.md> --agents <agents.json> --agent <이름> -o <dir>
+    python3 -m pipeline.spec.llm_check <spec.md> --agents <agents.json> --agent <name> -o <dir>
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ Write one JSON of the form below to `out/questions.json`. Write at most {max_ite
 
 
 def validate(raw: object, spec: Spec, fname: str) -> tuple[list[SpecIssue], list[str]]:
-    """(검토 항목, 형식 문제)."""
+    """(review items, format problems)."""
     problems: list[str] = []
     if not isinstance(raw, dict) or not isinstance(raw.get("items"), list):
         return [], ["최상위가 {\"items\": [...]} 형태가 아님"]

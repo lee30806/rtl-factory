@@ -1,8 +1,8 @@
-"""역할별 설정 (config/roles.json): 역할 → coding agent, 후보 수, 상한, Author 후보의 조각 언어.
+"""Per-role settings (config/roles.json): role → coding agent, candidate count, limits, fragment language of Author candidates.
 
-Author 후보 c의 조각 언어는 `roles.author.langs[c % len(langs)]`이다 (sv 또는 py, 기본 ["sv"]).
+The fragment language of Author candidate c is `roles.author.langs[c % len(langs)]` (sv or py, default ["sv"]).
 
-Author와 Verifier의 모델 계열이 같으면 실행을 막지 않고 경고한다. 경고는 실행 기록과 최종 승인의 검토 항목에 남긴다.
+If Author and Verifier are of the same model family the run is not blocked but warned. The warning is kept in the run record and in the review items of final approval.
 """
 from __future__ import annotations
 
@@ -17,15 +17,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @dataclass
 class Roles:
-    agents: dict[str, AgentConfig]       # 역할 → 설정
+    agents: dict[str, AgentConfig]       # role → settings
     counts: dict[str, int]
     limits: dict[str, int]
     author_langs: tuple[str, ...] = ("sv",)
-    tb_lang: str = "cocotb"              # Verifier 테스트벤치 언어: cocotb (기본) 또는 sv
-    first_pass: bool = False             # Author 후보 묶음, Verifier 중 하나가 통과하면 나머지를 기다리지 않고 멈춤
+    tb_lang: str = "cocotb"              # Verifier testbench language: cocotb (default) or sv
+    first_pass: bool = False             # if one of the Author candidate / Verifier set passes, stop without waiting for the rest
 
     def lang_of(self, c: int) -> str:
-        """Author 후보 c의 조각 언어."""
+        """Fragment language of Author candidate c."""
         return self.author_langs[c % len(self.author_langs)]
 
     def warnings(self) -> list[str]:

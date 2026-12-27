@@ -1,10 +1,10 @@
-"""동기화 셀 없이 다른 클럭 그룹(또는 비동기 입력)의 값을 seq 블록이 읽어도 되는, 널리 쓰는 안전한 형태.
+"""Widely used safe forms in which a seq block may read values of another clock group (or an asynchronous input) without a synchronizer cell.
 
-- 2단 플립플롭 (자동 인식): 1비트 레지스터나 입력을 `q1 <= src;`로만 받고, q1은 같은 도메인의 `q2 <= q1;`에만 쓴다.
-- 그레이 코드 (블록의 crossing 표시 `gray`): 같은 2단 형태의 여러 비트 레지스터. 그레이 코드인지는 확인하지 못해 경고를 남긴다.
-- 허가 신호 (crossing 표시 `qualified`, `enable`): src를 읽는 모든 곳이 동기화한 enable이 1일 때만 실행되는 if 안에 있다.
+- 2-stage flip-flop (recognized automatically): a 1-bit register or input received only as `q1 <= src;`, with q1 used only in `q2 <= q1;` of the same domain.
+- Gray code (crossing mark `gray` of the block): multi-bit registers of the same 2-stage form. Whether it is Gray code cannot be checked, so a warning is left.
+- permission signal (crossing mark `qualified`, `enable`): every place reading src is inside an if executed only when a synchronized enable is 1.
 
-그 밖의 교차는 V8이 그대로 거절한다.
+V8 rejects other crossings as before.
 """
 
 from __future__ import annotations
@@ -19,10 +19,10 @@ from pipeline.ir.model import Module
 
 @dataclass
 class _Assign:
-    lhs: str | None          # 이름 하나에 대한 대입이면 그 이름
-    rhs: str | None          # 오른쪽이 이름 하나면 그 이름
+    lhs: str | None          # the name if it is an assignment to one name
+    rhs: str | None          # the name if the right side is one name
     node: object
-    guards: tuple            # 이 문장을 감싼 if의 조건식 (참 가지만)
+    guards: tuple            # if conditions enclosing this statement (true branches only)
     nonblocking: bool = True
 
 
@@ -43,7 +43,7 @@ def _plain(node) -> str | None:
 
 
 def _scan(body: str) -> tuple[list[_Assign], dict[str, list]]:
-    """seq 조각의 대입문과, 신호마다 읽는 곳(대입의 오른쪽·첨자, 조건식)의 (대입문 또는 None, 감싼 조건) 목록."""
+    """Assignments of seq fragments and, per signal, a list of the places reading it (right side and index of assignments, conditions): (assignment or None, enclosing conditions)."""
     tree = pyslang.SyntaxTree.fromText(f"module __d; always_ff begin\n{body}\nend endmodule")
     assigns: list[_Assign] = []
     uses: dict[str, list] = {}
@@ -71,7 +71,7 @@ def _scan(body: str) -> tuple[list[_Assign], dict[str, list]]:
             a = _Assign(_plain(n.left), _plain(n.right), n, guards, kind.endswith("NonblockingAssignmentExpression"))
             assigns.append(a)
             use(n.right, a, guards)
-            if a.lhs is None:   # 첨자나 이어 붙인 왼쪽: 대상이 아닌 이름(첨자)은 읽는 것으로 본다
+            if a.lhs is None:   # indexed or concatenated left side: names that are not targets (indexes) count as reads
                 use(n.left, a, guards)
             return
         if kind.endswith(("IdentifierName", "IdentifierSelectName")):
@@ -85,7 +85,7 @@ def _scan(body: str) -> tuple[list[_Assign], dict[str, list]]:
 
 
 def _conjuncts(node) -> set[str]:
-    """조건식이 참이면 반드시 참인 이름 (&&로 묶인 항 가운데 이름 하나인 것)."""
+    """Names necessarily true when the condition is true (terms that are a single name among those joined by &&)."""
     kind = str(node.kind)
     if kind.endswith("ConditionalPredicate"):
         return set().union(*[_conjuncts(c.expr) for c in node.conditions if isinstance(c, pyslang.SyntaxNode)])
@@ -98,14 +98,14 @@ def _conjuncts(node) -> set[str]:
 
 
 def safe_crossings(m: Module, dom: dict[str, set], wired: set[str]) -> tuple[set[tuple[str, str]], dict[tuple[str, str], str], list[tuple[str, str]]]:
-    """(허용하는 (블록 id, 신호), 표시했지만 조건에 맞지 않는 (블록 id, 신호) → 이유, 경고 (블록 id, 문장))."""
+    """(allowed (block id, signal), (block id, signal) marked but not meeting the condition → reason, warnings (block id, sentence))."""
     storage = m.storage()
     ports = {p.name: p for p in m.ports}
     seqs = {b["id"]: b for b in m.blocks if b["kind"] == "seq"}
     scans = {bid: _scan(b.get("body", "")) for bid, b in seqs.items()}
     other_reads = {r for b in m.blocks if b["kind"] != "seq" for r in b.get("reads", [])}
-    other_reads |= {r for a in m.assertions for r in a.get("reads", [])} | wired   # wired: 인스턴스에 연결한 넷
-    for b in m.blocks:   # reads에 없는 블록 필드의 입력
+    other_reads |= {r for a in m.assertions for r in a.get("reads", [])} | wired   # wired: nets connected to instances
+    for b in m.blocks:   # inputs of block fields not in reads
         if b["kind"] == "cdc_sync":
             other_reads.add(b["src"])
         elif b["kind"] == "cdc_fifo":
@@ -128,7 +128,7 @@ def safe_crossings(m: Module, dom: dict[str, set], wired: set[str]) -> tuple[set
         return (s is not None and s.kind == "reg") or (name in ports and ports[name].dir == "input")
 
     def two_stage(bid, src) -> str | None:
-        """src를 받는 2단이 맞으면 2단째 레지스터 이름."""
+        """Name of the second-stage register if the 2 stages receiving src are right."""
         here = seqs[bid]["domain"]
         assigns, uses = scans[bid]
         reads = uses.get(src, [])
@@ -154,13 +154,13 @@ def safe_crossings(m: Module, dom: dict[str, set], wired: set[str]) -> tuple[set
     allowed: set[tuple[str, str]] = set()
     refused: dict[tuple[str, str], str] = {}
     warnings: list[tuple[str, str]] = []
-    synced: dict[tuple[str, str], set] = {}   # (도메인, 동기화한 1비트 신호) → 원래 신호의 도메인
+    synced: dict[tuple[str, str], set] = {}   # (domain, synchronized 1-bit signal) → domains of the original signal
     for b in m.blocks:
         if b["kind"] == "cdc_sync":
             synced[b["dst_domain"], b["dst"]] = set(dom.get(b["src"], ())) or {b.get("src_domain")}
 
     def same_source(data: set, enable: set) -> bool:
-        """데이터와 허가 신호의 원래 신호가 같은 클럭 그룹인지 (비동기 입력끼리는 허용)."""
+        """Whether the original signals of data and permission signal are in the same clock group (asynchronous inputs among themselves allowed)."""
         return all(d == e or (d in m.domains and e in m.domains and m.same_clock(d, e)) for d in data for e in enable)
     crossing = [(bid, r) for bid, b in seqs.items() for r in b.get("reads", []) if foreign(r, b["domain"]) and registered(r)]
     for bid, r in crossing:

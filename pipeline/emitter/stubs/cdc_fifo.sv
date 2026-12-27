@@ -1,9 +1,9 @@
-// 임시 표준 비동기 FIFO 셀. 사내 표준 셀 이름과 포트를 받으면 바꾼다 (P0 자료).
-// valid/ready 양쪽 끝. 포인터는 DEPTH의 두 배까지 세는 이진 카운터와 그 gray 코드 레지스터이고,
-// 상대편 gray 포인터를 2단으로 동기화해(wq1, wq2 / rq1, rq2) 가득 참과 비어 있음을 정한다.
-// 받는 쪽 데이터는 읽기 포인터가 가리키는 칸을 조합으로 읽는다. 리셋은 양쪽 모두 active-low이고(ASYNC_RST=1이면 비동기,
-// 0이면 동기. 설계의 리셋 방식을 따름),
-// 한쪽만 리셋하면 포인터가 어긋나므로 두 리셋을 함께 건다. DEPTH는 2 이상인 2의 거듭제곱.
+// Temporary standard asynchronous FIFO cell. Replace when the in-house standard cell name and ports are received (P0 material).
+// valid/ready on both ends. Pointers are binary counters counting to twice DEPTH and their gray code registers,
+// and the other side's gray pointer is synchronized in 2 stages (wq1, wq2 / rq1, rq2) to decide full and empty.
+// Receive-side data reads the entry at the read pointer combinationally. Reset is active-low on both sides (asynchronous if ASYNC_RST=1,
+// synchronous if 0; follows the design reset style),
+// resetting only one side misaligns the pointers, so both resets are applied together. DEPTH is a power of two, at least 2.
 module cdc_fifo #(
   parameter int WIDTH = 1,
   parameter int DEPTH = 2,

@@ -1,4 +1,4 @@
-"""생성된 하니스(mc_top_harness)로 다중 클럭 Block Top을 돌린다 (P10). 분주 클럭의 에지 정렬, 추가 동기 리셋, 블록 안 리셋 동기화를 본다."""
+"""Run a multi-clock Block Top with the generated harness (mc_top_harness) (P10). Checks edge alignment of divided clocks, extra synchronous reset and reset synchronization inside a block."""
 import random
 
 import cocotb
@@ -8,7 +8,7 @@ from mc_top_harness import make
 
 
 class Model:
-    """MC-01: 받은 바이트 + 1을 같은 순서로 낸다."""
+    """MC-01: emit received byte + 1 in the same order."""
     streams = {"out"}
 
     def on_input(self, stream, txn):
@@ -42,7 +42,7 @@ async def bytes_and_soft_reset(dut):
     for _ in range(10):
         h.send("in", {"in_data": rng.randrange(256)})
     await h.drain()
-    # 분주 클럭(a2 = a / 2)의 상승 에지는 모두 a의 상승 에지와 같은 시각이다
+    # all rising edges of the divided clock (a2 = a / 2) coincide with rising edges of a
     a2 = [x for x in rises["a2"] if x <= rises["a"][-1]]
     assert len(a2) >= 10 and set(a2) <= set(rises["a"]), rises
     assert rises["a2"][1] - rises["a2"][0] == 2 * (rises["a"][1] - rises["a"][0])

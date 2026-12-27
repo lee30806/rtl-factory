@@ -1,11 +1,11 @@
-"""P11 R6: SPEC 충실도 검사. SPEC만으로 다시 만든 설계(재생성)와 원본 RTL을 비교한다.
+"""P11 R6: SPEC fidelity check. Compare the design rebuilt from the SPEC only (regeneration) with the original RTL.
 
-- 동작: 같은 시드 자극(`diffsim`, steady/reset, 시드 여럿)에서 출력 트랜잭션 순서를 비교한다. 지연이 달라도 SPEC을 지키는
-  설계는 같은 순서를 내므로 사이클 단위로 보지 않는다. 차이는 `minimize_diff`로 줄인다.
-  리셋 도메인이 둘 이상이면 reset 모드는 모든 도메인에 리셋을 함께 걸고 마지막 리셋 뒤 출력만 비교한다 (`joint_reset`,
-  2026-10-22 사용자 결정: 한쪽만 리셋과 두 클럭 사이 리셋 전달 사이클은 SPEC이 정하지 않는다).
-- 타이밍: 같은 실행에서 스트림마다 같은 순번 트랜잭션이 나온 사이클의 차이(재생성 - 원본)를 표로 낸다.
-- 구조: 재생성 모듈 트리(Architect가 정함)와 원본 트리를 리포트로만 낸다.
+- Behavior: compare output transaction order on the same seed stimulus (`diffsim`, steady/reset, several seeds). Designs that follow the SPEC give the same order
+  even with different latency, so it is not compared cycle by cycle. Differences are reduced by `minimize_diff`.
+  With two or more reset domains, reset mode applies reset to all domains together and compares only outputs after the last reset (`joint_reset`,
+  user decision of 2026-10-22: the SPEC does not define one-sided reset or reset propagation cycles between two clocks).
+- Timing: tabulate the difference in cycle (regenerated - original) at which the same-numbered transaction of each stream appears in the same run.
+- Structure: the regenerated module tree (decided by the Architect) and the original tree are only reported.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def _ref(r1: dict, top_ir: dict, work: Path) -> tuple[list[Path], str, list[str]
 
 
 def timing(a: dict, b: dict) -> list[dict]:
-    """스트림마다 같은 순번 트랜잭션의 사이클 차이 (b - a)."""
+    """Cycle difference (b - a) of same-numbered transactions per stream."""
     out = []
     for s, xa in a["outputs"].items():
         xb = b["outputs"].get(s, [])
@@ -49,7 +49,7 @@ def timing(a: dict, b: dict) -> list[dict]:
 
 
 def plan_opts(h: dict) -> dict:
-    """리셋 도메인이 둘 이상이면 리셋을 함께 건다."""
+    """With two or more reset domains, apply reset together."""
     return {"joint_reset": True} if len(h["resets"]) > 1 else {}
 
 
@@ -60,7 +60,7 @@ def run(top_ir: dict, regen_ir: dict[str, dict], r1: dict, work: Path, cells: li
     work.mkdir(parents=True, exist_ok=True)
     ref_files, ref_top, ref_args = _ref(r1, top_ir, work)
     reg_files = _regen_files(regen_ir, work, cells)
-    iw, regen_top = r4.ir_wrapper(regen_ir[top_ir["module"]], work)   # inout이 있으면 패드 래퍼
+    iw, regen_top = r4.ir_wrapper(regen_ir[top_ir["module"]], work)   # pad wrapper if there is an inout
     if iw:
         reg_files = [*reg_files, iw]
     from pipeline.tb.gen import harness_config, pad_view
@@ -110,7 +110,7 @@ def minimize_r6(ref_files, ref_top, ref_args, reg_files, regen_top, top_ir, mode
 
 
 def judge_input(res: dict) -> dict:
-    """Arbiter에게 줄 r6.json (원본 = a/ref, 재생성 = b/regen)."""
+    """r6.json for the Arbiter (original = a/ref, regenerated = b/regen)."""
     m = res.get("minimized") or {}
     d = m.get("difference") or (res.get("difference") or {}).get("difference")
     return {"stimulus": m.get("stimulus", []), "inputs": m.get("inputs", {}), "difference": d,
@@ -131,8 +131,8 @@ def load_regen(run_dir: Path) -> dict[str, dict]:
 
 
 def verifier_on_ref(tbs: list[str], top_ir: dict, r1: dict, work: Path) -> list[dict]:
-    """재생성 실행에서 Verifier가 SPEC만 보고 쓴 테스트를 원본 RTL에 돌린다. 실패한 테스트마다 하니스가 남긴 자극
-    (`pl.py refsim` 형식)을 `work/stim/`에 두고 `stim`에 그 경로를 적는다 (SpecWriter가 원본에 다시 넣어 봄)."""
+    """Run on the original RTL the tests the Verifier wrote from the SPEC only in the regeneration run. For each failing test put the stimulus the harness left
+    (`pl.py refsim` format) into `work/stim/` and record its path in `stim` (the SpecWriter feeds it to the original again)."""
     from pipeline.ir.model import Module
     from pipeline.tb.gen import harness_source
     from pipeline.tb.lib import _safe

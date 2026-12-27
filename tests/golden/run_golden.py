@@ -1,19 +1,19 @@
-"""이식 시험(P1) 실행기. 손으로 옮긴 IR을 방출하고 원본 블록의 기존 테스트벤치로 판정한다.
+"""Porting test (P1) runner. Emit hand-ported IR and judge with the existing testbench of the original block.
 
-블록 디렉터리마다 `golden.json`이 있다.
-    {"ir": ["ir/a.ir.json", ...],            # 손으로 옮긴 IR
-     "cells": ["../../../pipeline/emitter/stubs/sync_2ff.sv"],   # 표준 셀 (선택)
-     "runs": [{"top": "a", "tb": "test_a",  # 원본 테스트벤치 모듈 (upstream/tb/)
-               "env": {...}}],              # 원본 테스트벤치가 읽는 환경 변수
-     "upstream_rtl": ["upstream/rtl/a.v"],   # 원시 블록 비중의 비교 기준
-     "upstream_params": {...},               # 기준선 실행 때 원본 RTL에 줄 파라미터
-     "lint": ["top"]}                        # 원본 테스트벤치가 없어 E1만 보는 모듈 (예: 계층 top)
+Each block directory has `golden.json`.
+    {"ir": ["ir/a.ir.json", ...],            # hand-ported IR
+     "cells": ["../../../pipeline/emitter/stubs/sync_2ff.sv"],   # standard cells (optional)
+     "runs": [{"top": "a", "tb": "test_a",  # original testbench module (upstream/tb/)
+               "env": {...}}],              # environment variables the original testbench reads
+     "upstream_rtl": ["upstream/rtl/a.v"],   # comparison base of the raw block share
+     "upstream_params": {...},               # parameters given to the original RTL in the baseline run
+     "lint": ["top"]}                        # modules without an original testbench, checked with E1 only (e.g. hierarchy top)
 
-    .venv/bin/python tests/golden/run_golden.py [블록 ...] [--baseline] [-o build/golden]
+    .venv/bin/python tests/golden/run_golden.py [block ...] [--baseline] [-o build/golden]
 
-순서: Validator(V1~V10) → 방출 → E1 lint → E2 sim(원본 테스트벤치). 결과는 블록별 JSON과 표로 낸다.
---baseline은 같은 테스트벤치를 원본 RTL에 돌린다 (테스트벤치 자체가 이 환경에서 통과하는지 확인).
---harness는 L1에서 생성한 하니스와 손으로 쓴 참조 모델(`harness/`)로 T1~T5를 돌린다 (golden.json의 "harness").
+Order: Validator (V1~V10) → emit → E1 lint → E2 sim (original testbench). Results come out as per-block JSON and a table.
+--baseline runs the same testbench on the original RTL (to confirm the testbench itself passes in this environment).
+--harness runs T1~T5 with the harness generated from L1 and a hand-written reference model (`harness/`) ("harness" of golden.json).
 """
 from __future__ import annotations
 
@@ -36,20 +36,20 @@ TIMESCALE = ("1ns", "1ps")
 
 
 def _code_lines(text: str) -> int:
-    """주석과 빈 줄을 뺀 줄 수."""
+    """Line count without comments and blank lines."""
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
     return sum(1 for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("//"))
 
 
 def raw_ratio(lib, texts: dict[str, str]) -> dict:
-    """원시 블록 비중: 방출 RTL 전체 줄 수 대비 comb/seq body 줄 수."""
+    """Raw block share: comb/seq body lines relative to all lines of the emitted RTL."""
     body = sum(_code_lines(b["body"]) for m in lib.values() for b in m.blocks if b["kind"] in ("comb", "seq"))
     total = sum(_code_lines(t) for t in texts.values())
     return {"body_lines": body, "rtl_lines": total, "ratio": round(body / total, 3) if total else None}
 
 
 def run_block(name: str, out: Path, baseline: bool = False, ir_override: dict[str, dict] | None = None) -> dict:
-    """ir_override: 모듈 이름 → IR. 손으로 옮긴 IR 대신 쓴다 (에이전트가 쓴 IR 평가용)."""
+    """ir_override: module name → IR. Used instead of the hand-ported IR (to evaluate agent-written IR)."""
     d = HERE / name
     cfg = json.loads((d / "golden.json").read_text())
     bout = out / name / ("baseline" if baseline else "ir")
@@ -101,9 +101,9 @@ def run_block(name: str, out: Path, baseline: bool = False, ir_override: dict[st
 
 def run_harness(name: str, out: Path, mutate=None, seeds: list[int] | None = None, coverage: bool = True,
                 tb: Path | None = None) -> dict:
-    """생성 하니스 + 참조 모델로 T1~T5. 내부 신호 목록은 Verifier가 보지 않는 디렉터리에 둔다.
-    mutate(raw)는 대상 모듈의 IR을 고친다 (버그 주입 시험용). 결과의 "out"에 결과 디렉터리가 있다.
-    tb를 주면 손으로 쓴 테스트벤치 대신 그 파일(에이전트가 쓴 cocotb 테스트 모듈)로 돌린다."""
+    """T1~T5 with the generated harness + reference model. The internal signal list is kept in a directory the Verifier does not see.
+    mutate(raw) edits the IR of the target module (for bug injection tests). The result's "out" has the result directory.
+    If tb is given, run with that file (agent-written cocotb test module) instead of the hand-written testbench."""
     import copy
 
     from pipeline.ir.model import Module

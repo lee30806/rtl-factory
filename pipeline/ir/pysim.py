@@ -1,29 +1,29 @@
-"""`lang: py` IR의 사이클 단위 실행기 (설계 모델).
+"""Cycle-level executor (design model) of `lang: py` IR.
 
-Python 조각을 SV와 같은 의미로 실행한다. 판정은 늘 방출한 RTL의 시뮬레이션으로 하고, 이 실행기는 두 가지에 쓴다.
-- 번역기 검사: 같은 자극에서 이 실행기와 RTL의 출력을 사이클마다 비교한다 (`pipeline/verify/pyequiv.py`).
-- RTL 전 빠른 실행: 하니스 없이 설계 모델을 바로 돌려 본다.
+Executes Python fragments with the same meaning as SV. Verdicts always come from simulating the emitted RTL; this executor is used for two things.
+- Translator check: compares the outputs of this executor and the RTL cycle by cycle on the same stimulus (`pipeline/verify/pyequiv.py`).
+- Fast run before RTL: runs the design model directly without a harness.
 
-의미 (부호 없는 값만):
-- 식의 폭은 번역기와 같은 규칙(`pyfrag.Widths`, IEEE 1800 규칙에 정수 리터럴은 문맥 폭을 따름)으로 계산한다.
-- `comb`는 blocking, `seq`와 `fsm`은 클럭 에지에서 한꺼번에 갱신(non-blocking)한다. 리셋이 있는 `seq`는 리셋 중에
-  리셋값을 넣는다. 비동기 리셋은 리셋이 걸린 동안 바로 리셋값을 유지한다.
-- 조합 논리는 값이 더 바뀌지 않을 때까지 되풀이해 계산한다 (조합 루프는 Validator V6이 막음).
-- 클럭 도메인이 여럿이면 `step(도메인 집합)`으로 그 시각에 동작 에지가 있는 최상위 도메인을 한꺼번에 진행한다
-  (같은 시각의 에지는 RTL의 non-blocking처럼 에지 직전 값으로 계산해 함께 갱신). 에지 시각은 부르는 쪽이 정한다
-  (`schedule`). `step()`은 모든 도메인을 함께 진행한다. 하강 에지 도메인(`edge: neg`)의 동작 에지는 클럭의 하강 에지다
-  (`schedule`의 falling). 실행기 안에서는 상승 에지 도메인과 같게 다룬다.
-- 추가 동기 리셋은 에지에서 주 리셋 다음으로 리셋값을 넣는다. `reset.synchronize` 도메인은 `rst_sync` 셀을 거친 리셋을 쓴다.
-- 표준 셀(`cdc_sync`의 `2ff`/`gray`/`pulse`, `cdc_fifo`, `rst_sync`)은 `pipeline/emitter/stubs/`의 RTL과 같은 의미로
-  실행한다. 셀의 리셋은 모듈의 리셋 방식(비동기 또는 동기, `ASYNC_RST`)을 따른다.
-  셀 내부 레지스터는 `<인스턴스 경로>u_<id>.<레지스터>`로 값 표에 둔다.
+Semantics (unsigned values only):
+- Expression widths are computed with the same rules as the translator (`pyfrag.Widths`, IEEE 1800 rules with integer literals following the context width).
+- `comb` is blocking; `seq` and `fsm` update all at once at the clock edge (non-blocking). A `seq` with reset loads the reset value
+  during reset. An asynchronous reset holds the reset value immediately while asserted.
+- Combinational logic is recomputed until values stop changing (combinational loops are blocked by Validator V6).
+- With several clock domains, `step(set of domains)` advances together the top domains that have an active edge at that time
+  (edges at the same time compute from pre-edge values and update together, like non-blocking in RTL). The caller decides edge times
+  (`schedule`). `step()` advances all domains together. The active edge of a falling-edge domain (`edge: neg`) is the falling edge of the clock
+  (falling of `schedule`). Inside the executor it is treated like a rising-edge domain.
+- An extra synchronous reset loads the reset value at the edge after the main reset. A `reset.synchronize` domain uses the reset passed through the `rst_sync` cell.
+- Standard cells (`2ff`/`gray`/`pulse` of `cdc_sync`, `cdc_fifo`, `rst_sync`) are executed with the same meaning as the RTL in
+  `pipeline/emitter/stubs/`. Cell reset follows the module's reset style (asynchronous or synchronous, `ASYNC_RST`).
+  Cell internal registers are kept in the value table as `<instance path>u_<id>.<register>`.
 
-지원 범위: `comb`/`seq`/`fsm`/`memory`(inferred)/`cdc_sync`/`cdc_fifo`/`tristate` 블록, 인스턴스와 연결(계층). struct, signed는 아직 없다.
-메모리 워드는 `<이름>[<주소>]` 키로 값 표에 둔다 (쓴 적 없는 워드는 0).
-조각이 SV인 모듈(`lang: sv`)은 동작 블록이 셀, 메모리, `tristate`뿐일 때만(구조만 있는 Block Top) 실행할 수 있다.
-- `tristate`(최상위 모듈의 inout 포트 P): 하니스의 패드 모델과 같은 포트로 바깥과 만난다. 입력 P_pad_o, P_pad_oe(바깥 장치),
-  출력 P_pad_val(패드 값). 패드 비트는 블록이 구동하면 블록 값, 아니면 바깥 장치가 구동하면 그 값, 둘 다 아니면 풀업으로 1이다
-  (하니스 래퍼의 약한 바깥 구동과 풀업과 같음). `i`는 패드 값이다. 최상위가 아닌 모듈의 `tristate`는 실행하지 않는다.
+Supported: `comb`/`seq`/`fsm`/`memory` (inferred)/`cdc_sync`/`cdc_fifo`/`tristate` blocks, instances and connections (hierarchy). No struct or signed yet.
+Memory words are kept in the value table under `<name>[<address>]` keys (a never-written word is 0).
+A module with SV fragments (`lang: sv`) can be executed only when its behavior blocks are only cells, memories and `tristate` (a structure-only Block Top).
+- `tristate` (inout port P of the top module): meets the outside through the same ports as the harness pad model. Inputs P_pad_o, P_pad_oe (outside device),
+  output P_pad_val (pad value). A pad bit takes the block value if the block drives it, else the outside value if the outside drives it, else 1 from the pull-up
+  (same as the weak outside drive and pull-up of the harness wrapper). `i` is the pad value. `tristate` of a non-top module is not executed.
 """
 from __future__ import annotations
 
@@ -39,14 +39,14 @@ class SimError(Exception):
 
 
 class _Ret(Exception):
-    """function 본문의 return."""
+    """return of a function body."""
 
     def __init__(self, v: int):
         self.v = v
 
 
 CELLS = ("cdc_sync", "cdc_fifo")
-PAD_SUFFIX = ("_pad_o", "_pad_oe", "_pad_val")   # 하니스의 패드 모델 포트 (pipeline/tb/gen.py와 같음)
+PAD_SUFFIX = ("_pad_o", "_pad_oe", "_pad_val")   # pad model ports of the harness (same as pipeline/tb/gen.py)
 
 
 def _bin2gray(v: int) -> int:
@@ -62,8 +62,8 @@ def _gray2bin(g: int) -> int:
 
 
 def schedule(periods: dict[str, int], until: int, falling=()) -> list[tuple[int, set[str]]]:
-    """도메인별 주기(ps)로 시각 0부터 until까지의 동작 에지: [(시각, 그 시각에 동작하는 도메인)]. 모든 클럭이 시각 0에
-    함께 오른다. falling의 도메인(하강 에지 도메인)은 반주기 뒤의 하강 에지에서 동작한다."""
+    """Active edges from time 0 to until with per-domain periods (ps): [(time, domains active at that time)]. All clocks rise together
+    at time 0. Domains in falling (falling-edge domains) are active at the falling edge half a period later."""
     times: dict[int, set[str]] = {}
     for d, per in periods.items():
         off = per // 2 if d in falling else 0
@@ -73,7 +73,7 @@ def schedule(periods: dict[str, int], until: int, falling=()) -> list[tuple[int,
 
 
 class _Scope:
-    """모듈 인스턴스 하나의 이름 공간. 신호는 `prefix + 이름`으로 시뮬레이터 전체 표에 있다."""
+    """Namespace of one module instance. Signals are in the simulator-wide table as `prefix + name`."""
 
     def __init__(self, sim: "PySim", m: Module, prefix: str, params: dict[str, str]):
         self.sim, self.m, self.prefix = sim, m, prefix
@@ -88,7 +88,7 @@ class _Scope:
             self.wd = Widths.of(m.source_raw, params)
             self.consts, self.width = self.wd.consts, self.wd.width
             storage = m.storage()
-            # 실행할 블록: 원문(Python)을 다시 파싱해 쓴다
+            # blocks to run: reparse the source (Python)
             src = {b["id"]: b for b in m.source_raw.get("blocks", [])}
             self.combs: list[list[ast.stmt]] = []
             self.seqs: list[tuple[str, list[ast.stmt], list[tuple[str, int]]]] = []
@@ -114,7 +114,7 @@ class _Scope:
                     for t in sb["transitions"]:
                         trs.setdefault(self.consts[t["from"]], []).append((parse_expr(t["cond"]), self.consts[t["to"]]))
                     self.fsms.append((b["domain"], f'{b["state_name"]}_q', self.consts[b["reset_state"]], trs))
-            # function/task: 본문마다 인자와 지역 변수만 가진 이름 공간 (모듈 신호는 인자로만 들어옴. 재귀는 Validator가 막음)
+            # function/task: a namespace per body with only arguments and local variables (module signals enter only as arguments. The Validator blocks recursion)
             self.fns: dict[str, tuple[dict, list[ast.stmt], _Scope]] = {}
             srcf = {f["name"]: f for f in m.source_raw.get("functions", [])}
             for f in m.functions:
@@ -129,7 +129,7 @@ class _Scope:
             sim.width[prefix + n] = w
             sim.val.setdefault(prefix + n, 0)
 
-    # -- 식 (번역기와 같은 폭 규칙: pyfrag.Widths) --
+    # -- expressions (same width rules as the translator: pyfrag.Widths) --
     def _w(self, n: ast.expr, env: dict[str, int]) -> int:
         return self.wd.self_w(n, env)
 
@@ -137,17 +137,17 @@ class _Scope:
         return self.wd.const(n, env)
 
     def _bits(self, name: str, hi: int, lo: int) -> tuple[int, int]:
-        """비트 선택 [hi:lo] → (값에서의 자리, 폭). 선언이 `[32:1]`이면 [16:1]은 자리 0부터 16비트 (SV와 같음).
-        선언 범위를 모르면(function 인자 등) LSB 0으로 본다."""
+        """Bit select [hi:lo] → (position in the value, width). With declaration `[32:1]`, [16:1] is 16 bits from position 0 (same as SV).
+        If the declared range is unknown (function argument, etc.) assume LSB 0."""
         a, b = self.wd.bit_pos(name, hi), self.wd.bit_pos(name, lo)
         return min(a, b), abs(a - b) + 1
 
     def wid(self, n: str) -> int:
-        """신호 폭. 메모리 워드(`mem[3]`)는 워드 폭."""
+        """Signal width. A memory word (`mem[3]`) has the word width."""
         return self.width[n] if n in self.width else w_val(self.wd.mems[n.split("[")[0]], self.consts)
 
     def word(self, n: ast.Subscript, env: dict[str, int]) -> str | None:
-        """메모리 워드 키 (`mem[3]`). 주소가 깊이를 넘으면 None."""
+        """Memory word key (`mem[3]`). None if the address exceeds the depth."""
         name = n.value.id
         i = self.ev(n.slice, env, operand_w(self._w(n.slice, env)))
         return f"{name}[{i}]" if i < self.wd.depth[name] else None
@@ -160,7 +160,7 @@ class _Scope:
         return self.sim.val[self.prefix + name]
 
     def ev(self, n: ast.expr, env: dict[str, int], ctx: int) -> int:
-        """문맥 폭 ctx로 계산한 값 (ctx 비트로 자름)."""
+        """Value computed at context width ctx (truncated to ctx bits)."""
         m = mask(ctx)
         if isinstance(n, ast.Name):
             return self._get(n.id, env) & m
@@ -234,7 +234,7 @@ class _Scope:
         return bool(self.ev(n, env, operand_w(self._w(n, env))))
 
     def call(self, name: str, args: list[ast.expr], env: dict[str, int]) -> int | dict[str, int]:
-        """function/task 실행. 입력 인자는 인자 폭으로 계산해 넘긴다. function은 반환값, task는 끝났을 때의 지역 값."""
+        """Run a function/task. Inputs are evaluated at the argument width. A function returns its value, a task the local values at its end."""
         f, body, fsc = self.fns[name]
         loc: dict[str, int] = {v["name"]: 0 for v in f.get("vars", [])}
         for a, x in zip(f["args"], args):
@@ -250,9 +250,9 @@ class _Scope:
             return r.v
         return 0 if f["kind"] == "function" else loc
 
-    # -- 문장 --
+    # -- statements --
     def run(self, body: list[ast.stmt], env: dict[str, int], write) -> None:
-        """write(이름, 새 값 함수): comb는 바로, seq는 모아 두었다가 에지에서 쓴다."""
+        """write(name, new value function): comb writes immediately, seq collects and writes at the edge."""
         for s in body:
             if isinstance(s, (ast.Assign, ast.AugAssign)):
                 t = s.targets[0] if isinstance(s, ast.Assign) else s.target
@@ -274,12 +274,12 @@ class _Scope:
                 rw = w_val(self.wd.ret, self.consts)
                 raise _Ret(self.ev(s.value, env, max(rw, self._w(s.value, env))) & mask(rw))
             elif isinstance(s, ast.Expr) and isinstance(s.value, ast.Call) and getattr(s.value.func, "id", None) in self.fns:
-                name = s.value.func.id   # task: 출력 인자의 값을 대입 대상에 쓴다
+                name = s.value.func.id   # task: write the output argument values to the assignment targets
                 loc = self.call(name, s.value.args, env)
                 for a, x in zip(self.fns[name][0]["args"], s.value.args):
                     if a["dir"] == "output":
                         self.assign(x, ast.Constant(loc[a["name"]]), env, write)
-            # pass와 설명 문자열은 아무것도 하지 않음
+            # pass and docstrings do nothing
 
     def assign(self, t: ast.expr, val: ast.expr, env: dict[str, int], write) -> None:
         if isinstance(t, ast.Name):
@@ -292,7 +292,7 @@ class _Scope:
             k = self.word(t, env)
             w = self.wid(name + "[0]")
             v = self.ev(val, env, max(w, self._w(val, env))) & mask(w)
-            if k:   # 깊이를 넘는 주소에 쓰기는 무시 (SV와 같음)
+            if k:   # writes beyond the depth are ignored (same as SV)
                 write(k, lambda old: v)
             return
         if isinstance(t.slice, ast.Slice):
@@ -349,7 +349,7 @@ class _Scope:
 
 
 class PySim:
-    """설계 모델 실행기. `top`의 포트 이름으로 입력을 넣고 출력을 읽는다. 하위 신호는 `<인스턴스>.<이름>`."""
+    """Design model executor. Inputs are applied and outputs read by the port names of `top`. Lower signals are `<instance>.<name>`."""
 
     def __init__(self, top: Module, library: dict[str, Module] | None = None, max_comb_iter: int = 64):
         self.top = top
@@ -357,19 +357,19 @@ class PySim:
         self.val: dict[str, int] = {}
         self.width: dict[str, int] = {}
         self.scopes: list[_Scope] = []
-        self.links: list[tuple[str, str]] = []   # (받는 쪽, 주는 쪽): 연결은 조합 복사
-        self.dom_of: dict[tuple[str, str], str] = {}     # (prefix, 도메인) → 최상위 도메인 (에지가 같음)
-        self.rst_src: dict[tuple[str, str], tuple] = {}  # (prefix, 도메인) → ("port", 포트, 활성 값) | ("sync", rst_sync 키)
-        self.extra_src: dict[tuple[str, str], list[tuple[str, int]]] = {}   # 추가 동기 리셋: 최상위 (포트, 활성 값)
-        self.rst_syncs: dict[str, tuple[str, tuple]] = {}   # rst_sync 키 → (최상위 도메인, 입력 리셋 출처)
+        self.links: list[tuple[str, str]] = []   # (receiver, giver): a connection is a combinational copy
+        self.dom_of: dict[tuple[str, str], str] = {}     # (prefix, domain) → top domain (same edge)
+        self.rst_src: dict[tuple[str, str], tuple] = {}  # (prefix, domain) → ("port", port, active value) | ("sync", rst_sync key)
+        self.extra_src: dict[tuple[str, str], list[tuple[str, int]]] = {}   # extra synchronous resets: top (port, active value)
+        self.rst_syncs: dict[str, tuple[str, tuple]] = {}   # rst_sync key → (top domain, source of the input reset)
         self.max_comb_iter = max_comb_iter
         dmap = {d: d for d in top.domains}
         self._build(top, "", {}, dmap, None)
         for p in top.ports:
-            if p.derived:   # 최상위 클럭과 리셋
+            if p.derived:   # top clocks and resets
                 self.width[p.name] = 1
                 self.val.setdefault(p.name, 0)
-        self.pads: dict[str, dict] = {}   # inout 포트 → tristate 블록 (패드 모델 포트로 실행)
+        self.pads: dict[str, dict] = {}   # inout port → tristate block (run through pad model ports)
         for b in self.scopes[0].tris:
             w = self.scopes[0].wid(b["i"])
             self.pads[b["pad"]] = b
@@ -379,13 +379,13 @@ class PySim:
 
     def _build(self, m: Module, prefix: str, params: dict[str, str], dmap: dict[str, str],
                parent: tuple[str, dict[str, str]] | None) -> None:
-        """parent: (부모 prefix, 이 모듈 도메인 → 부모 도메인). 최상위는 None."""
+        """parent: (parent prefix, this module's domain → parent domain). None for the top."""
         from pipeline.emitter.sv import _instance_nets
 
         for d, dd in m.domains.items():
             self.dom_of[(prefix, d)] = dmap[d]
             r = dd.get("reset")
-            if r is None:   # 리셋 없는 도메인
+            if r is None:   # domain without reset
                 self.rst_src[(prefix, d)], self.extra_src[(prefix, d)] = ("none",), []
                 continue
             if parent is None:
@@ -417,7 +417,7 @@ class PySim:
         for inst in m.instances:
             child = self.library[inst["module"]]
             cp = f'{prefix}{inst["name"]}.'
-            # 인스턴스 파라미터 값은 부모의 상수 이름이거나 SV 상수다
+            # an instance parameter value is a parent constant name or an SV constant
             prm = {k: str(sc.consts[str(v)]) if str(v) in sc.consts else str(v) for k, v in inst.get("params", {}).items()}
             self._build(child, cp, prm, {cd: dmap[inst["domain_map"][cd]] for cd in child.domains},
                         (prefix, dict(inst["domain_map"])))
@@ -430,7 +430,7 @@ class PySim:
                 parent_net = prefix + net[0]
                 self.links.append((cp + p.name, parent_net) if p.dir == "input" else (parent_net, cp + p.name))
 
-    # -- 리셋 --
+    # -- reset --
     def _asserted(self, src: tuple) -> bool:
         if src[0] == "none":
             return False
@@ -439,11 +439,11 @@ class PySim:
         return self.val.get(src[1], 0) == src[2]
 
     def in_reset(self, sc: _Scope, dom: str) -> bool:
-        """주 리셋이 걸려 있는지 (블록 안에서 동기화하는 도메인은 동기화한 리셋)."""
+        """Whether the main reset is asserted (for a domain synchronized inside the block, the synchronized reset)."""
         return self._asserted(self.rst_src[(sc.prefix, dom)])
 
     def reset_branch(self, sc: _Scope, dom: str) -> bool:
-        """에지에서 리셋값을 넣는지: 주 리셋이나 추가 동기 리셋."""
+        """Whether the reset value is loaded at the edge: main reset or extra synchronous reset."""
         return self.in_reset(sc, dom) or any(self.val.get(p, 0) == a for p, a in self.extra_src[(sc.prefix, dom)])
 
     def async_reset_active(self, sc: _Scope, dom: str) -> bool:
@@ -451,7 +451,7 @@ class PySim:
         return bool(r and r["async"]) and self.in_reset(sc, dom)
 
     def _reset_ports(self) -> None:
-        """하위 모듈의 리셋 포트 값 (comb 조각이 읽음): 연결된 리셋의 값."""
+        """Reset port value of a child module (read by comb fragments): the value of the connected reset."""
         for sc in self.scopes:
             if not sc.prefix:
                 continue
@@ -459,7 +459,7 @@ class PySim:
                 src, r = self.rst_src[(sc.prefix, d)], dd.get("reset")
                 if r is None:
                     continue
-                if r.get("synchronize"):   # 이 모듈이 받는 것은 동기화 전 리셋
+                if r.get("synchronize"):   # what this module receives is the reset before synchronization
                     src = self.rst_syncs[f"{sc.prefix}u_rst_sync_{d}"][1]
                 if src[0] == "sync":
                     out = self.val[f"{src[1]}.out"]
@@ -469,7 +469,7 @@ class PySim:
                 for x, (p, _) in zip(r.get("extra", []), self.extra_src[(sc.prefix, d)]):
                     self.val[sc.prefix + x["port"]] = self.val.get(p, 0)
 
-    # -- 표준 셀 (stubs/의 RTL과 같은 의미) --
+    # -- standard cells (same meaning as the RTL in stubs/) --
     @staticmethod
     def _fifo_a(b: dict) -> int:
         return b["depth"].bit_length() - 1
@@ -499,7 +499,7 @@ class PySim:
 
     @staticmethod
     def _cell_sides(b: dict) -> dict[str, tuple[str, ...]]:
-        """셀의 리셋되는 레지스터: 쪽(src/dst) → 레지스터 이름."""
+        """Reset registers of a cell: side (src/dst) → register names."""
         sides = {"src": ("tog",) if b.get("style") == "pulse" else ("wbin", "wgray", "rq1", "rq2"),
                  "dst": ("s1", "s2", "s3") if b.get("style") == "pulse" else
                  ("s1", "q") if b["kind"] == "cdc_sync" else ("rbin", "rgray", "wq1", "wq2")}
@@ -508,8 +508,8 @@ class PySim:
         return sides
 
     def _cell_async(self, sc: _Scope, b: dict) -> None:
-        """셀의 리셋은 양쪽 모두 active-low (0으로). 비동기 리셋 설계면 리셋이 걸린 동안 바로 0을 유지한다."""
-        if sc.m.reset_async() is False:   # 동기 리셋 설계: 에지에서 넣음 (_cell_edge)
+        """Cell reset is active-low on both sides (to 0). In an asynchronous-reset design 0 is held immediately while asserted."""
+        if sc.m.reset_async() is False:   # synchronous-reset design: applied at the edge (_cell_edge)
             return
         k = f'{sc.prefix}u_{b["id"]}.'
         for side, regs in self._cell_sides(b).items():
@@ -519,7 +519,7 @@ class PySim:
                     self.val[k + r] = 0
 
     def _cell_sync_reset(self, sc: _Scope, b: dict, rising: set[str], pending: dict[str, int]) -> None:
-        """동기 리셋 설계의 셀: 리셋이 걸린 쪽의 에지에서 0을 넣는다 (그 쪽의 다른 갱신보다 우선)."""
+        """Cells of a synchronous-reset design: load 0 at the edge of the side under reset (takes priority over other updates of that side)."""
         if sc.m.reset_async() is not False:
             return
         k, p = f'{sc.prefix}u_{b["id"]}.', sc.prefix
@@ -548,7 +548,7 @@ class PySim:
             a, depth = self._fifo_a(b), b["depth"]
             if src_up:
                 push = val[p + b["src"]["valid"]] and val[p + b["src"]["ready"]]
-                if push:   # 메모리 쓰기는 리셋과 무관 (셀 RTL과 같음)
+                if push:   # memory writes are independent of reset (same as the cell RTL)
                     pending[f'{k}mem[{val[k + "wbin"] % depth}]'] = val[p + b["src"]["data"]]
                 if not src_rst:
                     pending[k + "rq1"], pending[k + "rq2"] = val[k + "rgray"], val[k + "rq1"]
@@ -563,22 +563,22 @@ class PySim:
         self._cell_sync_reset(sc, b, rising, pending)
 
     def _pad_comb(self, b: dict) -> None:
-        """패드 값: 블록 구동 > 바깥 장치 구동 > 풀업(1). 비트마다."""
+        """Pad value: block drive > outside drive > pull-up (1). Per bit."""
         val, pad = self.val, b["pad"]
         w = self.width[pad + "_pad_val"]
         oe = val[b["oe"]] if self.width.get(b["oe"], 1) == w and w > 1 else (mask(w) if val[b["oe"]] & 1 else 0)
         drive = val[b["o"]] if b["style"] == "push_pull" else 0
-        ext = val[pad + "_pad_o"] if val[pad + "_pad_oe"] else mask(w)   # 바깥이 놓으면 풀업
+        ext = val[pad + "_pad_o"] if val[pad + "_pad_oe"] else mask(w)   # pull-up if the outside releases it
         v = (drive & oe) | (ext & ~oe & mask(w))
         val[pad + "_pad_val"] = val[b["i"]] = v
 
-    # -- 실행 --
+    # -- execution --
     def set(self, values: dict[str, int]) -> None:
         for k, v in values.items():
             self.val[k] = v & mask(self.width.get(k, 1))
 
     def settle(self) -> None:
-        """비동기 리셋과 조합 논리를 값이 바뀌지 않을 때까지 계산한다."""
+        """Compute asynchronous reset and combinational logic until values stop changing."""
         for _ in range(self.max_comb_iter):
             before = dict(self.val)
             for key, (_, src) in self.rst_syncs.items():
@@ -602,8 +602,8 @@ class PySim:
         raise SimError("조합 논리가 수렴하지 않음 (조합 루프)")
 
     def step(self, rising: set[str] | None = None) -> None:
-        """상승 에지 하나. rising은 이 시각에 에지가 있는 최상위 도메인 (None이면 모두).
-        에지 직전 값으로 다음 상태를 계산해 한꺼번에 갱신한다."""
+        """One rising edge. rising is the set of top domains with an edge at this time (all if None).
+        Next state is computed from pre-edge values and updated all at once."""
         rising = set(self.top.domains) if rising is None else set(rising)
         self.settle()
         pending: dict[str, int] = {}
@@ -618,18 +618,18 @@ class PySim:
         self.settle()
 
     def outputs(self) -> dict[str, int]:
-        """최상위 출력 포트 (inout 포트는 패드 값 P_pad_val)."""
+        """Top output ports (for inout ports the pad value P_pad_val)."""
         out = {p.name: self.val[p.name] for p in self.top.ports if p.dir == "output"}
         return out | {f"{pad}_pad_val": self.val[f"{pad}_pad_val"] for pad in self.pads}
 
     def inputs(self) -> dict[str, int]:
-        """최상위 입력 포트와 폭 (클럭 제외, 리셋 포함). inout 포트는 바깥 장치의 P_pad_o, P_pad_oe."""
+        """Top input ports and widths (excluding clocks, including resets). For inout ports the outside device's P_pad_o, P_pad_oe."""
         clocks = {d["clock"] for d in self.top.domains.values()}
         out = {p.name: self.width[p.name] for p in self.top.ports if p.dir == "input" and p.name not in clocks}
         return out | {pad + sfx: self.width[pad + sfx] for pad in self.pads for sfx in PAD_SUFFIX[:2]}
 
     def input_domains(self) -> dict[str, str | None]:
-        """최상위 입력 포트 → 도메인 (비동기 입력은 None). 리셋 포트는 그 리셋을 쓰는 첫 도메인."""
+        """Top input port → domain (None for asynchronous inputs). A reset port is the first domain using that reset."""
         out = {p.name: p.domain for p in self.top.ports if p.dir == "input" and not p.derived}
         out |= {pad + sfx: b["domain"] for pad, b in self.pads.items() for sfx in PAD_SUFFIX[:2]}
         for d in self.top.domains:
@@ -639,7 +639,7 @@ class PySim:
 
 
 def supported(top: Module, library: dict[str, Module]) -> str | None:
-    """실행할 수 없으면 이유, 있으면 None."""
+    """The reason if it cannot be run, otherwise None."""
     try:
         PySim(top, library)
     except (SimError, FragError, KeyError) as e:

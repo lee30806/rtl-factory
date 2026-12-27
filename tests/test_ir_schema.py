@@ -67,7 +67,7 @@ def test_block_top_allows_only_cdc_sync_blocks():
 def test_external_has_l1_only_and_needs_rtl_files():
     ext = {"module": "legacy_ip", "role": "external", "params": [], "domains": [],
            "ports": [{"name": "a", "dir": "input", "type": "logic", "domain": None}]}
-    assert errors(ext)  # rtl_files 없음
+    assert errors(ext)  # no rtl_files
     ext["rtl_files"] = ["ip/legacy_ip.sv"]
     assert errors(ext) == []
     ext["blocks"] = []

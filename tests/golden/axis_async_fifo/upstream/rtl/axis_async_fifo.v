@@ -354,8 +354,8 @@ assign m_status_bad_frame = bad_frame_sync3_reg ^ bad_frame_sync4_reg;
 assign m_status_good_frame = good_frame_sync3_reg ^ good_frame_sync4_reg;
 
 // reset synchronization
-// (chip-design-department: 설계의 리셋을 한 방식으로 두려고 원본의 비동기 리셋 두 블록을 동기 리셋으로 바꾸고,
-//  리셋이 없던 2·3단에도 자기 도메인 리셋 때 1(리셋 중)을 넣음. 리셋을 푼 뒤 자기 클럭 2사이클 동안 리셋이 이어짐)
+// (chip-design-department: to keep one reset style in the design, the two asynchronous reset blocks of the original were changed to synchronous reset,
+//  and stages 2 and 3, which had no reset, load 1 (in reset) during their own domain reset. Reset continues for 2 cycles of the own clock after release)
 always @(posedge m_clk) begin
     if (m_rst) begin
         s_rst_sync1_reg <= 1'b1;
@@ -845,8 +845,8 @@ if (PAUSE_ENABLE) begin : pause
     reg s_pause_ack_sync2_reg;
     reg s_pause_ack_sync3_reg;
 
-    // (chip-design-department: 리셋이 없던 일시정지 동기화 플롭에 자기 도메인 동기 리셋 0을 넣음.
-    //  표준 동기화 셀처럼 받는 쪽 리셋에서 0이 되게 함. 리셋 동기화 단과 같은 처리)
+    // (chip-design-department: added synchronous reset 0 of the own domain to the pause synchronizer flops that had no reset.
+    //  so that they become 0 on the receiving-side reset like the standard synchronizer cell. Same treatment as the reset synchronizer stages)
     always @(posedge s_clk) begin
         s_pause_req_sync1_reg <= s_pause_req;
         s_pause_ack_sync2_reg <= s_pause_ack_sync1_reg;

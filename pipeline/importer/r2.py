@@ -1,13 +1,13 @@
-"""P11 R2: R1이 알 수 없는 것을 사용자에게 묻고, 답을 L1에 반영한다. 에이전트가 추정하지 않는다.
+"""P11 R2: ask the user what R1 cannot know and apply the answers to L1. Agents do not guess.
 
-요청 항목 (`r2_request.json`의 `items`, 항목마다 `answer`가 비어 있으면 미답):
-- `freq.<도메인>`: Block Top 도메인의 클럭 주파수(MHz). 분주 관계(sync_to)인 도메인은 비워 두면 계산한다.
-- `rel.<a>.<b>`: 클럭 포트가 다른 Block Top 도메인 쌍의 관계. `async`, `<a>/N`(b = a의 N분주), `<b>/N`(a = b의 N분주).
-  클럭 포트가 같은 도메인은 묻지 않고 앞 도메인의 1분주(sync_to div 1)로 둔다.
-- `proto.<모듈>.<번들>`: 번들 후보의 프로토콜 태그. `valid_ready` 또는 `none`(번들을 풀어 개별 포트로).
-- `review.<n>`: R1 검토 항목. `ok`(이대로 진행) 또는 `stop`(실행을 멈춤). 도메인을 못 정한 포트(`port_domain`)는
-  도메인 이름이나 `async`로 답한다.
-하위 모듈의 주파수와 도메인 관계는 Block Top의 답을 domain_map으로 따라 내려 채운다.
+Request items (`items` of `r2_request.json`; an item is unanswered if `answer` is empty):
+- `freq.<domain>`: clock frequency (MHz) of a Block Top domain. Domains in a division relation (sync_to) are computed if left empty.
+- `rel.<a>.<b>`: relation of a pair of Block Top domains with different clock ports. `async`, `<a>/N` (b = a divided by N), `<b>/N` (a = b divided by N).
+  Domains with the same clock port are not asked and are set as division 1 of the earlier domain (sync_to div 1).
+- `proto.<module>.<bundle>`: protocol tag of a bundle candidate. `valid_ready` or `none` (split the bundle into individual ports).
+- `review.<n>`: R1 review item. `ok` (proceed as is) or `stop` (stop the run). Ports whose domain could not be decided (`port_domain`) are
+  answered with a domain name or `async`.
+Frequencies and domain relations of child modules are filled by following the Block Top answers down through domain_map.
 """
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def make_request(r1: dict, irs: dict[str, dict]) -> dict:
 
 
 def _clock_bases(doms: list[dict]) -> dict[str, str]:
-    """클럭 포트가 같은 도메인 → 앞 도메인 (sync_to div 1)."""
+    """Domain with the same clock port → the earlier domain (sync_to div 1)."""
     first: dict[str, str] = {}
     out = {}
     for d in doms:
@@ -74,7 +74,7 @@ def unanswered(req: dict) -> list[dict]:
 
 
 def set_answers(req: dict, answers: dict[str, str]) -> list[str]:
-    """답을 넣는다 → 오류 목록 (없는 항목, 고를 수 없는 값)."""
+    """Put in an answer → list of errors (missing item, value that cannot be chosen)."""
     errs = []
     byid = {i["id"]: i for i in req["items"]}
     for k, v in answers.items():
@@ -104,7 +104,7 @@ def set_answers(req: dict, answers: dict[str, str]) -> list[str]:
 
 
 def apply(req: dict, r1: dict, irs: dict[str, dict]) -> tuple[dict[str, dict], list[str]]:
-    """답을 반영한 IR 묶음과 오류. 모든 항목에 답이 있어야 한다 (`stop` 답이 있으면 오류)."""
+    """IR bundle with answers applied, and errors. All items must be answered (a `stop` answer is an error)."""
     errs = []
     stops = [i["id"] for i in req["items"] if i["answer"] == "stop"]
     if stops:
@@ -131,7 +131,7 @@ def apply(req: dict, r1: dict, irs: dict[str, dict]) -> tuple[dict[str, dict], l
                 errs.append(f"{dst}가 이미 {doms[dst]['sync_to']['domain']}의 분주 도메인 (사슬 금지)")
                 continue
             doms[dst]["sync_to"] = {"domain": src, "div": int(n)}
-    # 같은 클럭 포트 도메인은 기준 도메인의 비동기 관계를 따른다
+    # domains with the same clock port follow the base domain's asynchronous relations
     for d, b in base.items():
         if doms[b].get("async_to"):
             doms[d]["async_to"] = list(doms[b]["async_to"])
@@ -152,13 +152,13 @@ def apply(req: dict, r1: dict, irs: dict[str, dict]) -> tuple[dict[str, dict], l
     for d in doms.values():
         if "async_to" in d:
             d["async_to"] = sorted(set(d["async_to"]))
-    # 번들과 포트 도메인
+    # bundles and port domains
     for i in req["items"]:
         if i["kind"] == "protocol" and i["answer"] == "none":
             _unbundle(out[i["module"]], i["bundle"])
         if i["kind"] == "review" and i.get("port") and i["answer"] not in (None, "", "ok"):
             _set_port_domain(out[i["module"]], i["port"], None if i["answer"] == "async" else i["answer"])
-    # 하위 모듈로 내려 보냄
+    # pass down to child modules
     _propagate(out, req["top"], r1["order"])
     for name in r1["order"]:
         bundle_connections(out[name], out)
@@ -191,7 +191,7 @@ def _set_port_domain(ir: dict, port: str, dom: str | None) -> None:
 
 
 def _propagate(irs: dict[str, dict], top: str, order: list[str]) -> None:
-    """부모의 주파수와 도메인 관계를 domain_map으로 하위 모듈에 채운다 (위에서 아래로)."""
+    """Fill the parent's frequencies and domain relations into child modules through domain_map (top down)."""
     done = {top}
     for name in reversed(order):
         if name not in done:
@@ -234,7 +234,7 @@ def _propagate(irs: dict[str, dict], top: str, order: list[str]) -> None:
 
 
 def bundle_connections(ir: dict, irs: dict[str, dict]) -> None:
-    """신호마다 이은 연결 중, 두 번들의 모든 신호가 같은 뒷부분(`_tdata` 등)끼리 이어진 것을 번들 연결 한 줄로 합친다."""
+    """Among the per-signal connections, merge those where all signals of two bundles are joined by the same suffix (`_tdata`, etc.) into one bundle connection line."""
     conns = ir.get("connections")
     if not conns:
         return

@@ -1,4 +1,4 @@
-"""P5 환류 입력: 양식 파일 기반 리포트 파서와 SPEC 개정 영향."""
+"""P5 feedback inputs: format-file based report parser and impact of SPEC revision."""
 import json
 import shutil
 import subprocess
@@ -56,14 +56,14 @@ def test_spec_diff(tmp_path):
     d = spec_diff.diff(SPEC, new)
     assert d["changed"] == ["ADP-01"] and not d["added"] and not d["removed"] and not d["l1_changed"]
     assert spec_diff.affected_reqs(d) == ["ADP-01"]
-    # 포트 표(인터페이스)를 바꾸면 L1이 바뀐 것: 처음부터 다시 실행
+    # changing the port table (interface) changes L1: run again from the start
     port = next(ln for ln in text.splitlines() if ln.startswith("|") and "s_axis_tdata" in ln)
     new.write_text(text.replace(port, port.replace("s_axis_tdata", "s_axis_tdata2"), 1))
     assert spec_diff.diff(SPEC, new)["l1_changed"]
 
 
 def test_spec_diff_timing_exception_and_constraints(tmp_path):
-    """6, 7번 섹션의 문자 섞인 ID(ADP-T01, ADP-E01)도 요구사항이고, 9번 섹션(구현 제약)이 바뀌면 처음부터 다시 실행한다."""
+    """IDs with letters in sections 6 and 7 (ADP-T01, ADP-E01) are requirements too, and a change in section 9 (implementation constraints) runs again from the start."""
     text = SPEC.read_text()
     new = tmp_path / "new.md"
     t01 = next(ln for ln in text.splitlines() if ln.startswith("- ADP-T01"))
@@ -82,4 +82,4 @@ def test_feedback_schema_rejects_unknown_form():
     v = Draft202012Validator(schema)
     assert not list(v.iter_errors({"form": "generator_bug", "by": "a", "description": "d"}))
     assert list(v.iter_errors({"form": "rewrite_rtl", "by": "a"}))
-    assert list(v.iter_errors({"form": "config_change", "by": "a", "config": {}}))   # 빈 설정
+    assert list(v.iter_errors({"form": "config_change", "by": "a", "config": {}}))   # empty config

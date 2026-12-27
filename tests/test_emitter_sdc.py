@@ -14,7 +14,7 @@ from test_pipeline import LIB, ROOT, STUB
 
 
 def _parser_with_sync():
-    """pkt_parser에 비동기 입력 irq와 동기화 셀을 더한 모듈 (계층 아래쪽 CDC)."""
+    """pkt_parser plus an asynchronous input irq and a synchronizer cell (CDC lower in the hierarchy)."""
     raw = copy.deepcopy(LIB["pkt_parser"].raw)
     raw["ports"].append({"name": "irq", "dir": "input", "type": "logic", "domain": None})
     raw["ports"].append({"name": "irq_s", "dir": "output", "type": "logic", "domain": "sys", "kind": "wire"})
@@ -52,7 +52,7 @@ def test_sdc_skeleton_clocks_groups_and_cdc():
     assert "set_false_path -through [get_pins u_parser/irq] -to [get_pins u_parser/u_s_irq/d]" in sdc
     assert "set_false_path -from [get_ports irq]" not in sdc
     assert emit_sdc(top, lib) == sdc
-    # 비동기 그룹으로 묶지 않은 도메인 사이의 CDC는 목적지 클럭 한 주기로 제한한다.
+    # CDC between domains not grouped as asynchronous is limited to one destination clock period.
     raw = _two_domain_top()
     for d in raw["domains"]:
         d.pop("async_to")
@@ -71,7 +71,7 @@ def test_sdc_only_for_tops_and_missing_freq_is_reported():
 
 
 def _external_parser(tmp_path):
-    """pkt_parser를 사람이 쓴 기존 블록(external)으로 등록한다. RTL은 방출 결과로 대신한다."""
+    """Register pkt_parser as existing hand-written (external) block. Its RTL is substituted by the emitted result."""
     (tmp_path / "rtl").mkdir()
     (tmp_path / "rtl" / "pkt_parser.sv").write_text(emit(LIB["pkt_parser"], LIB).text)
     raw = {k: copy.deepcopy(v) for k, v in LIB["pkt_parser"].raw.items() if k in ("module", "params", "domains", "ports")}
@@ -94,7 +94,7 @@ def test_external_is_referenced_not_emitted(tmp_path):
     assert sorted(x.name for x in out.iterdir()) == ["filelist.f", "pkt_rx_top.sdc", "pkt_rx_top.srcmap.json", "pkt_rx_top.sv"]
     assert (out / "filelist.f").read_text().split() == [str((tmp_path / "rtl" / "pkt_parser.sv").resolve()),
                                                          str((out / "pkt_rx_top.sv").resolve())]
-    if shutil.which("verilator"):  # 절대 경로라 다른 디렉터리에서 -f로 읽어도 된다
+    if shutil.which("verilator"):  # absolute paths, so -f works from another directory
         r = subprocess.run(["verilator", "--lint-only", "-Wall", "-f", str(out / "filelist.f"), "--top-module", "pkt_rx_top"],
                            cwd=ROOT, capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
@@ -108,14 +108,14 @@ def test_emitted_two_domain_design_lints_clean(tmp_path):
     for m in (lib["pkt_parser"], top):
         (tmp_path / f"{m.name}.sv").write_text(emit(m, {**lib, top.name: top}).text)
     (tmp_path / "sync_2ff.sv").write_text(STUB)
-    # io 도메인은 동기화 셀의 출발점으로만 쓰여 io_clk/io_rst_n이 미사용으로 나온다. 시험용 설계의 한계라 끈다.
+    # domain io is used only as the source of the synchronizer cell, so io_clk/io_rst_n appear unused. A limit of the test design, so turned off.
     r = subprocess.run(["verilator", "--lint-only", "-Wall", "-Wno-UNUSEDSIGNAL", "--top-module", "pkt_rx_top", "sync_2ff.sv",
                         "pkt_parser.sv", "pkt_rx_top.sv"], cwd=tmp_path, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 
 
 def test_sized_int_param_default_emitted_as_decimal(tmp_path):
-    """원본 헤더의 `parameter S = 8'd0`가 int로 옮겨져도 Verilator -Wall 폭 경고가 나지 않게 10진수로 쓴다."""
+    """Even when `parameter S = 8'd0` of the original header moves to int, write it in decimal so Verilator -Wall raises no width warning."""
     from pipeline.emitter.sv import param_default
     from pipeline.tb.gen import _param_header
 
@@ -124,7 +124,7 @@ def test_sized_int_param_default_emitted_as_decimal(tmp_path):
     assert param_default({"type": "int", "default": "8'sh80"}) == "-128"
     assert param_default({"type": "logic [7:0]", "default": "8'd3"}) == "8'd3"
     assert param_default({"type": "int", "default": "4'bxx01"}) == "4'bxx01"
-    assert _param_header({"params": [{"name": "S", "type": "int", "default": "8'd2"}]}) == "#(parameter int S = 2) "   # 하니스 래퍼도
+    assert _param_header({"params": [{"name": "S", "type": "int", "default": "8'd2"}]}) == "#(parameter int S = 2) "   # the harness wrapper too
     if not shutil.which("verilator"):
         pytest.skip("verilator 없음")
     raw = copy.deepcopy(LIB["pkt_parser"].raw)
@@ -138,7 +138,7 @@ def test_sized_int_param_default_emitted_as_decimal(tmp_path):
 
 
 def test_function_final_return_emitted_as_name_assignment(tmp_path):
-    """Yosys는 function의 `return`을 읽지 못한다 (RTL-BenchLS origen_159737 c1). 마지막 `return e;`는 `<이름> = e;`로 쓴다."""
+    """Yosys cannot read `return` of a function (RTL-BenchLS origen_159737 c1). The last `return e;` is written as `<name> = e;`."""
     from pipeline.emitter.sv import _fn_body
 
     f = {"kind": "function", "name": "f", "body": "r = x;\nfor (int k = 0; k < 3; k++) begin\n  r = r + 8'd1;\nend\nreturn r;\n"}
@@ -157,7 +157,7 @@ def test_function_final_return_emitted_as_name_assignment(tmp_path):
 
 
 def test_instance_binding_of_int_param_emitted_as_decimal():
-    """하위 모듈의 int 파라미터에 `8'd0`을 바인딩해도 10진수로 쓴다 (RTL-BenchLS rtlpp_07499: 바인딩 쪽이 남아 폭 경고)."""
+    """Binding `8'd0` to an int parameter of a child module is also written in decimal (RTL-BenchLS rtlpp_07499: the binding side remained and warned about width)."""
     child = {"module": "leaf", "role": "module", "params": [{"name": "S", "type": "int", "default": "0"}],
              "domains": [], "ports": [{"name": "a", "dir": "input", "type": "logic", "domain": None},
                                       {"name": "y", "dir": "output", "type": "logic", "domain": None, "kind": "wire"}],
@@ -172,7 +172,7 @@ def test_instance_binding_of_int_param_emitted_as_decimal():
 
 
 def test_fn_body_return_at_line_end():
-    """Yosys가 읽지 못하는 `return`을 함수 이름 대입으로 바꾼다: 줄 끝에 붙은 마지막 return도 (ChipVerilog fpu_div lzc53)."""
+    """Replace the `return` Yosys cannot read with assignment to the function name: also a last return at the end of a line (ChipVerilog fpu_div lzc53)."""
     from pipeline.emitter.sv import _fn_body
     f = {"kind": "function", "name": "lzc", "body": "r = 0; for (i = 0; i < 4; i = i + 1) begin if (x[i]) r = i; end return r;"}
     assert _fn_body(f).endswith("end lzc = r;")

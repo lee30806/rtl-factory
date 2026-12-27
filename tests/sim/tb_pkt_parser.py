@@ -1,4 +1,4 @@
-"""방출된 pkt_parser RTL을 SPEC 기반 참조 모델과 사이클 단위로 비교한다 (cocotb)."""
+"""Compare the emitted pkt_parser RTL with a SPEC-based reference model cycle by cycle (cocotb)."""
 import random
 
 import cocotb
@@ -9,7 +9,7 @@ SYNC = 0xA5
 
 
 class RefModel:
-    """SPEC FR-01~05: sync 바이트 → 헤더(길이 N) → 페이로드 N바이트, 마지막 바이트 다음 사이클에 pkt_valid 1사이클."""
+    """SPEC FR-01~05: sync byte → header (length N) → N payload bytes, pkt_valid for 1 cycle in the cycle after the last byte."""
 
     def __init__(self):
         self.state, self.cnt, self.pkt_valid = "IDLE", 0, 0
@@ -31,7 +31,7 @@ class RefModel:
 
 
 async def run_stream(dut, stream):
-    """stream: (valid, data) 목록. 매 사이클 RTL과 모델의 pkt_valid와 s_ready를 비교한다."""
+    """stream: list of (valid, data). Compare pkt_valid and s_ready of RTL and model every cycle."""
     cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
     dut.s_valid.value, dut.s_data.value, dut.rst_n.value = 0, 0, 0
     await ClockCycles(dut.clk, 3)
@@ -39,7 +39,7 @@ async def run_stream(dut, stream):
     model, pulses = RefModel(), 0
     await FallingEdge(dut.clk)
     for cycle, (v, d) in enumerate(stream + [(0, 0)] * 3):
-        # 하강 에지에서 입력을 바꾸고, 상승 에지에서 RTL과 모델이 함께 한 사이클 진행한다.
+        # change inputs at the falling edge; at the rising edge RTL and model advance one cycle together.
         dut.s_valid.value, dut.s_data.value = v, d
         await RisingEdge(dut.clk)
         model.step(v, d)

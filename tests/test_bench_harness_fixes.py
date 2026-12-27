@@ -1,4 +1,4 @@
-"""PAPER_EVAL_PLAN 6절 하네스 결함 수정: 자체 검사 TB 판정(D6), 채점 환경 결함 분류(D7), ChipVerilog 원문 입력(D8), 토큰 기록(D9)."""
+"""PAPER_EVAL_PLAN section 6 harness defect fixes: self-checking TB detection (D6), grading environment defect classification (D7), original ChipVerilog input (D8), token records (D9)."""
 from __future__ import annotations
 
 import json
@@ -44,8 +44,8 @@ needs_cv = pytest.mark.skipif(not (CV_JSONL.exists() and (cv.CV_ROOT / "Src").ex
 def test_tb_self_checking_matches_official_rule():
     assert tb_is_self_checking('initial $display("Error! out is incorrect %h", out);')
     assert tb_is_self_checking('$display("MISMATCH at %0t", $time);')
-    assert not tb_is_self_checking('initial $display("out = %h", out);')          # 출력만 함
-    assert not tb_is_self_checking('// $display("fail")\n/* "error" */ $display("ok");')   # 주석 속 문구는 세지 않음
+    assert not tb_is_self_checking('initial $display("out = %h", out);')          # print only
+    assert not tb_is_self_checking('// $display("fail")\n/* "error" */ $display("ok");')   # phrases inside comments are not counted
 
 
 @needs_cv
@@ -53,7 +53,7 @@ def test_chipverilog_self_checking_tbs_are_the_official_twelve(tmp_path: Path):
     items = cv.load_chipverilog(CV_JSONL, tmp_path)
     with_tb = sorted(it.id.rsplit("_", 1)[0].removeprefix("cvdp_chipverilog_") for it in items if chipverilog_tb_files(it))
     assert len(with_tb) == 12
-    # 출력만 하는 TB 4개는 판정 근거에서 빠진다
+    # the 4 print-only TBs are excluded as verdict basis
     assert not {"if_stage", "mips_16_core_top", "register_file", "or1200_top"} & set(with_tb)
 
 
@@ -61,11 +61,11 @@ def test_grader_defect_only_for_tool_verdicts():
     assert "등가 검사 도구" in cv.grader_defect({"status": "equivalence_error", "reason": "No SAT model for $mem_v2"})
     assert cv.grader_defect({"status": "reference_fail"})
     for st in ("pass", "compile_fail", "function_fail", "interface_fail", "elaboration_fail"):
-        assert cv.grader_defect({"status": st}) == ""                     # 후보를 고쳐야 하는 실패는 Repair로 간다
+        assert cv.grader_defect({"status": st}) == ""                     # failures the candidate must fix go to Repair
 
 
 def test_scheduler_stops_repair_on_grader_defect():
-    """외부 채점 결과의 grader_defect가 E2 항목에 실리고, 모든 실패가 채점 결함이면 Repair 전에 멈추는 분기가 있다."""
+    """grader_defect of an external grading result is carried on E2 items, and there is a branch stopping before Repair when every failure is a grading defect."""
     src = (PIPELINE_ROOT / "scheduler" / "run.py").read_text(encoding="utf-8")
     assert '"grader_defect": "" if ext_ok else str(ext_r.get("grader_defect") or "")' in src
     i_stop, i_repair = src.index('self.review("GRADER_DEFECT"'), src.index('if st["repairs"] >= limit:')
@@ -81,7 +81,7 @@ def test_chipverilog_raw_prompt_is_paper_description(tmp_path: Path):
     assert fpu.prompt_text == (cv.CV_ROOT / "Src/double_fpu/des/verilog/fpu_double/description.txt").read_text(encoding="utf-8")
     alu = raw["cvdp_chipverilog_alu_0021"]
     assert alu.prompt_text == (cv.CV_ROOT / "Src/mips_16/des/alu/description.txt").read_text(encoding="utf-8")
-    assert any(raw[k].prompt_text != conv[k].prompt_text for k in raw)   # 변환본은 추가 안내가 붙어 다르다
+    assert any(raw[k].prompt_text != conv[k].prompt_text for k in raw)   # the converted version differs by the added guidance
     with pytest.raises(ValueError):
         cv.load_chipverilog(CV_JSONL, tmp_path, "other")
 
@@ -129,7 +129,7 @@ Output ports:
 
 
 def test_header_from_description_trusts_port_sections():
-    """원문 선언이 ANSI 상속으로 출력 포트를 input [3:0]로 만들어도 Output ports 절을 따른다 (ChipVerilog i2c_master_bit_ctrl)."""
+    """Follow the Output ports section even if ANSI inheritance in the original declaration makes an output port input [3:0] (ChipVerilog i2c_master_bit_ctrl)."""
     hdr, fixed = cv.header_from_description(DESC, "m")
     assert "output cmd_ack" in hdr and "input [ 3:0] cmd" in hdr and hdr.index("clk") < hdr.index("rst")
     assert fixed == ["cmd_ack: 선언 input[ 3:0] → 절 output"]
@@ -151,7 +151,7 @@ def test_reset_traits_follow_port_line_and_multibit_is_not_clock(tmp_path: Path)
     assert port_reset_traits(DESC, "nReset") == ("low", True)
     assert port_reset_traits(DESC, "rst") == ("high", False)
     assert port_reset_traits(DESC, "clk") == (None, None)
-    # 문서 어딘가의 "Asynchronous"가 rst에 붙지 않는다: 포트 설명 줄이 동기라 하면 동기
+    # an "Asynchronous" somewhere in the document does not attach to rst: synchronous if the port description line says so
     assert infer_reset_and_clock_traits(DESC, "clk", "rst")[1:] == ("high", False)
 
 
@@ -165,7 +165,7 @@ def test_i2c_domain_reset_is_the_async_one(tmp_path: Path):
 
 
 def test_header_extracts_without_rejected_cell(tmp_path: Path):
-    """제공 셀만 slang이 거부하면 (ANSI 출력 포트를 본문에서 다시 `reg`로 선언) 셀 없이 헤더를 추출한다."""
+    """If slang rejects only the provided cell (an ANSI output port redeclared as `reg` in the body), extract the header without the cell."""
     cell = tmp_path / "cellx.v"
     cell.write_text("module cellx(input clk, input d, output reg q);\n  reg q;\n  always @(posedge clk) q <= d;\nendmodule\n")
     header = "module t(input clk, input d, output q);\nendmodule\n"
@@ -177,7 +177,7 @@ def test_header_extracts_without_rejected_cell(tmp_path: Path):
 
 
 def test_conditional_macros_use_the_active_branch(tmp_path: Path):
-    """`ifdef로 갈리는 매크로는 켜진 갈래의 값을 쓴다 (e203 config.v: 주석 처리된 16비트 갈래가 아니라 32비트)."""
+    """A macro split by `ifdef takes the value of the enabled branch (e203 config.v: 32 bits, not the commented-out 16-bit branch)."""
     from pipeline.importer.sources import Design, Inputs
     (tmp_path / "cfg.v").write_text("//`define USE16\n/* `define USE16 */\n`define USE32\n"
                                     "`ifdef USE16\n `define W 16\n`elsif USE32\n `define W 32\n`else\n `define W 8\n`endif\n"
@@ -189,7 +189,7 @@ def test_conditional_macros_use_the_active_branch(tmp_path: Path):
 
 
 def test_header_directives_go_to_top_file_end_not_grader(tmp_path: Path):
-    """헤더의 `define은 채점기가 아니라 rtl-factory 방출 단계가 Block Top 파일 끝에 넣는다 (소스맵 줄 번호 유지)."""
+    """The header's `define is put at the end of the Block Top file by the rtl-factory emission stage, not by the grader (keeps source map line numbers)."""
     BenchItem = bench_schema.BenchItem
     from pipeline.scheduler.run import with_directives
     it = BenchItem("chipverilog", "x", "standalone", "t", "", "`define W 16\n`ifdef A\nmodule t(input [`W:0] a);\nendmodule\n")
@@ -199,13 +199,13 @@ def test_header_directives_go_to_top_file_end_not_grader(tmp_path: Path):
     assert out.startswith(body.rstrip("\n")) and out.rstrip().endswith("`define W 16")
     assert with_directives(body, False, "`define W 16") == body and with_directives(body, True, "") == body
     src = (EXP_ROOT / "bench" / "adapters" / "chipverilog.py").read_text(encoding="utf-8")
-    assert "hdr_defs" not in src                       # 채점기는 후보를 고치지 않는다
+    assert "hdr_defs" not in src                       # the grader does not fix candidates
 
 
-# --- 6.2 2차 수정 (E1~E6) ---
+# --- 6.2 second round of fixes (E1~E6) ---
 
 def test_mixed_timescale_gets_default_without_waiver(tmp_path: Path):
-    """셀에만 `timescale이 있으면 그 값을 timescale 없는 모듈의 기본값으로 줘 TIMESCALEMOD를 없앤다 (경고 예외 없이). E1"""
+    """If only a cell has `timescale, give that value as default to modules without one to remove TIMESCALEMOD (without a warning exception). E1"""
     import shutil
     from pipeline.verify.run import LINT_ARGS, lint, mixed_timescale
     (tmp_path / "cellx.v").write_text("`timescale 1ns / 100ps\nmodule cellx(input a, output y); assign y = a; endmodule\n")
@@ -219,7 +219,7 @@ def test_mixed_timescale_gets_default_without_waiver(tmp_path: Path):
 
 @needs_cv
 def test_header_gets_cell_includes_when_macros_used(tmp_path: Path):
-    """헤더가 매크로를 쓰면 셀의 찾을 수 있는 `include를 헤더 앞에 둔다: 셀 없이 추출해도 같은 포트. E2"""
+    """If the header uses macros, put the findable `include of the cell before the header: same ports even when extracted without the cell. E2"""
     extract_header_l1 = ts.extract_header_l1
     it = next(i for i in cv.load_chipverilog(CV_JSONL, tmp_path / "src") if "if_stage" in i.id)
     with_cells = [p["name"] for p in extract_header_l1(it, tmp_path / "a")[0]["ports"]]
@@ -239,13 +239,13 @@ def test_architect_rejects_instance_with_no_connected_output():
     from pipeline.agents.architect import dangling_instances
     top, kids = _tree([{"from": "self.x", "to": "u_a.i"}, {"from": "u_a.o", "to": "u_b.i"}, {"from": "self.x", "to": "u_b.i"}])
     errs = dangling_instances(top, kids)
-    assert len(errs) == 1 and "u_b" in errs[0]                                  # u_b의 결과를 아무도 받지 않음 (E3)
+    assert len(errs) == 1 and "u_b" in errs[0]                                  # nobody receives u_b's result (E3)
     top["connections"].append({"from": "u_b.o", "to": "self.y"})
     assert dangling_instances(top, kids) == []
 
 
 def test_stage_budget_must_match_spec_latency(tmp_path: Path):
-    """모듈 경계로 단 수를 바꾸지 않는다: 직렬 연결이 있고 SPEC 6절이 고정 지연을 정하면 stage_budget 합 = 지연. E4"""
+    """Stage counts are not changed at module boundaries: with a serial connection and a fixed latency in SPEC section 6, the stage_budget sum = latency. E4"""
     from pipeline.agents.architect import CONTRACTS, spec_latency, stage_budget_errors
     spec = tmp_path / "spec.md"
     spec.write_text("# t SPEC\n\n## 6. 타이밍과 성능\n\n- TIM-01 (필수) 입력을 받은 에지부터 3사이클 뒤 출력이 바뀐다.\n", encoding="utf-8")
@@ -262,11 +262,11 @@ def test_stage_budget_must_match_spec_latency(tmp_path: Path):
 
 
 def test_latency_hint_is_a_lower_bound_from_stage_annotations():
-    """원문이 레지스터에 Stage-N을 붙이면 최소 단 수를 힌트로 주고, 6절이 정하지 않거나 더 작으면 다시 쓰게 한다. 같거나 크면 통과. E5"""
+    """If the original marks registers Stage-N, give the minimum stage count as a hint, and if section 6 does not fix it or fixes less, require rewriting. Equal or more passes. E5"""
     latency_hint, latency_hint_errors = ts.latency_hint, ts.latency_hint_errors
     prompt = "reg out_0: Stage-0 pipeline copy of the output.\nreg out_1: Stage-1 pipeline copy of the output.\n"
     assert latency_hint(prompt)[0] == 2
-    assert latency_hint("source_1, source_2, source_3 feed the pipeline hazard check")[0] is None   # 단 번호 없는 접미만으로는 정하지 않음
+    assert latency_hint("source_1, source_2, source_3 feed the pipeline hazard check")[0] is None   # suffixes alone without stage numbers do not decide
     head = "# t SPEC\n\n## 6. 타이밍과 성능\n\n"
     assert latency_hint_errors(head + "- TIM-01 (필수) 지연은 구현에 따름(검증하지 않음).\n", prompt)
     assert latency_hint_errors(head + "- TIM-01 (필수) 입력 뒤 1사이클에 출력한다.\n", prompt)
@@ -286,14 +286,14 @@ def test_summary_counts_grader_defect_items():
 
 
 def test_clock_reset_from_code_annotations_and_port_lines():
-    """클럭·리셋은 쓰임새(감응 목록, 헤더 주석, 포트 설명 첫 마디)로 먼저 찾고 이름은 마지막 수단이다."""
+    """Clocks and resets are found first by usage (sensitivity list, header comment, first words of port description); names are the last resort."""
     CLK_RE, RST_RE, clock_reset_evidence = ts.CLK_RE, ts.RST_RE, ts.clock_reset_evidence
     code = "always @(posedge clk or negedge rst_n) begin : P\n if (rst_n == 1'b0) q <= 0; else q <= d; end"
-    ev = clock_reset_evidence(["rst_n", "d"], "", [code])               # 셀의 clk는 최상위 포트가 아니어도 rst_n은 리셋
+    ev = clock_reset_evidence(["rst_n", "d"], "", [code])               # rst_n is a reset even though the cell's clk is not a top port
     assert ev["resets"] == {"rst_n": {"active": "low", "async": True}} and ev["clocks"] == {}
     ev = clock_reset_evidence(["hclk", "hrst"], "", ["always @(posedge hclk) if (hrst) q <= 0;"])
     assert ev["clocks"] == {"hclk": "pos"} and ev["resets"]["hrst"] == {"active": "high", "async": False}
-    # 본문 없는 예시 감응 목록은 어느 것이 리셋인지 몰라 쓰지 않는다
+    # an example sensitivity list without a body is not used since it is unknown which is the reset
     assert clock_reset_evidence(["clk", "rst"], "Use `always @(posedge clk or negedge rst)`). - State", [])["clocks"] == {}
     hdr = "endmodule\n// @clock pclk posedge\n// @reset presetn active-low async\n"
     ev = clock_reset_evidence(["pclk", "presetn"], "", [], hdr)
@@ -303,11 +303,11 @@ def test_clock_reset_from_code_annotations_and_port_lines():
     ev = clock_reset_evidence(["sys_c", "rb", "scl_i", "ena"], prose)
     assert set(ev["clocks"]) == {"sys_c"} and set(ev["resets"]) == {"rb"}
     assert all(CLK_RE.search(n) for n in ("pclk", "hclk", "aclk")) and all(RST_RE.search(n) for n in ("presetn", "hresetn"))
-    assert not RST_RE.search("preset")                                    # 값 적재 신호와 구분
+    assert not RST_RE.search("preset")                                    # distinguished from value load signals
 
 
 def test_reset_lesson_matches_final_judgment(tmp_path: Path):
-    """헤더 주석이 비동기 리셋을 정하면 '동기로 정했다' 같은 문장 추정 LESSON을 남기지 않는다."""
+    """If the header comment fixes an asynchronous reset, do not leave a sentence-guess LESSON such as 'decided synchronous'."""
     BenchItem = bench_schema.BenchItem
     extract_header_l1 = ts.extract_header_l1
     hdr = ("module t (input pclk, input presetn, input [7:0] d, output reg [7:0] q);\nendmodule\n"
@@ -319,7 +319,7 @@ def test_reset_lesson_matches_final_judgment(tmp_path: Path):
 
 
 def test_prompt_doc_structure_reset_extraction_and_domain_refine(tmp_path: Path):
-    """완성된 RTL이 없을 때 마크다운 문서 블록·자연어 문장에서 클럭/리셋 구조를 추출하고, SpecWriter의 2절 리셋 속성 보정을 허용한다."""
+    """Without finished RTL, extract clock/reset structure from Markdown document blocks and natural language sentences, and allow the SpecWriter to correct section 2 reset attributes."""
     BenchItem = bench_schema.BenchItem
     extract_header_l1, infer_reset_and_clock_traits = ts.extract_header_l1, ts.infer_reset_and_clock_traits
     from pipeline.agents import spec_writer
@@ -327,7 +327,7 @@ def test_prompt_doc_structure_reset_extraction_and_domain_refine(tmp_path: Path)
     from pipeline.spec.l1 import block_top_l1
     from pipeline.spec.parse import load as load_spec
 
-    # 1) RealBench 마크다운 블록 ("**Reset:`RST`**\n- Type: Asynchronous\n- Active Level: High (`1`)")
+    # 1) RealBench Markdown block ("**Reset:`RST`**\n- Type: Asynchronous\n- Active Level: High (`1`)")
     rb_crc = (
         "## Interface\n- CLK (input): Clock.\n- RST (input): The reset signal. When asserted high (1), initializes CRC.\n"
         "## Clock and Reset\n**Clock :`CLK`**\n- Type: Synchronous\n\n**Reset:`RST`**\n- Type: Asynchronous\n- Active Level: High (`1`)\n"
@@ -336,30 +336,30 @@ def test_prompt_doc_structure_reset_extraction_and_domain_refine(tmp_path: Path)
     assert infer_reset_and_clock_traits(rb_crc, "CLK", "RST", lessons=lessons) == ("pos", "high", True)
     assert lessons == []
 
-    # 2) 마크다운 강조("**asynchronous** reset method") 및 무관한 포트의 "active low" 오염 방지
+    # 2) Markdown emphasis ("**asynchronous** reset method") and no contamination from "active low" of unrelated ports
     rb_wb = "This module uses a synchronous design and an **asynchronous** reset method. When `wb_rst_i` is asserted, it resets."
     assert infer_reset_and_clock_traits(rb_wb, "wb_clk_i", "wb_rst_i", lessons=lessons) == ("pos", "high", True)
     rb_sd = "Data start bit is active low.\n**Reset Condition (`rst` High)**:\n**Normal Operation (`rst` Low)**:\n"
     assert infer_reset_and_clock_traits(rb_sd, "sd_clk", "rst")[1] == "high"
 
-    # 3) RTLLM traffic_light / calendar / freq_divbyfrac / LFSR 자연어 문장
+    # 3) RTLLM traffic_light / calendar / freq_divbyfrac / LFSR natural language sentences
     tl = "rst_n: Reset signal (active low).\nThe counter is decremented by 1 on every positive edge of the clock or negative edge of the reset signal."
     assert infer_reset_and_clock_traits(tl, "clk", "rst_n", lessons=lessons) == ("pos", "low", True)
     assert infer_reset_and_clock_traits("The active low reset signal rst_n asynchronously initializes the counter.", "clk", "rst_n") == ("pos", "low", True)
     assert lessons == []
-    # 동작 서술("클럭 에지에서 rst가 high이면")은 동기 명시가 아니다: 비동기 기본값 + LESSON (ChipVerilog register_file 정답은 비동기)
+    # a behavior description ("if rst is high at the clock edge") does not state synchronous: asynchronous default + LESSON (the ChipVerilog register_file reference is asynchronous)
     assert infer_reset_and_clock_traits("On the rising edge of the clock (clk), if the reset (rst) is high, clear.", "clk", "rst", lessons=lessons) == ("pos", "high", True)
     assert len(lessons) == 1 and "기본값" in lessons[0]
     lessons.clear()
 
-    # 4) 완성된 RTL 코드가 있는 경우(조합 assign 포함) 더미 순차 블록을 주입하지 않고 코드 구조 그대로 반환
+    # 4) with finished RTL code (including combinational assign), return the code structure as is without injecting a dummy sequential block
     _inject_dummy_seq_if_empty = ts._inject_dummy_seq_if_empty
     comb_rtl = "module comb_m(input clk, input rst, input a, output y);\n  assign y = a;\nendmodule\n"
     (tmp_path / "comb").mkdir(exist_ok=True)
     aug = _inject_dummy_seq_if_empty(comb_rtl, "comb_m", rb_crc, [], {}, {}, tmp_path / "comb")
     assert "always" not in aug.read_text(encoding="utf-8")
 
-    # 5) interface_diff 및 allow_domain_refine: 외부 포트·파라미터는 고정하되 2절 리셋 동기/극성 변경은 허용
+    # 5) interface_diff and allow_domain_refine: external ports and parameters fixed but section 2 reset synchrony/polarity changes allowed
     base_spec = GOLDEN_ROOT / "axis_cobs_decode" / "block_spec.md"
     ir = json.loads((GOLDEN_ROOT / "axis_cobs_decode" / "ir" / "axis_cobs_decode.ir.json").read_text())
     head, rest = base_spec.read_text().split("\n## 2.", 1)
@@ -375,8 +375,8 @@ def test_prompt_doc_structure_reset_extraction_and_domain_refine(tmp_path: Path)
 
 
 def test_internal_pipeline_bugfixes_and_sv_testbench_mode(tmp_path: Path):
-    """1) Verifier 외부 셀(cells/) 가시성, 2) Arbiter 시나리오 ID(SC-01) 허용 및 other_verifiers_passed,
-    3) Verifier SV 테스트벤치(tb_lang='sv') 게이트 및 sim_sv E2 실행 검증."""
+    """1) visibility of external cells (cells/) to the Verifier, 2) Arbiter accepts scenario ID (SC-01) and other_verifiers_passed,
+    3) Verifier SV testbench (tb_lang='sv') gate and sim_sv E2 execution."""
     import shutil
     from pipeline.agents import arbiter, roles as roles_mod, verifier
     from pipeline.verify.run import sim_sv
@@ -406,13 +406,13 @@ def test_internal_pipeline_bugfixes_and_sv_testbench_mode(tmp_path: Path):
         "## 9. 구현 제약\n없음\n\n## 10. 열린 질문\n없음\n",
         encoding="utf-8",
     )
-    # 1) 외부 제공 셀(cells/data_mem.v)이 Verifier 입력에 포함되는지 확인
+    # 1) check that the external provided cell (cells/data_mem.v) is included in the Verifier inputs
     ext_cell = tmp_path / "data_mem.v"
     ext_cell.write_text("module data_mem(input clk); endmodule\n", encoding="utf-8")
     vt_py = verifier.make_task("verifier/v0", l1, spec, tb_lang="cocotb", cells=[ext_cell])
     assert "cells/data_mem.v" in vt_py.inputs and "Provided external submodules" in vt_py.text
 
-    # 2) Arbiter가 SC-01(시나리오 ID)도 근거 요구사항(reqs)으로 허용하고 test.sv도 입력에 넣는지 확인
+    # 2) check that the Arbiter also accepts SC-01 (scenario ID) as basis requirement (reqs) and gets test.sv as input
     arb_work = tmp_path / "arb"
     (arb_work / "out").mkdir(parents=True, exist_ok=True)
     (arb_work / "out" / "verdict.json").write_text(
@@ -421,7 +421,7 @@ def test_internal_pipeline_bugfixes_and_sv_testbench_mode(tmp_path: Path):
     )
     assert arbiter.check(spec)(arb_work) == []
 
-    # 3) Verifier SV 테스트벤치 모드(tb_lang='sv') 및 sim_sv 실행 검증
+    # 3) verify Verifier SV testbench mode (tb_lang='sv') and sim_sv execution
     vt_sv = verifier.make_task("verifier/v0", l1, spec, tb_lang="sv", cells=[ext_cell])
     assert vt_sv.outputs == ["out/test_crc1.sv"] and "cells/data_mem.v" in vt_sv.inputs
     if shutil.which("iverilog") and shutil.which("vvp"):
@@ -464,7 +464,7 @@ def test_internal_pipeline_bugfixes_and_sv_testbench_mode(tmp_path: Path):
 
 
 def test_realbench_cell_module_deduplication(tmp_path: Path):
-    """RealBench 어댑터 및 runner에서 동일 모듈이 여러 셀 파일(rtl/submodules vs tb/)에 있을 때 중복 제거 검증."""
+    """Deduplication check when the same module is in several cell files (rtl/submodules vs tb/) in the RealBench adapter and runner."""
     module_names = bench_modules.module_names
 
     f1 = tmp_path / "cell1.v"
@@ -490,8 +490,8 @@ def test_realbench_cell_module_deduplication(tmp_path: Path):
 
 
 def test_architect_gate_rejects_cell_port_names_not_in_cell(tmp_path: Path):
-    """제공 셀과 이름이 같은 하위 모듈 L1이 셀에 없는 포트(도메인 클럭 포함)를 쓰면 Architect 게이트가 실제 포트를 알려 준다
-    (RealBench sd_fifo_tx_filler: 셀 sd_tx_fifo의 wclk/rclk를 clk/sd_clk로 적어 컴파일 실패)."""
+    """If the L1 of a child module with the same name as a provided cell uses ports (including domain clocks) the cell lacks, the Architect gate reports the actual ports
+    (RealBench sd_fifo_tx_filler: wclk/rclk of cell sd_tx_fifo written as clk/sd_clk, compile failure)."""
     from pipeline.agents.architect import cell_port_errors, cell_port_names
     cell = tmp_path / "sd_tx_fifo.v"
     cell.write_text("module sd_tx_fifo(input [31:0] d, input wr, input wclk, output full, input rclk, input rst);\nendmodule\n"
@@ -509,7 +509,7 @@ def test_architect_gate_rejects_cell_port_names_not_in_cell(tmp_path: Path):
 
 
 def test_mismatch_trace_summary_and_realbench_hint_formats():
-    """신호별 첫 불일치와 전후 창. 기대값의 x 비트는 비교하지 않는다. RealBench TB의 두 가지 불일치 문구를 모두 읽는다."""
+    """First mismatch per signal and window around it. x bits of expected values are not compared. Reads both mismatch phrases of RealBench TBs."""
     if (ROOT / "experiments").exists():
         from experiments.bench.adapters.realbench import diagnose
         from experiments.bench.common import mismatch_trace as mt
@@ -533,7 +533,7 @@ def test_mismatch_trace_summary_and_realbench_hint_formats():
 
 @pytest.mark.skipif(not __import__("shutil").which("iverilog"), reason="iverilog 없음")
 def test_equivalence_counterexample_shows_async_reset_difference(tmp_path: Path):
-    """등가로만 채점하는 문제의 반례: 정답(비동기 리셋)과 후보(동기 리셋)를 같은 입력으로 돌려 첫 불일치를 찾는다 (register_file)."""
+    """Counterexample of equivalence-only problems: run reference (asynchronous reset) and candidate (synchronous reset) on the same inputs and find the first mismatch (register_file)."""
     BenchItem, EvalSpec = bench_schema.BenchItem, bench_schema.EvalSpec
     ref = tmp_path / "des" / "r.v"
     ref.parent.mkdir()
@@ -549,7 +549,7 @@ def test_equivalence_counterexample_shows_async_reset_difference(tmp_path: Path)
 
 
 def test_edge_detection_hint_and_micro_timing_rules():
-    """에지 검출 또는 펄스 관련 프롬프트에서 표준 동기 1사이클 등록 펄스 힌트가 생성되는지 검증한다."""
+    """Verify that the standard synchronous one-cycle registered pulse hint is generated for edge detection or pulse prompts."""
     if (ROOT / "experiments").exists():
         from experiments.bench.common.to_spec import edge_detection_hint
     else:
@@ -561,12 +561,12 @@ def test_edge_detection_hint_and_micro_timing_rules():
     assert "1사이클 동기 등록 펄스" in hint
     assert "불필요한 2단 쉬프트 지연" in hint
 
-    # 일반 모듈은 힌트가 없음
+    # an ordinary module has no hint
     assert edge_detection_hint("Design a 32-bit ALU.") is None
 
 
 def test_verifier_check_then_update_guideline():
-    """Verifier 가이드 및 프롬프트에 Check-then-Update 순차 회로 검증 규칙이 명시되어 있는지 검증한다."""
+    """Verify that the Check-then-Update sequential circuit verification rule is stated in the Verifier guide and prompt."""
     guide_path = ROOT / "pipeline" / "agents" / "prompts" / "tb_guide.md"
     if not guide_path.exists():
         guide_path = ROOT / "src" / "rtl_factory" / "pipeline" / "agents" / "prompts" / "tb_guide.md"
@@ -585,8 +585,8 @@ def test_verifier_check_then_update_guideline():
 
 
 def test_dataset_prompt_spec_discrepancy_resolution_guidelines():
-    """ChipVerilog default fall-through, CVDP PISO indexing, RealBench modulo wrap-around 지침이
-    to_spec.py, ir_guide.md, author.py, repair.py에 명시되어 있는지 검증한다."""
+    """Verify that the ChipVerilog default fall-through, CVDP PISO indexing and RealBench modulo wrap-around guidance
+    is stated in to_spec.py, ir_guide.md, author.py and repair.py."""
     if (ROOT / "experiments").exists():
         from experiments.bench.common.to_spec import BENCH_SPEC_TASK
     else:
@@ -619,8 +619,8 @@ def test_dataset_prompt_spec_discrepancy_resolution_guidelines():
 
 
 def test_co_verify_and_external_tb_priority_guidelines():
-    """Arbiter 가이드에 외부 TB 최우선 순위(Priority 1) 지침이 명시되어 있고,
-    scheduler.run.Run 및 runner가 co_verify 옵션을 기본 지원하는지 검증한다."""
+    """The Arbiter guide states the external TB top priority (Priority 1) instruction,
+    and scheduler.run.Run and runner support the co_verify option by default."""
     arbiter_path = ROOT / "pipeline" / "agents" / "arbiter.py"
     if not arbiter_path.exists():
         arbiter_path = ROOT / "src" / "rtl_factory" / "pipeline" / "agents" / "arbiter.py"
@@ -641,7 +641,7 @@ def test_co_verify_and_external_tb_priority_guidelines():
 
 
 def test_no_web_search_and_spec_first_guidelines():
-    """모든 에이전트에 WebSearch/WebFetch 금지 지침과 SPEC-First 원칙이 적용되어 있는지 검증한다."""
+    """Verify that all agents apply the WebSearch/WebFetch ban and the SPEC-first principle."""
     runner_path = ROOT / "pipeline" / "agents" / "runner.py"
     if not runner_path.exists():
         runner_path = ROOT / "src" / "rtl_factory" / "pipeline" / "agents" / "runner.py"
@@ -675,7 +675,7 @@ def test_no_web_search_and_spec_first_guidelines():
 
 
 def test_temporary_scratch_files_auto_cleanup_on_success():
-    """에이전트가 검사(check)를 통과한 후 잔여 임시 파일이 있더라도 자동 정리되고 성공 판정되는지 검증."""
+    """Even with leftover temporary files after the agent passes check, they are cleaned up automatically and judged success."""
     to_spec_p = ROOT / "experiments" / "bench" / "common" / "to_spec.py"
     if not to_spec_p.exists():
         to_spec_p = ROOT / "src" / "rtl_factory" / "bench" / "common" / "to_spec.py"
@@ -691,7 +691,7 @@ def test_temporary_scratch_files_auto_cleanup_on_success():
 
 
 def test_spec_priority_over_schema_and_dynamic_reset():
-    """스펙 요구사항 최우선 원칙(SPEC-First vs Schema/Lint) 및 probe V3 dynamic reset 허용 검증."""
+    """SPEC-first principle (SPEC requirements over Schema/Lint) and probe V3 allowing dynamic reset."""
     for role_file in ("repair.py", "author.py", "verifier.py", "arbiter.py", "architect.py", "spec_writer.py"):
         p = ROOT / "pipeline" / "agents" / role_file
         if not p.exists():
@@ -712,14 +712,14 @@ def test_spec_priority_over_schema_and_dynamic_reset():
     to_spec_text = to_spec_p.read_text(encoding="utf-8")
     assert "SPEC requirements take top priority (SPEC-First vs Schema/Lint Constraints):" in to_spec_text
 
-    # probe.py에서 localparam 대신 wire로 reset을 검사하여 dynamic ternary reset 표현식을 통과시키는지 검증
+    # check that probe.py checks reset with a wire instead of localparam so dynamic ternary reset expressions pass
     probe_p = ROOT / "pipeline" / "validator" / "probe.py"
     if not probe_p.exists():
         probe_p = ROOT / "src" / "rtl_factory" / "pipeline" / "validator" / "probe.py"
     probe_text = probe_p.read_text(encoding="utf-8")
     assert "wire {s.type} __rst_{s.name} = ({s.reset});" in probe_text
 
-    # pysim.supported()가 동적 리셋 표현식(non-literal reset)을 가진 lang: py 모듈에서 FragError로 크래시하지 않고 skip 사유를 반환하는지 검증
+    # check that pysim.supported() returns a skip reason instead of crashing with FragError on a lang: py module with a dynamic reset expression (non-literal reset)
     from pipeline.ir.model import Module
     from pipeline.ir.pysim import supported
     dyn_py_ir = {
@@ -742,7 +742,7 @@ def test_spec_priority_over_schema_and_dynamic_reset():
 
 
 def test_zero_leakage_isolation_and_log_sanitization(tmp_path: Path):
-    """정답 RTL 및 호스트 데이터셋 경로 마스킹, equivalence.log 원문 차단, mismatch_trace MAX_INPUTS 확대, Zero-Leakage 지침 검증."""
+    """Masking reference RTL and host dataset paths, blocking raw equivalence.log, larger mismatch_trace MAX_INPUTS, Zero-Leakage instructions."""
     if (ROOT / "experiments").exists():
         from experiments.bench.common import ext_fix as ef
     else:
@@ -753,7 +753,7 @@ def test_zero_leakage_isolation_and_log_sanitization(tmp_path: Path):
     item = BenchItem("chipverilog", "or1200_genpc", "standalone", "or1200_genpc", "prompt", "module or1200_genpc(); endmodule",
                      reference_rtl=[ref_path])
 
-    # 1) sanitize_log_text가 정답 RTL 경로와 데이터셋 경로를 <REDACTED_REF>로 마스킹하는지 확인
+    # 1) sanitize_log_text masks the reference RTL path and dataset path with <REDACTED_REF>
     raw_log = f"3. Executing Verilog-2005 frontend: {ref_path}\nParsing /opt/build/datasets/RealBench/aes/rtl/aes.v"
     clean_log = ef.sanitize_log_text(raw_log, item)
     assert ref_path not in clean_log
@@ -761,7 +761,7 @@ def test_zero_leakage_isolation_and_log_sanitization(tmp_path: Path):
     assert "/datasets/RealBench" not in clean_log
     assert "<REDACTED_REF>" in clean_log
 
-    # 2) make_task가 equivalence.log를 제외하고 로그 내용을 마스킹하는지 확인
+    # 2) make_task excludes equivalence.log and masks log contents
     spec_f = tmp_path / "spec.md"
     spec_f.write_text("# or1200_genpc SPEC\n", encoding="utf-8")
     tb_d = tmp_path / "tb"
@@ -777,10 +777,10 @@ def test_zero_leakage_isolation_and_log_sanitization(tmp_path: Path):
     assert ref_path not in str(task.inputs["candidates/c0/counterexample.log"])
     assert ref_path not in str(task.inputs["candidates/c0/result.json"])
 
-    # 3) mismatch_trace.MAX_INPUTS >= 32 확인 (16개 이상 입력 모듈에서 제어 신호 잘림 방지)
+    # 3) mismatch_trace.MAX_INPUTS >= 32 (prevents control signals being cut off in modules with 16 or more inputs)
     assert mt.MAX_INPUTS >= 32
 
-    # 4) 모든 에이전트 및 ext_fix, to_spec에 Zero-Leakage Isolation 규칙 명시 확인
+    # 4) all agents and ext_fix, to_spec state the Zero-Leakage Isolation rule
     assert "Zero-Leakage Isolation" in ef.TASK
     assert "Zero-Leakage Isolation" in ts.BENCH_SPEC_TASK
     for role_file in ("repair.py", "author.py", "verifier.py", "arbiter.py", "architect.py", "spec_writer.py"):
@@ -820,7 +820,7 @@ def test_cell_port_names_keeps_names_containing_type_like_prefixes(tmp_path):
 
 
 def test_ext_fix_stops_when_grader_cannot_decide():
-    """등가 검사 시간 초과와 정답 컴파일 실패는 고칠 근거가 없으므로 수정하지 않는다. 도구 판정 오류(equivalence_error)와 시간 초과 한 번은 계속한다."""
+    """Equivalence check timeout and reference compile failure give no basis to fix, so do not revise. Tool verdict errors (equivalence_error) and a single timeout continue."""
     from experiments.bench.common import runner
     from experiments.bench.common.schema import BenchItem
 
@@ -841,7 +841,7 @@ def test_ext_fix_stops_when_grader_cannot_decide():
 
 
 def test_table_ports_missing_from_header_are_added_only_for_the_top_table():
-    """원문 Block Top 표에만 있는 포트는 헤더에 더하고, 하위 모듈 표나 헤더의 ifdef로 빠진 이름은 더하지 않는다."""
+    """Ports only in the Block Top table of the original are added to the header; names dropped by a child module table or header ifdef are not."""
     from experiments.bench.common.to_spec import add_table_ports
 
     header = "module t (\n    input clk,\n    input [7:0] a,\n    output y\n);\nendmodule\n"

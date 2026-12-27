@@ -1,4 +1,4 @@
-"""rtlf 실행기: 명령 찾기, 목록, 대상 모듈로 넘기기."""
+"""rtlf runner: finding commands, listing, passing to the target module."""
 import importlib.util
 import subprocess
 import sys
@@ -35,11 +35,11 @@ def test_usage_and_unknown_command(capsys):
 
 
 def test_dispatch_passes_args_and_exit_code(tmp_path):
-    """하위 프로세스로 실제 모듈을 부른다 (runpy가 sys.argv와 __main__을 바꾸므로)."""
+    """Call the real module in a subprocess (runpy changes sys.argv and __main__)."""
     spec = ROOT / "examples" / "i3c_basic_controller" / "spec.md"
     r = subprocess.run([sys.executable, "-m", "pipeline", "spec", "check", str(spec), "-o", str(tmp_path)],
                        cwd=ROOT, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert (tmp_path / "review.md").is_file()
     r = subprocess.run([sys.executable, "-m", "pipeline", "spec", "check"], cwd=ROOT, capture_output=True, text=True)
-    assert r.returncode == 2 and "usage" in r.stderr   # argparse 오류가 그대로 나옴
+    assert r.returncode == 2 and "usage" in r.stderr   # the argparse error comes out as is

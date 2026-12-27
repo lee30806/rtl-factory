@@ -1,11 +1,11 @@
-"""rtlf: RTL 생성과 원본 RTL → IR·SPEC 변환의 CLI 진입점을 한 명령으로 묶는 실행기. 인자는 그대로 해당 모듈에 넘긴다.
+"""rtlf: a runner that bundles the CLI entry points of RTL generation and original RTL → IR/SPEC conversion into one command. Arguments are passed to the module as is.
 
-    rtlf                         명령 목록
-    rtlf <그룹>                  그룹의 명령 목록
-    rtlf <그룹> <명령> [인자...]  실행 (도움말은 각 명령의 --help)
-    rtlf <명령> [인자...]        그룹이 없는 명령 (run, approve)
+    rtlf                         list of commands
+    rtlf <group>                 list of commands of a group
+    rtlf <group> <command> [args...]  run (help is the command's --help)
+    rtlf <command> [args...]     commands without a group (run, approve)
 
-`pip install -e .` 뒤에는 `rtlf`, 설치하지 않았으면 저장소 루트에서 `python3 -m pipeline`으로 부른다.
+Call `rtlf` after `pip install -e .`, or `python3 -m pipeline` from the repository root if not installed.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# (그룹, 명령) → (종류, 대상, 설명). 종류 "module"은 python -m, "path"는 저장소 안 스크립트 파일
+# (group, command) → (kind, target, description). Kind "module" is python -m, "path" is a script file in the repository
 COMMANDS: dict[tuple[str, str], tuple[str, str, str]] = {
     ("spec", "pdf"): ("module", "pipeline.spec.pdf", "PDF SPEC → Markdown"),
     ("spec", "waveform"): ("module", "pipeline.spec.waveform", "타이밍 다이어그램 → WaveJSON (비전 coding agent)"),
@@ -64,7 +64,7 @@ def _usage(group: str | None = None) -> str:
 
 
 def resolve(argv: list[str]) -> tuple[tuple[str, str] | None, list[str]]:
-    """argv에서 명령을 찾아 (키, 남은 인자)를 낸다. 못 찾으면 키는 None."""
+    """Find the command in argv and return (key, remaining arguments). key is None if not found."""
     if not argv:
         return None, argv
     head = argv[0]
@@ -94,8 +94,8 @@ def main(argv: list[str] | None = None) -> int:
     kind, target, _ = COMMANDS[key]
     sys.path.insert(0, str(ROOT))
     if key == ("tool", ""):
-        os.environ.setdefault("PL_NO_LOG", "1")   # .tools.log는 에이전트의 도구 사용 측정용
-    sys.argv = [target] + rest   # runpy가 argv[0]을 대상 파일 경로로 바꾸므로 사용법에는 원래 모듈 이름이 나온다
+        os.environ.setdefault("PL_NO_LOG", "1")   # .tools.log is for measuring agent tool use
+    sys.argv = [target] + rest   # runpy replaces argv[0] with the target file path, so usage shows the original module name
     try:
         if kind == "module":
             runpy.run_module(target, run_name="__main__", alter_sys=True)

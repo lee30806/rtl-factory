@@ -1,174 +1,174 @@
 # PAPER_EVAL_PLAN
 
-2026-11-16 · rtl-factory 논문의 평가 설계(벤치마크 구성, 비교 엔진, 프로토콜)와 그 전에 끝낼 하네스 결함 수정 계획.
-근거 자료: `build/bench/chipverilog_paper_protocol/{REPORT,RTLF_PAPER_FORMAT}.md`, `build/bench/OTHER_BENCH_SUMMARY.md`,
+2026-11-16 · Evaluation design of the rtl-factory paper (benchmark composition, compared engines, protocol) and the plan to fix harness defects to be finished before it.
+Source material: `build/bench/chipverilog_paper_protocol/{REPORT,RTLF_PAPER_FORMAT}.md`, `build/bench/OTHER_BENCH_SUMMARY.md`,
 `build/bench/COMPARE_pymtl_rtl_factory.md`, `BENCHMARK_PLAN.md`.
 
-## 1. 논문이 보일 주장 (가설)
+## 1. Claims the paper will show (hypotheses)
 
-평가표는 아래 주장을 하나씩 확인하거나 반박하도록 짠다. 통과율 하나로는 H2~H4를 보일 수 없다.
+The evaluation tables are designed to confirm or refute the claims below one by one. A single pass rate cannot show H2~H4.
 
-| ID | 주장 | 확인하는 실험 |
+| ID | Claim | Confirming experiment |
 | --- | --- | --- |
-| H1 | 같은 모델·같은 입력에서 rtl-factory가 기존 엔진보다 기능 통과율이 높다 | 본 결과표 (5절 T1) |
-| H2 | 그 차이는 호출 수가 많아서가 아니라 구조(SPEC·IR·검증·Repair) 덕분이다 | 비용 맞춤 비교 (T2), 구성 요소 제거 (T3) |
-| H3 | 명세가 길고 모호하거나 순차 동작이 복잡할수록 이득이 커진다. 반대로 원문이 구현 수준으로 자세한 계층형 IP에서는 손해가 있다 | 난이도·유형별 분석 (T4) |
-| H4 | 통과율 밖의 이점: 결과마다 SPEC·IR 추적이 남고, 내부 검증 판정이 외부 판정과 맞으며, 합성 가능한 RTL이 나온다 | rtl-factory 고유 지표 (T5) |
+| H1 | With the same model and input, rtl-factory has a higher functional pass rate than existing engines | main result table (T1 of section 5) |
+| H2 | The difference is due to structure (SPEC, IR, verification, Repair), not to more calls | cost matched comparison (T2), component removal (T3) |
+| H3 | The gain grows with longer and more ambiguous specifications or more complex sequential behavior. Conversely there is a loss on hierarchical IPs whose original text is detailed to implementation level | analysis by difficulty and type (T4) |
+| H4 | Benefits outside pass rate: SPEC and IR traceability remain per result, internal verification verdicts match external verdicts, and synthesizable RTL results | rtl-factory specific metrics (T5) |
 
-지금까지 나온 결과로는 H1이 RTLLM(+6%p)에서만 보이고, ChipVerilog에서는 반대다 (haiku 단독 생성 pass@5 17과제 대 파이프라인 12과제).
-H3의 "손해" 쪽은 숨기지 말고 한계로 쓰는 편이 심사에서 유리하다.
+In results so far H1 appears only on RTLLM (+6%p) and is the opposite on ChipVerilog (17 tasks for haiku standalone pass@5 vs 12 for the pipeline).
+For review it is better to write the "loss" side of H3 as a limitation instead of hiding it.
 
-## 2. 벤치마크 구성
+## 2. Benchmark composition
 
-### 2.1 본 평가 (컴파일 + 시뮬레이션 판정)
+### 2.1 Main evaluation (compile + simulation verdict)
 
-| 트랙 | 문제 수 | 채점 | 이 트랙이 보이는 것 | 비고 |
+| Track | Problems | Grading | What this track shows | Note |
 | --- | --- | --- | --- | --- |
-| **CVDP v1.1.0** `cid003` + `cid005` | 150 (결함 2 제외) | 공식 cocotb 하니스 (Docker 없이) | 산업 명세→RTL, 모듈 재사용. **주 변별 트랙** | 정답 RTL 비공개. 헤더 있는 문제 8개뿐이라 HeaderWriter가 필요한데, 모든 엔진에 같은 헤더를 준다 |
-| **RealBench** | 64 (모듈 60, 시스템 4) | 원본 Verilator TB (정답 모델과 비교) | 긴 문서형 명세 + 그림, 시스템 통합. **SPEC 단계 효과가 가장 잘 드러날 트랙** | 암호화 배포라 학습 오염이 가장 적다 |
-| **ChipVerilog-TB** | 12 | 공식 `formal_equivalence.py`의 자체 검사 TB 경로 | 공개 IP(OpenCores) 시뮬레이션 판정 | mips_16 7, fpu 3, cordic, i2c_master_top. 작고 치우쳐서 **보조 트랙**으로 둔다 |
-| **RTLLM 2.0** | 50 | 원본 `testbench.v` (iverilog) | 기초 역량, 회귀 확인 | 포화 (단독 80%). 차이를 주장하는 근거로 쓰지 않는다 |
+| **CVDP v1.1.0** `cid003` + `cid005` | 150 (2 defects excluded) | official cocotb harness (without Docker) | industrial specification → RTL, module reuse. **Main discriminating track** | reference RTL not public. Only 8 problems have headers, so HeaderWriter is needed, and all engines get the same header |
+| **RealBench** | 64 (60 modules, 4 systems) | original Verilator TB (compared with reference model) | long document specifications + figures, system integration. **The track where the SPEC step effect should show best** | distributed encrypted, so least training contamination |
+| **ChipVerilog-TB** | 12 | self-checking TB path of the official `formal_equivalence.py` | simulation verdict on public IP (OpenCores) | mips_16 7, fpu 3, cordic, i2c_master_top. Small and skewed, so kept as **auxiliary track** |
+| **RTLLM 2.0** | 50 | original `testbench.v` (iverilog) | basic ability, regression check | saturated (standalone 80%). Not used as evidence for claiming differences |
 
-합계 276문제. 결과는 트랙별로 따로 보고한다. 문제 수가 달라 합산 평균은 CVDP에 끌려가므로, 합산은 매크로 평균으로 하나만 낸다.
+276 problems in total. Results are reported per track. Since problem counts differ, a pooled mean is dragged by CVDP, so only a single macro average is given.
 
-### 2.2 보조 평가 (등가 판정, 부록)
+### 2.2 Auxiliary evaluation (equivalence verdict, appendix)
 
-| 트랙 | 문제 수 | 채점 | 쓰임 |
+| Track | Problems | Grading | Use |
 | --- | --- | --- | --- |
-| ChipVerilog-EQ | 47 (64 − 결함 5 − TB 12) | 공식 도구 Yosys 등가 | 사이클 정확도까지 보는 엄격한 판정. 계층형 IP(or1200) 결과는 여기에만 있다 |
-| ChipVerilog 논문 프로토콜 | 64 | 공식 도구 | ChipVerilog 논문 표 4와 직접 비교 (이미 수행: 단독 haiku·sonnet 5.5) |
-| RTL-BenchLS 왕복 | 335 | Yosys LEC | 역방향(RTL→SPEC→RTL) 능력. 별도 절 |
+| ChipVerilog-EQ | 47 (64 − 5 defects − 12 TB) | official tool Yosys equivalence | strict verdict down to cycle accuracy. Hierarchical IP (or1200) results are only here |
+| ChipVerilog paper protocol | 64 | official tool | direct comparison with Table 4 of the ChipVerilog paper (already done: standalone haiku and sonnet 5.5) |
+| RTL-BenchLS round trip | 335 | Yosys LEC | reverse (RTL→SPEC→RTL) ability. Separate section |
 
-### 2.3 결함·주의 목록 관리
+### 2.3 Managing the defect and caution list
 
-- 문제별 제외·주의 표시는 `experiments/bench/datasets.json`의 `exclude`·`flagged`만 쓴다. 논문 부록에 그대로 싣는다.
-- ChipVerilog-TB 12문제 목록과 출력만 하는 TB 4문제(IF_stage, mips_16_core_top, register_file, or1200_top)는 `flagged`로 남긴다.
-- 모든 정답(있는 경우)을 후보로 넣어 채점해 보는 자기 채점을 트랙마다 한 번씩 돌리고 결과를 기록한다. ChipVerilog는 이미 했다.
+- Exclusion and caution marks per problem use only `exclude` and `flagged` of `experiments/bench/datasets.json`. They are printed as is in the paper appendix.
+- The list of 12 ChipVerilog-TB problems and the 4 problems with print-only TBs (IF_stage, mips_16_core_top, register_file, or1200_top) are kept as `flagged`.
+- Self-grading that puts all references (where present) as candidates is run once per track and recorded. Already done for ChipVerilog.
 
-## 3. 비교 엔진
+## 3. Compared engines
 
-| 엔진 | 설명 | 역할 |
+| Engine | Description | Role |
 | --- | --- | --- |
-| E0 단독 생성 | 원문 + 헤더 → 모델 1회 호출 (`--mode standalone`) | 기준선 |
-| E0-k 비용 맞춤 단독 | E0을 rtl-factory 문제당 평균 호출 수만큼 독립 샘플링하고 그중 컴파일 통과를 고름 (선택에 채점 TB를 쓰지 않음) | H2: 호출 수 효과 분리 |
-| E1 SPEC 유도 단독 | SpecWriter → 단일 Author가 SV 작성 (pymtl `spec_guided`와 같은 구조) | H2: SPEC 단계만의 효과 |
-| **E2 rtl-factory** | IR 파이프라인 (Architect → Author c0/c1 → Validator → 방출 → Verifier → Repair) | 제안 프레임워크 |
-| E3 ACE-RTL, E4 MAGE, E5 VeriGraphi | pymtl 비교 실험의 외부 엔진 | 기존 연구 비교 |
+| E0 standalone generation | original + header → 1 model call (`--mode standalone`) | baseline |
+| E0-k cost matched standalone | sample E0 independently as many times as rtl-factory's mean calls per problem and pick a compiling one (the grading TB is not used to select) | H2: isolate the call count effect |
+| E1 SPEC guided standalone | SpecWriter → a single Author writes SV (same structure as pymtl `spec_guided`) | H2: effect of the SPEC step alone |
+| **E2 rtl-factory** | IR pipeline (Architect → Author c0/c1 → Validator → emit → Verifier → Repair) | proposed framework |
+| E3 ACE-RTL, E4 MAGE, E5 VeriGraphi | external engines of the pymtl comparison experiment | comparison with prior work |
 
-- **같은 기반 모델:** 모든 엔진을 같은 모델로 돌리는 것이 원칙이다. 주 모델 1개(sonnet 5.5 medium 권장)로 전체를 돌리고, 보조 모델 1개(haiku 5.5)로 CVDP와 RealBench만 반복한다.
-  외부 엔진이 특정 API에 묶여 있으면 모델 어댑터를 붙이고, 못 붙이면 그 엔진은 "원저자 설정" 열로 따로 보고한다.
-- **같은 채점기:** pymtl 비교 실험의 `run_sim.sh`는 관대한 판정(컴파일만으로 PASS, lint로 PASS)이 있어 쓰지 않는다. 모든 엔진의 산출 RTL을 이 저장소의 트랙별 공식 채점기로 다시 채점한다.
-- **같은 입력:** 원문 명세, 헤더, include, 제공 셀만 준다. 변환본이 덧붙인 "추가 엔지니어링 안내"는 넣지 않거나 모든 엔진에 똑같이 넣는다.
+- **Same base model:** in principle all engines run with the same model. One main model (sonnet 5.5 medium recommended) runs everything, and an auxiliary model (haiku 5.5) repeats only CVDP and RealBench.
+  If an external engine is tied to a specific API, attach a model adapter; if not possible, report that engine separately in an "original authors' settings" column.
+- **Same grader:** the `run_sim.sh` of the pymtl comparison experiment has lenient verdicts (PASS on compile only, PASS on lint) and is not used. The output RTL of all engines is regraded with the official per-track grader of this repository.
+- **Same input:** give only the original specification, header, include and provided cells. The "additional engineering guidance" added by converted versions is not included, or included identically for all engines.
 
-## 4. 실행 프로토콜
+## 4. Execution protocol
 
-1. **독립 실행 5회:** 엔진마다 문제당 5회 독립 실행하고, 최종 출력 5개로 syntax/function pass@1·pass@5를 낸다 (ChipVerilog 논문과 같은 비편향 추정식).
-   rtl-factory는 실행 한 번이 최종 출력 하나다. 내부 후보 c0/c1은 따로 집계해 T5에 쓴다.
-2. **채점 TB 비노출:** 본 결과에는 외부 TB 피드백(외부 TB 보정, external_repair, 공식 채점을 E2 판정으로 쓰는 `skip_verifier` 루프)을 쓰지 않는다.
-   외부 TB 보정 결과는 "오라클 피드백" 열로 분리해 부록에 둔다.
-3. **비용 기록:** 문제마다 에이전트 호출 수, 입력·출력 토큰, 벽시계 시간(사용량 한도 대기 제외)을 남긴다. 지금 `bench_result.json`에 호출 수와 분은 있지만 토큰은 없다 (6절 D9).
-4. **채점 환경 고정:** iverilog, Verilator, Yosys, cocotb 버전을 기록한다. ChipVerilog는 공개 도구가 논문 캐시와 판정 로직이 달라서, 기존 엔진 결과도 같은 환경에서 다시 채점해 쓴다 (이미 확인: Yosys 0.62와 0.70의 판정 차이는 없음).
-5. **실패 분류:** 컴파일 실패 / 기능 실패 / SPEC 실패 / 후보 없음 / 채점 도구 오류 / 시간 초과로 나누고, 채점 도구 오류는 엔진 성능에서 빼서 따로 표시한다.
+1. **5 independent runs:** each engine runs 5 independent times per problem and syntax/function pass@1·pass@5 are computed from the 5 final outputs (the same unbiased estimator as the ChipVerilog paper).
+   For rtl-factory one run is one final output. Internal candidates c0/c1 are aggregated separately and used in T5.
+2. **Grading TB not exposed:** main results use no external TB feedback (external TB correction, external_repair, `skip_verifier` loop using official grading as E2 verdict).
+   External TB correction results are kept separately in an "oracle feedback" column in the appendix.
+3. **Cost records:** record agent calls, input/output tokens and wall time (excluding usage limit waits) per problem. `bench_result.json` now has call count and minutes but no tokens (D9 of section 6).
+4. **Fixed grading environment:** record versions of iverilog, Verilator, Yosys, cocotb. For ChipVerilog the published tool's verdict logic differs from the paper cache, so existing engine results are also regraded in the same environment (already confirmed: no verdict difference between Yosys 0.62 and 0.70).
+5. **Failure classification:** split into compile failure / functional failure / SPEC failure / no candidate / grading tool error / timeout; grading tool errors are excluded from engine performance and shown separately.
 
-## 5. 논문 표 구성
+## 5. Paper table layout
 
-| 표 | 내용 |
+| Table | Content |
 | --- | --- |
-| T1 본 결과 | 트랙(4) × 엔진: syntax pass@1·@5, function pass@1·@5 (주 모델) |
-| T2 비용 맞춤 | 같은 호출·토큰 예산에서 E0-k 대 E2. 문제당 평균 비용과 통과율 |
-| T3 구성 요소 제거 | E2에서 하나씩 뺌: SPEC 단계(원문 직접 → IR), Architect 분할, Verifier, Repair, 후보 2개 → 1개, Python 후보. CVDP + RealBench에서 |
-| T4 난이도·유형 | 정답·명세 길이 구간, 하위 모듈 수(0/1/2+), 순차/조합, 트랙별 |
-| T5 rtl-factory 고유 | 내부 Verifier 판정과 외부 판정의 일치율(오탐·미탐), 합성 성공률과 셀 수, SPEC 검토 알람·사람 확인 요청 수, 실패 원인 분포 |
-| 부록 | ChipVerilog 논문 프로토콜 비교, ChipVerilog-EQ, RTL-BenchLS, 오라클 피드백 결과, 데이터 결함 목록 |
+| T1 main results | tracks (4) × engines: syntax pass@1·@5, function pass@1·@5 (main model) |
+| T2 cost matched | E0-k vs E2 at the same call and token budget. Mean cost per problem and pass rate |
+| T3 component removal | remove one at a time from E2: SPEC step (original directly → IR), Architect split, Verifier, Repair, 2 candidates → 1, Python candidate. On CVDP + RealBench |
+| T4 difficulty and type | reference and specification length bins, number of submodules (0/1/2+), sequential/combinational, per track |
+| T5 rtl-factory specific | agreement of internal Verifier verdicts with external verdicts (false positives and misses), synthesis success rate and cell count, SPEC review alarms and human confirmation requests, distribution of failure causes |
+| Appendix | ChipVerilog paper protocol comparison, ChipVerilog-EQ, RTL-BenchLS, oracle feedback results, data defect list |
 
-**통계:** 문제별로 짝지은 McNemar 검정(E2 대 각 엔진), pass@1의 부트스트랩 95% 신뢰 구간. 모델 2개 × 엔진 6개 × 5회라 실행량이 크다. 7절 단계 3에서 주 모델만 먼저 돌린다.
+**Statistics:** paired McNemar test per problem (E2 vs each engine), bootstrap 95% confidence intervals of pass@1. 2 models × 6 engines × 5 runs is a large execution volume. In step 3 of section 7 only the main model is run first.
 
-**오염:** ChipVerilog(OpenCores)는 원본을 외운 흔적이 있다 (fpu_round 통과 코드가 원본과 문장 순서까지 같음). 원본 일치도(토큰 n-gram 겹침)를 통과 후보마다 재서 부록에 싣는다.
+**Contamination:** ChipVerilog (OpenCores) shows traces of memorized originals (the passing fpu_round code matches the original down to statement order). Original similarity (token n-gram overlap) is measured per passing candidate and put in the appendix.
 
-## 6. 하네스 결함 수정 계획
+## 6. Harness defect fix plan
 
-11-07~09 ChipVerilog 64과제 실행에서 나온 결함과 그 뒤 확인된 것들. 상태는 2026-11-16 코드 기준이다.
+Defects found in the 11-07~09 ChipVerilog 64 task run and confirmed afterwards. State is as of the 2026-11-16 code.
 
-| ID | 결함 | 영향 (근거 실행) | 상태 | 할 일 | 완료 확인 |
+| ID | Defect | Impact (basis run) | State | To do | Completion check |
 | --- | --- | --- | --- | --- | --- |
-| D1 | 재사용 셀과 같은 이름 모듈이 후보 파일에 중복 정의되어 컴파일 실패 | ChipVerilog cross_module 8과제 | **코드 반영됨** (`dedupe_modules`를 ChipVerilog·RealBench·CVDP 채점이 씀) | 저장된 8과제 후보를 다시 채점만 해서 확인. 회귀 시험 추가 | 8과제 모두 compile_fail이 아님 |
-| D2 | 방출 RTL의 메모리 배열이 Yosys `$mem_v2`가 되어 공식 등가 검사가 오류 | ChipVerilog 12과제 (EQ 트랙만 해당) | 미해결 | 방출기에 "작은 배열을 레지스터로 펼침" 옵션을 두고 EQ 트랙에서만 켠다. 대안으로 모든 엔진 후보에 같은 `memory_map` 전처리를 하고 부록에 명시한다. 본 평가(TB 트랙)는 영향 없음 | 12과제 후보를 다시 채점해 equivalence_error 0 |
-| D3 | external 모듈을 방출하려다 검증 중단 | if_stage 1과제 (보류) | **코드 반영됨** (verify가 external은 rtl_files를 참조) | if_stage 재실행 | 방출 오류 없이 채점까지 감 |
-| D4 | 헤더 추출 실패로 SPEC 실패 | fpu(셀 재정의), i2c_master_bit_ctrl(동기·비동기 리셋 혼재), or1200_top(식별자) 3과제 | 미확인 | 세 과제를 현재 코드로 SPEC 단계만 실행 (`--mode spec`). 남는 실패는 헤더 추출기 수정 또는 `flagged` 처리 | SPEC 게이트 통과 |
-| D5 | 후보 없음 (Author/Repair가 IR을 못 만듦) | 6과제 (i2c 2, mips 2, or1200 2) | 원인 미분석 | 작업 로그에서 Validator 거절 사유를 분류해, 하네스 문제(입력 누락, 셀 연결)와 모델 실패를 나눈다 | 원인표 작성, 하네스 원인은 수정 |
-| D6 | 출력만 하는 TB를 판정 근거로 셈 | ChipVerilog TB 16 → 실제 판정 가능 12 | 미해결 | `chipverilog_tb_files`에 공식 도구의 `tb_is_self_checking` 판정을 적용해 SPEC 보정·Repair 근거에서 뺀다 | 시험: 4개 TB가 제외됨 |
-| D7 | 고칠 수 없는 실패(채점 도구 오류, 중복 정의)도 Repair에 넣어 호출 낭비 | 11-09 실행 20과제가 Repair 상한까지 소모 | 미해결 | 외부 판정 결과를 "후보 결함 / 채점 환경 결함"으로 분류해 후자는 Repair하지 않고 리뷰로 남긴다 | 채점 오류 후보의 Repair 호출 0 |
-| D8 | ChipVerilog 입력이 pymtl 변환본(원문 + 추가 안내) | 단독 생성과 입력이 달라 비교 불가 | 미해결 | ChipVerilog 로더에 원문 `description.txt` 입력 모드를 추가하고 논문 실험에서는 그것만 쓴다 | 같은 과제에서 E0과 E2의 입력 텍스트가 같음 |
-| D9 | 토큰 사용량을 기록하지 않음 | T2 비용 비교 불가 | 미해결 | 에이전트 실행 결과에서 입력·출력 토큰을 모아 `bench_result.json`에 합산 | 요약표에 토큰 열 |
-| D10 | 외부 엔진 결과를 관대한 채점(`run_sim.sh`)으로 판정 | pymtl 비교 28과제: 27 → 20 등 부풀려짐 | 확인됨 | 외부 엔진 산출물을 트랙별 공식 채점기로 다시 채점하는 스크립트 | 모든 엔진이 같은 채점 함수 사용 |
-| D11 | 원문 보존 보상·SPEC 읽기 안내 이전 결과만 있음 | ChipVerilog 64과제 결과가 11-14 개선 전 | 코드 반영됨, 재실행 안 됨 | D1~D8 반영 뒤 한 번에 재실행 | – |
+| D1 | a module with the same name as a reusable cell is defined twice in the candidate file and compile fails | 8 ChipVerilog cross_module tasks | **in code** (`dedupe_modules` used by ChipVerilog, RealBench, CVDP grading) | confirm by only regrading the saved candidates of the 8 tasks. Add a regression test | none of the 8 tasks is compile_fail |
+| D2 | memory arrays of emitted RTL become Yosys `$mem_v2` and the official equivalence check errors | 12 ChipVerilog tasks (EQ track only) | open | add an emitter option "expand small arrays into registers" and turn it on only in the EQ track. Alternatively apply the same `memory_map` preprocessing to all engine candidates and state it in the appendix. Main evaluation (TB track) unaffected | regrading the 12 task candidates gives 0 equivalence_error |
+| D3 | trying to emit an external module aborts verification | 1 task if_stage (held) | **in code** (verify refers to rtl_files for external) | rerun if_stage | reaches grading without emit error |
+| D4 | SPEC failure due to header extraction failure | 3 tasks fpu (cell redefinition), i2c_master_bit_ctrl (mixed synchronous and asynchronous reset), or1200_top (identifier) | unconfirmed | run only the SPEC step of the three tasks with current code (`--mode spec`). Remaining failures: fix header extractor or mark `flagged` | SPEC gate passes |
+| D5 | no candidate (Author/Repair cannot make IR) | 6 tasks (2 i2c, 2 mips, 2 or1200) | cause not analyzed | classify Validator rejection reasons from task logs and split harness problems (missing input, cell connection) from model failures | write a cause table, fix harness causes |
+| D6 | print-only TBs counted as verdict basis | ChipVerilog 16 TB → 12 actually judgeable | open | apply the official tool's `tb_is_self_checking` verdict to `chipverilog_tb_files` and remove from SPEC correction and Repair basis | test: 4 TBs excluded |
+| D7 | unfixable failures (grading tool errors, duplicate definitions) are also given to Repair, wasting calls | in the 11-09 run 20 tasks used up to the Repair limit | open | classify external verdict results into "candidate defect / grading environment defect" and do not Repair the latter but leave as review | 0 Repair calls for grading error candidates |
+| D8 | ChipVerilog input is the pymtl converted version (original + additional guidance) | not comparable because input differs from standalone generation | open | add an original `description.txt` input mode to the ChipVerilog loader and use only that in the paper experiment | E0 and E2 input text identical on the same task |
+| D9 | token usage not recorded | T2 cost comparison impossible | open | collect input/output tokens from agent run results and sum into `bench_result.json` | token column in summary table |
+| D10 | external engine results judged by lenient grading (`run_sim.sh`) | inflated, e.g. 27 → 20 on 28 pymtl comparison tasks | confirmed | script to regrade external engine outputs with the official per-track grader | all engines use the same grading function |
+| D11 | only results from before the original preservation compensation and SPEC reading guide | ChipVerilog 64 task results predate the 11-14 improvements | in code, not rerun | rerun once after reflecting D1~D8 | – |
 
-### 6.1 1단계 진행 결과 (2026-11-16)
+### 6.1 Step 1 results (2026-11-16)
 
-| ID | 결과 |
+| ID | Result |
 | --- | --- |
-| D1 | 확인함. 11-09 실행의 8과제 15후보를 지금 채점기로 다시 채점: 컴파일 실패 15 → 1 (남은 1개는 후보 결함, dmmu_top c0). 그러나 9개가 `equivalence_error`·`equivalence_timeout`으로 바뀌어 **D2가 다음 병목**이다 |
-| D2 | 미착수. 위 재채점으로 영향이 커진 것을 확인 (cross_module 후보 15개 중 9개) |
-| D3 | 코드 반영 확인. if_stage 헤더 추출 정상. 재실행은 2단계 파일럿에서 |
-| D4 | fpu: 제공 셀(fpu_div.v 포트 재선언)만 slang이 거부하면 셀 없이 헤더를 추출하도록 수정. i2c_master_bit_ctrl: D12로 해결. or1200_top: 원본 description.txt가 선언 안 된 파라미터 `ppic_ints`를 포트 폭에 써서 데이터셋 결함으로 `flagged.header_defect`에 기록 |
-| D5 | 원인 분류: i2c 2 = 헤더 변환 결함(D12, 수정), ex_stage = 재사용 셀 연결(현재 코드에서 셀을 external로 바꿈, 재실행 확인 필요), data_mem = IR이 비동기 읽기 메모리를 표현 못함(V8, 파이프라인 한계), or1200_immu_top = Author 실패(모델), or1200_iwb_biu = 다중 클럭 wire 도메인 판정(V8, 파이프라인 한계) |
-| D6 | 완료. 공식 도구와 같은 자체 검사 판정. 64과제 중 12과제만 TB 근거 |
-| D7 | 완료. 공식 판정이 `equivalence_error`·`equivalence_timeout`·`reference_fail`·도구 오류면 Repair하지 않고 `GRADER_DEFECT` 리뷰로 멈춤 |
-| D8 | 완료. `run_bench --prompt-source raw`면 원본 description.txt만 입력 |
-| D9 | 완료. claude 에이전트 설정에 JSON 출력을 켜고 토큰·비용을 작업 기록과 `bench_result.tokens`, `summary.json`의 `tokens_total`에 합산 |
-| D12 (신규) | pymtl 변환본 헤더가 i2c 3과제에서 원문과 다름 (포트 누락, 산문 단어를 포트로 씀). 원본 선언 + 포트 설명 절로 헤더를 다시 만듦. 같은 과제에서 16비트 `clk_cnt`를 클럭으로, 동기 `rst`를 도메인 리셋으로 잡던 것도 고침 (여러 비트 포트는 클럭 아님, 포트 설명 줄의 동기/비동기 우선, 클럭 하나에 리셋이 여럿이면 비동기 리셋을 도메인 리셋으로). RTLLM 50, ChipVerilog 64, RealBench 64 헤더 추출 결과를 이전 코드와 비교해 의도한 4과제 외 변화 없음 |
-| D13 (신규) | 원본 TB가 계층 경로로 내부 이름을 읽음 (`uut.dmem.ram`, `uut.reg_array`, `uut.pc`). SPEC 읽기 안내, Architect, Author 지침을 "원문 이름 그대로"로 바꾸고, 원문의 "instantiated as X"를 `notes.named_instances`로 SPEC 9절에 옮기게 함 |
-| D14 (신규) | 헤더의 `define을 rtl-factory 방출 단계에서 Block Top 파일 끝에 넣음 (채점기는 후보를 고치지 않음). 처음 본 cordic TB 컴파일 실패는 셀 없이 다시 채점한 탓이었고, 지금 코드는 셀이 같은 매크로를 정의해 원래도 통과한다. 방출 RTL이 스스로 완결되도록 남김 |
+| D1 | confirmed. Regrading 15 candidates of 8 tasks of the 11-09 run with the current grader: compile failures 15 → 1 (the remaining one is a candidate defect, dmmu_top c0). But 9 changed to `equivalence_error`/`equivalence_timeout`, so **D2 is the next bottleneck** |
+| D2 | not started. The regrading above confirms the impact has grown (9 of 15 cross_module candidates) |
+| D3 | confirmed in code. if_stage header extraction normal. Rerun in the step 2 pilot |
+| D4 | fpu: if slang rejects only the provided cell (port redeclaration in fpu_div.v), fixed to extract the header without the cell. i2c_master_bit_ctrl: solved by D12. or1200_top: the original description.txt uses the undeclared parameter `ppic_ints` in a port width, recorded as a dataset defect in `flagged.header_defect` |
+| D5 | cause classification: 2 i2c = header conversion defect (D12, fixed), ex_stage = reusable cell connection (current code changes cells to external, needs rerun), data_mem = IR cannot express asynchronous read memory (V8, pipeline limit), or1200_immu_top = Author failure (model), or1200_iwb_biu = multi-clock wire domain verdict (V8, pipeline limit) |
+| D6 | done. Same self-check verdict as the official tool. Only 12 of 64 tasks have TB basis |
+| D7 | done. If the official verdict is `equivalence_error`, `equivalence_timeout`, `reference_fail` or a tool error, no Repair; stop with a `GRADER_DEFECT` review |
+| D8 | done. `run_bench --prompt-source raw` inputs only the original description.txt |
+| D9 | done. Turned on JSON output in the claude agent settings and summed tokens and cost into task records, `bench_result.tokens` and `tokens_total` of `summary.json` |
+| D12 (new) | pymtl converted headers differ from the original in 3 i2c tasks (missing ports, prose words used as ports). Headers rebuilt from original declarations + port description section. On the same tasks also fixed taking the 16-bit `clk_cnt` as a clock and the synchronous `rst` as a domain reset (multi-bit ports are not clocks, synchronous/asynchronous of the port description line takes priority, with several resets on one clock the asynchronous one is the domain reset). Header extraction results of 50 RTLLM, 64 ChipVerilog, 64 RealBench compared with previous code: no change except the intended 4 tasks |
+| D13 (new) | original TBs read internal names by hierarchical path (`uut.dmem.ram`, `uut.reg_array`, `uut.pc`). Changed the SPEC reading guide, Architect and Author guidelines to "use the original names as is", and had "instantiated as X" of the original moved to `notes.named_instances` in SPEC section 9 |
+| D14 (new) | header `define put at the end of the Block Top file in the rtl-factory emission step (the grader does not edit candidates). The cordic TB compile failure first seen was due to regrading without cells; with current code the cells define the same macros so it passed originally too. Kept so that emitted RTL is self-complete |
 
-공정성 관련으로, pymtl에서 지적된 "정답 RTL에서 클럭·리셋 힌트 추출"은 이 저장소에 이미 없다 (확인함).
+On fairness, the "clock and reset hint extraction from reference RTL" pointed out in pymtl is already absent from this repository (confirmed).
 
-### 6.2 2차 수정 계획 (2026-11-17, `build/bench/CHIPVERILOG_IMPROVEMENTS.md` 검토 반영)
+### 6.2 Second fix plan (2026-11-17, reflecting the review of `build/bench/CHIPVERILOG_IMPROVEMENTS.md`)
 
-근거: pymtl의 ChipVerilog 실행(gemini-3.8-flash-low, `--skip-verifier --include-defects`, 64과제 중 18과제 완료).
-이 실행은 공식 채점을 Repair 판정에 쓰는 정답 피드백 조건이고, pymtl 코드가 이 저장소보다 뒤처져 있다.
-그래서 결함마다 이 저장소의 지금 코드로 다시 확인한 뒤 고친다. 원칙은 6절과 같다: 특정 벤치마크·문제에 맞춘 규칙은 넣지 않고,
-채점기는 후보를 고치지 않으며, 정답에서 나온 정보는 본 결과의 생성 루프에 넣지 않는다.
+Basis: pymtl's ChipVerilog run (gemini-3.8-flash-low, `--skip-verifier --include-defects`, 18 of 64 tasks done).
+That run is a reference feedback condition using official grading as Repair verdict, and the pymtl code lags this repository.
+So each defect is rechecked with the current code of this repository before fixing. The principles are as in section 6: no rules tailored to a specific benchmark or problem,
+the grader does not edit candidates, and information from references does not enter the generation loop of main results.
 
-| ID | 결함 | 이 저장소 확인 결과 | 수정 | 하지 않는 것 | 완료 확인 |
+| ID | Defect | Check in this repository | Fix | Not done | Completion check |
 | --- | --- | --- | --- | --- | --- |
-| E1 | 외부 셀에만 `` `timescale ``이 있으면 내부 스텁 셀·방출 RTL과 섞일 때 Verilator `TIMESCALEMOD`가 `-Wall`로 실패 (pymtl fpu c1 번역기 검사) | 재현 대상. lint는 `-Wall`이고 timescale 기본값 옵션이 없다 | `pipeline/verify/run.py`의 lint·시뮬레이션 빌드와 `pyequiv` 빌드 인자에 `--timescale 1ns/1ps`(timescale 없는 모듈의 기본값)를 준다. 셀이 정한 timescale은 그대로 둔다 | `-Wno-TIMESCALEMOD` 같은 경고 예외 (lint 원칙: waiver 없음), 방출기의 `` `timescale `` 강제 삽입 | timescale 있는 셀 + 스텁 셀 + 방출 RTL 조합의 lint·pyequiv 시험 통과 |
-| E2 | 헤더가 쓰는 매크로가 제공 셀의 `` `include ``에만 있으면 헤더 추출 실패 (pymtl if_stage `PC_WIDTH`) | **이미 통과**: 셀을 헤더보다 먼저 컴파일해 셀의 include가 매크로를 정의한다. 다만 6.1 D4의 "셀이 거부되면 셀 없이 재추출" 경로에서는 매크로가 사라진다 | `extract_header_l1`이 헤더가 매크로를 참조하면 셀 파일의 `` `include `` 줄 중 헤더에 없는 것을 헤더 앞에 보충한다 (timescale 보충과 같은 방식). 재추출 경로도 같은 헤더를 쓴다 | 정답 디렉터리의 include 사용 | if_stage를 셀 없이 추출해도 포트 5개. RTLLM·ChipVerilog·RealBench 헤더 추출 결과가 이전과 같음 (6.1 D12와 같은 비교) |
-| E3 | Architect가 외부 셀을 Block Top에 두고 제어 모듈과의 배선을 빠뜨림. 셀 출력이 아무 데도 안 이어짐 (pymtl fpu) | 재현 확인 필요 (11-09 이 저장소 실행에서 fpu는 헤더 단계에서 멈춤, 6.1 D4로 해결) | Architect 종료 검사(`architect.check`)에 정적 규칙 추가: Block Top 아래 `external` 인스턴스의 출력 포트가 전부 미연결이거나, 셀 출력이 어떤 모듈 입력·Block Top 출력에도 닿지 않으면 거부하고 이유를 돌려준다. 작업 지침에 "외부 셀 출력은 결과를 쓰는 모듈 입력이나 Block Top 출력으로 잇는다"를 넣는다 | 셀 이름·과제 이름을 지침에 넣기 | 배선이 빠진 Block Top IR을 거부하는 시험, 정상 IR은 통과 |
-| E4 | Architect가 단일 파이프라인 산술기를 두 모듈로 나누면서 레지스터 단 위치가 SPEC과 어긋남 (pymtl fpu_sub) | 재현 확인 필요 | 분할 자체를 막지 않고 계약으로 검사한다: Architect `contracts`의 단 배분(모듈별 지연)의 합이 SPEC 6절 지연과 같아야 하고, 경계 신호에 SPEC에 없는 레지스터 단을 두지 않는다. 합이 다르면 Architect 게이트에서 거부한다. 지침에 "모듈 경계로 SPEC의 단 수를 바꾸지 않는다"를 넣는다 (SPEC 읽기 안내 Architect 항목에 이미 있는 원칙을 검사로 바꿈) | `standalone`이면 하위 모듈 1개로 제한 (ChipVerilog 분류에 묶인 규칙이고 계층 분해 주장과 충돌) | 6절 지연 2인 SPEC에 단 합 3인 분할을 거부하는 시험 |
-| E5 | 지연을 간접적으로만 말하는 원문에서 SpecWriter가 6절 지연을 1로 고정, 등가 채점에서 실패 (pymtl fpu_exceptions, fpu_round) | 같은 경향이 11-09 실행에도 있음 (fpu_exceptions 정답 1단, 생성 3단) | **피드백 없는 쪽에서 보강한다**: `stage_depth_hint`를 원문의 단 서술(단 번호 레지스터, "registered on the next cycle", "N-cycle latency", 단계별 처리 순서)에서 더 넓게 추정하고, 추정한 지연은 10절 [LESSON]에 근거와 함께 남긴다. SpecWriter 검사에 "원문이 레지스터 단을 서술했는데 6절 지연이 '구현에 따름'이거나 서술보다 작음"을 경고로 추가한다 | 등가 실패·증명 안 된 출력·Repair의 INTERFACE_CHANGE 진단으로 SPEC을 고치는 루프를 본 결과에 넣기 (정답 RTL과 비교해 얻은 정보라 정답 피드백이다). 넣으려면 "정답 피드백" 부록 조건으로만 돌린다 | 원문 단 서술 예시별 힌트 시험. ChipVerilog fpu 계열 SPEC의 6절 지연을 원문과 대조한 표 |
-| E6 | 공식 도구의 등가 검사 120초 시간 초과 (pymtl fpu_add) | 6.1 D7로 이제 Repair하지 않고 채점 결함으로 멈춘다 | 결과 집계에서 `equivalence_timeout`을 채점 결함 열로 따로 센다 (모든 엔진 공통) | 공식 도구 시간 제한 변경 (논문 채점 조건과 달라짐) | 요약표에 채점 결함 수 열 |
-| E7 | pymtl이 이 저장소의 수정을 갖고 있지 않음 (i2c 헤더, `clk_cnt` 클럭 오판 등) | 확인함 | 커밋 fee1140 전체와 E1~E6을 pymtl `src/rtl_factory/`에 동기화한다. 동기화 뒤 두 저장소의 `pipeline/`, `experiments/bench/` 차이가 pymtl 감싸기 계층 외에 없는지 비교한다. 에이전트 타임아웃은 기본 1500초를 쓴다 | pymtl 실험 설정의 900초 타임아웃을 결과 해석에 섞기 | 두 저장소 diff가 알려진 감싸기 계층만 남음 |
+| E1 | if only external cells have `` `timescale ``, mixing with internal stub cells and emitted RTL fails Verilator `TIMESCALEMOD` under `-Wall` (pymtl fpu c1 translator check) | to reproduce. Lint is `-Wall` with no default timescale option | give `--timescale 1ns/1ps` (default for modules without timescale) to the lint and simulation builds of `pipeline/verify/run.py` and the `pyequiv` build arguments. Timescales set by cells are kept | warning exceptions such as `-Wno-TIMESCALEMOD` (lint principle: no waivers), forced `` `timescale `` insertion by the emitter | lint and pyequiv test passes for the combination of cell with timescale + stub cells + emitted RTL |
+| E2 | if a macro used by the header exists only in the `` `include `` of a provided cell, header extraction fails (pymtl if_stage `PC_WIDTH`) | **already passes**: cells compile before the header so the cell's include defines the macro. But on the "re-extract without cells if cell rejected" path of D4 in 6.1 the macro disappears | when the header refers to a macro, `extract_header_l1` supplements in front of the header the `` `include `` lines of cell files not in the header (same way as the timescale supplement). The re-extraction path uses the same header | use of include from the reference directory | extracting if_stage without cells also gives 5 ports. RTLLM, ChipVerilog, RealBench header extraction results unchanged (same comparison as D12 of 6.1) |
+| E3 | Architect puts external cells in Block Top and omits wiring to the control module. Cell outputs connect nowhere (pymtl fpu) | needs reproduction (in the 11-09 run of this repository fpu stopped at the header step, solved by D4 of 6.1) | add a static rule to the Architect exit check (`architect.check`): reject and return the reason if all output ports of an `external` instance under Block Top are unconnected, or if a cell output reaches no module input or Block Top output. Put into the task guideline "connect external cell outputs to the module inputs that use the result or to Block Top outputs" | putting cell or task names into the guideline | test rejecting a Block Top IR with missing wiring; normal IR passes |
+| E4 | Architect splits a single pipeline arithmetic unit into two modules and register stage positions diverge from the SPEC (pymtl fpu_sub) | needs reproduction | do not block splitting itself; check by contract: the sum of the stage allocation (per module latency) of Architect `contracts` must equal the latency of SPEC section 6, and no register stage absent from the SPEC is placed on boundary signals. If the sum differs, reject at the Architect gate. Put into the guideline "do not change the SPEC's stage count by module boundaries" (turning the principle already in the Architect item of the SPEC reading guide into a check) | limiting to 1 submodule when `standalone` (a rule tied to ChipVerilog classification that conflicts with the hierarchy decomposition claim) | test rejecting a split with stage sum 3 for a SPEC with section 6 latency 2 |
+| E5 | for originals that only indirectly state latency, SpecWriter fixes section 6 latency to 1 and fails equivalence grading (pymtl fpu_exceptions, fpu_round) | the same tendency in the 11-09 run (fpu_exceptions reference 1 stage, generated 3) | **reinforce on the side without feedback**: estimate `stage_depth_hint` more widely from stage descriptions of the original (stage numbered registers, "registered on the next cycle", "N-cycle latency", staged processing order), and leave the estimated latency in section 10 [LESSON] with its basis. Add a warning to the SpecWriter check "the original describes register stages but section 6 latency is 'implementation dependent' or smaller than described" | putting into main results a loop that fixes the SPEC from equivalence failures, unproven outputs or Repair's INTERFACE_CHANGE diagnosis (it is information obtained by comparison with reference RTL, hence reference feedback). If included, run only as the "reference feedback" appendix condition | hint test per example of original stage descriptions. Table comparing section 6 latency of ChipVerilog fpu family SPECs with the original |
+| E6 | 120 s timeout of the official tool's equivalence check (pymtl fpu_add) | with D7 of 6.1 no longer Repairs; stops as grading defect | count `equivalence_timeout` separately in the grading defect column in result aggregation (common to all engines) | changing the official tool time limit (differs from paper grading conditions) | grading defect count column in summary table |
+| E7 | pymtl lacks the fixes of this repository (i2c header, `clk_cnt` clock misjudgment etc.) | confirmed | sync all of commit fee1140 and E1~E6 into pymtl `src/rtl_factory/`. After syncing compare that there is no difference in `pipeline/`, `experiments/bench/` between the two repositories other than the pymtl wrapping layer. Use the default agent timeout of 1500 s | mixing the 900 s timeout of pymtl experiment settings into result interpretation | diff of the two repositories has only the known wrapping layer |
 
-순서: E1·E2(작고 독립) → E3·E4(Architect 게이트, 시험 먼저) → E5(SpecWriter 힌트) → E6(집계) → E7(동기화) → pymtl에서 ChipVerilog를
-`--prompt-source raw`와 내부 Verifier 조건(정답 피드백 없음)으로 다시 실행해 E3~E5 효과 확인. 에이전트 호출이 드는 것은 마지막 단계뿐이다.
+Order: E1·E2 (small and independent) → E3·E4 (Architect gate, tests first) → E5 (SpecWriter hint) → E6 (aggregation) → E7 (sync) → rerun ChipVerilog in pymtl with
+`--prompt-source raw` and internal Verifier condition (no reference feedback) to confirm the effect of E3~E5. Only the last step costs agent calls.
 
-#### 6.2 진행 결과 (2026-11-17, 이 저장소)
+#### 6.2 Results (2026-11-17, this repository)
 
-| ID | 결과 |
+| ID | Result |
 | --- | --- |
-| E1 | 재현 후 수정. 일부 파일에만 `` `timescale ``이 있으면 그 값을 lint·시뮬레이션·번역기 검사 빌드의 `--timescale` 기본값으로 준다 (`verify.run.mixed_timescale`). 모두 있거나 모두 없으면 지금과 같다. 경고 예외는 쓰지 않음 |
-| E2 | 헤더가 매크로를 쓰면 셀의 찾을 수 있는 `` `include `` 줄을 헤더 앞에 둔다. if_stage는 셀 없이도 같은 포트. 세 벤치 헤더 추출 결과는 or1200_top(이미 결함 표시) 오류 줄 번호만 바뀜 |
-| E3 | Architect 검사 `dangling_instances`: 출력이 하나도 이어지지 않은 인스턴스를 거부. 작업 지침에 배선 규칙 추가 |
-| E4 | Architect 검사 `stage_budget_errors`: SPEC 6절이 고정 지연 N을 정하고 하위 모듈끼리 연결이 있으면 `contracts.json`의 `stage_budget` 합이 N이어야 한다. 기존 ChipVerilog·RTLLM SPEC 114개는 6절이 지연을 하나로 정하지 않아 이 검사가 켜지지 않음 (오거부 없음) |
-| E5 | `latency_hint`: 고정 지연 문구 또는 레지스터의 Stage-N 표기로 최소 단 수를 추정 (fpu_exceptions 3, fpu_mul 9, fpu_addsub_pipeline 22, fpu_mul_pipeline 21, or1200_mult_mac 3). 정답 확인 결과 하한이 맞음 (fpu_exceptions 정답은 out_0~out_2 + out = 4단). SpecWriter 첫 작성 검사 `LATENCY_HINT`는 6절이 지연을 정하지 않거나 하한보다 작을 때만 다시 쓰게 한다 (값 강제 없음) |
-| E6 | `summary.json` `counts.grader_defect_items`와 요약표 줄 추가 |
-| E7 | pymtl `src/rtl_factory/`에 `pipeline/`, `experiments/bench/`(→ `bench/`), `docs/`, `config/` 동기화 (18개 파일). 마지막 동기화(d53a5e5) 이후 pymtl 고유 수정은 `bench/run_bench.py`의 경로 설정뿐이라 그대로 유지. 동기화 뒤 차이는 그 파일뿐. pymtl에서 ChipVerilog 원문 입력·자체 검사 TB 12개·i2c 헤더 복원·리셋 판정 동작 확인. pymtl 커밋은 하지 않음 |
+| E1 | reproduced then fixed. If only some files have `` `timescale ``, its value is given as the `--timescale` default of lint, simulation and translator check builds (`verify.run.mixed_timescale`). If all or none have it, as before. No warning exceptions |
+| E2 | if the header uses a macro, the findable `` `include `` lines of cells are placed before the header. if_stage gives the same ports without cells. Header extraction results of the three benches: only the error line number of or1200_top (already marked defective) changed |
+| E3 | Architect check `dangling_instances`: rejects an instance with no output connected. Wiring rule added to the task guideline |
+| E4 | Architect check `stage_budget_errors`: if SPEC section 6 sets a fixed latency N and there are connections between submodules, the `stage_budget` sum of `contracts.json` must be N. The existing 114 ChipVerilog and RTLLM SPECs do not fix a single latency in section 6, so the check is not turned on (no false rejection) |
+| E5 | `latency_hint`: estimates the minimum stage count from fixed latency phrases or Stage-N notation of registers (fpu_exceptions 3, fpu_mul 9, fpu_addsub_pipeline 22, fpu_mul_pipeline 21, or1200_mult_mac 3). Checking the references the lower bound is right (fpu_exceptions reference is out_0~out_2 + out = 4 stages). The SpecWriter first writing check `LATENCY_HINT` asks for a rewrite only if section 6 does not fix the latency or it is below the lower bound (no value forced) |
+| E6 | added `counts.grader_defect_items` of `summary.json` and a summary table line |
+| E7 | synced `pipeline/`, `experiments/bench/` (→ `bench/`), `docs/`, `config/` into pymtl `src/rtl_factory/` (18 files). Since the last sync (d53a5e5) the only pymtl specific edit is the path setting of `bench/run_bench.py`, kept as is. After syncing only that file differs. Confirmed in pymtl ChipVerilog original input, 12 self-checking TBs, i2c header restoration and reset verdict behavior. Not committed to pymtl |
 
-## 7. 일정 (순서와 완료 기준)
+## 7. Schedule (order and completion criteria)
 
-| 단계 | 작업 | 완료 기준 | 예상 비용 |
+| Step | Work | Completion criteria | Expected cost |
 | --- | --- | --- | --- |
-| 1 | 결함 수정 D1·D3 확인, D6·D7·D8·D9 구현, 회귀 시험 | 시험 통과, D1·D3 재채점 확인 | 에이전트 호출 거의 없음 |
-| 2 | 자기 채점 (CVDP는 정답이 없어 생략) + 파일럿: 트랙마다 5문제 × E0·E2 1회 | 채점 경로가 엔진 모두에서 끝까지 돎 | 소량 |
-| 3 | 주 모델로 T1 (E0, E1, E2 × 276문제 × 5회) | T1 표 완성 | 가장 큼. E2만 문제당 약 10호출 × 5회 |
-| 4 | 외부 엔진 E3~E5 실행과 공식 채점기 재채점 | T1에 외부 엔진 열 추가 | pymtl 환경 |
-| 5 | T2 비용 맞춤 (E0-k), T3 제거 실험 (CVDP + RealBench, 1회씩부터) | T2·T3 표 | 중간 |
-| 6 | T4·T5 분석, 통계 검정, 부록 (EQ 트랙, D2 반영 뒤) | 논문 표 전체 | 분석 위주 |
+| 1 | confirm defect fixes D1·D3, implement D6·D7·D8·D9, regression tests | tests pass, D1·D3 regrading confirmed | almost no agent calls |
+| 2 | self-grading (CVDP omitted as it has no references) + pilot: 5 problems per track × E0·E2 once | grading path runs to the end for all engines | small |
+| 3 | T1 with the main model (E0, E1, E2 × 276 problems × 5 runs) | T1 table complete | the largest. E2 alone about 10 calls per problem × 5 runs |
+| 4 | run external engines E3~E5 and regrade with official graders | external engine columns added to T1 | pymtl environment |
+| 5 | T2 cost matched (E0-k), T3 removal experiment (CVDP + RealBench, from 1 run each) | T2·T3 tables | medium |
+| 6 | T4·T5 analysis, statistical tests, appendix (EQ track, after D2) | all paper tables | mostly analysis |
 
-단계 3의 사용량을 줄이려면 E2의 5회 반복을 CVDP + RealBench에서 먼저 하고, RTLLM과 ChipVerilog-TB는 3회로 시작해 차이가 애매한 경우만 늘린다.
+To reduce step 3 usage, do E2's 5 repetitions first on CVDP + RealBench, start RTLLM and ChipVerilog-TB at 3 and increase only where the difference is unclear.
 
-## 8. 결정이 필요한 것
+## 8. Decisions needed
 
-1. 주 모델 (sonnet 5.5 medium 권장)과 보조 모델.
-2. 외부 엔진(ACE-RTL, MAGE, VeriGraphi)을 같은 모델로 돌릴 수 있는지. pymtl 환경의 어댑터 확인이 필요하다.
-3. ChipVerilog-EQ를 본문에 넣을지 부록으로 둘지. D2 해결 여부에 달려 있다.
+1. Main model (sonnet 5.5 medium recommended) and auxiliary model.
+2. Whether external engines (ACE-RTL, MAGE, VeriGraphi) can run with the same model. Checking adapters in the pymtl environment is needed.
+3. Whether to put ChipVerilog-EQ in the body or the appendix. Depends on whether D2 is solved.

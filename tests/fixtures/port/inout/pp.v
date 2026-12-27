@@ -1,4 +1,4 @@
-// P11 시험용 원본: 하위 모듈 안에서 push-pull로 구동하는 4비트 패드
+// P11 test original: a 4-bit pad driven push-pull inside a child module
 module pp_core (
     input  wire       clk,
     input  wire       rst_n,

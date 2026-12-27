@@ -1,4 +1,4 @@
-"""SPEC 단계 검사 결과의 공통 형식. 검토 항목(review item)으로 모아 사람에게 보인다."""
+"""Common format of SPEC stage check results. Collected as review items (review item) and shown to people."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
@@ -6,9 +6,9 @@ from dataclasses import asdict, dataclass
 
 @dataclass(frozen=True)
 class SpecIssue:
-    code: str               # 예: REG_OVERLAP, SEC_MISSING, PORT_UNREFERENCED
+    code: str               # e.g. REG_OVERLAP, SEC_MISSING, PORT_UNREFERENCED
     severity: str           # error | warning | info | question
-    where: str              # "spec.md:123", "registers.csv:7", "ports/cmd" 등
+    where: str              # "spec.md:123", "registers.csv:7", "ports/cmd", etc.
     message: str
     source: str = "tool"    # tool | llm | open_question
 

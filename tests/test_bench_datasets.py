@@ -1,4 +1,4 @@
-"""평가 데이터셋 4종(RTLLM, ChipVerilog, RealBench, CVDP) 준비 시험: 로더, 채점기, 헤더 작성, 그림 첨부, 구성 매크로 규칙, 결함 제외."""
+"""Preparation tests of the 4 evaluation datasets (RTLLM, ChipVerilog, RealBench, CVDP): loader, grader, header writing, figure attachment, configuration macro rules, defect exclusion."""
 from __future__ import annotations
 
 import json
@@ -30,7 +30,7 @@ def _roles(tmp_path: Path, files: dict) -> Roles:
     return Roles({r: cfg for r in ("spec_writer", "verifier", "author")}, {}, {"agent_retries": 0})
 
 
-# ---------------------------------------------------------------- 모듈 텍스트 도우미
+# ---------------------------------------------------------------- module text helpers
 def test_merge_candidate_drops_duplicates_and_provided(tmp_path: Path):
     a = tmp_path / "a.sv"
     a.write_text("module top;\n endmodule\nmodule cell;\n endmodule\n", encoding="utf-8")
@@ -95,7 +95,7 @@ def test_realbench_loader_uses_raw_doc_figures_and_gold_header(tmp_path: Path):
     assert it.benchmark == "realbench" and it.top == "inc" and it.category == "module_level"
     assert it.prompt_text.startswith("**inc design specification**")
     assert [Path(f).name for f in it.attachments] == ["inc mod.png"]
-    assert it.header_sv.endswith("ref/gold.v")           # 변환본 헤더의 모듈 이름이 틀리면 정답 포트로 헤더를 만든다
+    assert it.header_sv.endswith("ref/gold.v")           # if the converted header has a wrong module name, make the header from the reference ports
     assert {Path(p).name for p in it.reference_rtl} == {"inc_ref.sv", "gold.v"}
     assert [Path(p).name for p in it.eval.tb_files] == ["inc_testbench.sv", "inc_stimulus_gen.sv"]
     assert [Path(c).name for c in it.cells] == ["lib_cells.v"]
@@ -171,7 +171,7 @@ def _cvdp_fixture(tmp_path: Path) -> Path:
 def test_cvdp_loader_both_shapes_newest_version_only(tmp_path: Path, capsys):
     raw = _cvdp_fixture(tmp_path)
     items = cvdp_mod.load_cvdp(raw, tmp_path / "src")
-    assert [it.id for it in items] == ["cvdp_agentic_inc_0002", "cvdp_copilot_inc_0001"]   # 예전 버전 파일과 TOPLEVEL 없는 레코드는 뺀다
+    assert [it.id for it in items] == ["cvdp_agentic_inc_0002", "cvdp_copilot_inc_0001"]   # older version files and records without TOPLEVEL are dropped
     assert "TOPLEVEL이 없음" in capsys.readouterr().out
     ag, na = items
     assert ag.header_sv.startswith("module inc(") and ag.category == "cid003" and ag.eval.extra["track"] == "agentic"
@@ -205,10 +205,10 @@ def test_ensure_header_writes_header_once_with_agent(tmp_path: Path):
     files = {"HeaderWriter": {"out/header.sv": "module inc(input [7:0] a, output [7:0] b);\nendmodule\n"}}
     res = ensure_header(na, tmp_path / "spec", _roles(tmp_path, files), isolate=False)
     assert res is not None and res.ok and na.header_sv.endswith("header_writer/header.sv")
-    assert ensure_header(na, tmp_path / "spec", _roles(tmp_path, {}), isolate=False) is None   # 두 번째는 저장된 헤더를 쓴다
+    assert ensure_header(na, tmp_path / "spec", _roles(tmp_path, {}), isolate=False) is None   # the second time uses the saved header
     top_l1, _, _ = extract_header_l1(na, tmp_path / "l1")
     assert [p["name"] for p in top_l1["ports"]] == ["a", "b"]
-    # 작업 디렉터리에는 프롬프트와 셀만 있고 테스트(src/)는 없다
+    # the work directory has only prompt and cells, no tests (src/)
     work = tmp_path / "spec" / "header_writer" / "agent_work"
     assert (work / "prompt.txt").exists() and (work / "cells" / "mycell.sv").exists() and not (work / "src").exists()
 
@@ -225,7 +225,7 @@ def test_ensure_header_rejects_bad_header(tmp_path: Path):
     assert header_check("inc")(tmp_path / "hc") == []
 
 
-# ---------------------------------------------------------------- 구성 매크로 규칙 (ChipVerilog or1200_sb 유형)
+# ---------------------------------------------------------------- configuration macro rules (ChipVerilog or1200_sb type)
 def test_config_macros_follow_provided_includes(tmp_path: Path):
     inc = tmp_path / "include"
     inc.mkdir()
@@ -243,7 +243,7 @@ def test_config_macros_follow_provided_includes(tmp_path: Path):
     assert any(l.startswith("구성 매크로: ") and "OR1200_SB_IMPLEMENTED" in l for l in notes["lessons"])
 
 
-# ---------------------------------------------------------------- 데이터셋 명세와 결함 제외
+# ---------------------------------------------------------------- dataset specification and defect exclusion
 def test_manifest_lists_four_benchmarks_and_defects():
     m = json.loads(MANIFEST.read_text(encoding="utf-8"))
     assert {"rtllm", "chipverilog", "realbench", "cvdp"} <= set(m) and "verireason" not in {k.lower() for k in m}

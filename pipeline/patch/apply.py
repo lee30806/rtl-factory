@@ -1,6 +1,6 @@
-"""Repair의 patch 목록을 IR에 적용한다. 쓰기 범위와 동결 범위를 툴이 강제한다.
+"""Apply Repair's patch list to the IR. The tool enforces the write scope and the freeze scope.
 
-patch 하나는 `{op, target, field, value}`이다. 노드는 배열 인덱스가 아니라 이름과 `id`로 가리킨다.
+One patch is `{op, target, field, value}`. Nodes are pointed to by name and `id`, not array index.
 
     {"op": "set",    "target": "blocks/k_cnt", "field": "body", "value": "..."}
     {"op": "set",    "target": "blocks/k_fsm/transitions/tr3", "field": "cond", "value": "..."}
@@ -8,15 +8,15 @@ patch 하나는 `{op, target, field, value}`이다. 노드는 배열 인덱스�
     {"op": "add",    "target": "blocks/k_fsm/transitions", "value": {"id": "tr4", ...}}
     {"op": "remove", "target": "signals/x"}
 
-- 쓸 수 있는 곳: `module`의 L2(`types`, `signals`), L3(`blocks`, `functions`, `assertions`), 연결(`connections`).
-  `top`과 `block_top`은 전부 동결 범위라 쓸 수 없다. `external`도 아무것도 쓸 수 없다.
-- lint waiver나 검사를 끄는 주석, 전처리 지시어(`` `ifdef ``, `` `line ``, `` `define `` 등)가 들어간 값은 거부한다.
-- 하나라도 거부되면 아무것도 적용하지 않는다.
+- Writable places: L2 (`types`, `signals`), L3 (`blocks`, `functions`, `assertions`) and connections (`connections`) of a `module`.
+  `top` and `block_top` are entirely in the freeze scope and not writable. Nothing is writable in `external` either.
+- Values containing lint waivers, check-disabling comments or preprocessor directives (`` `ifdef ``, `` `line ``, `` `define `` etc.) are rejected.
+- If any one is rejected, nothing is applied.
 
     python3 -m pipeline.patch.apply <ir.json> <patches.json> [--library ir...] [-o out.json]
 
-`-o` 없이 실행하면 적용 결과를 Validator로 검사만 한다 (Repair의 patch 사전 실행).
-`-o`를 주면 Validator까지 통과한 경우에만 결과를 쓴다.
+Run without `-o`, it only checks the applied result with the Validator (dry run of Repair's patch).
+With `-o`, the result is written only if it passes the Validator too.
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ KEY = {"types": "name", "signals": "name", "blocks": "id", "connections": "id", 
 WRITABLE = {"module": {"types", "signals", "blocks", "connections", "functions", "assertions"},
             "top": set(), "block_top": set(), "external": set()}
 _WAIVER = re.compile(r"lint_off|spyglass\s*(disable|waive)|translate_off|synthesis\s+off|\bwaive", re.I)
-# `ifdef VERILATOR로 검사를 피하거나 `line으로 위치를 바꾸거나 `define으로 다른 파일에 새는 것을 막는다.
+# prevents evading checks with `ifdef VERILATOR, moving positions with `line, or leaking into other files with `define.
 _DIRECTIVE = re.compile(r"`\s*[A-Za-z_]")
 
 
@@ -47,22 +47,22 @@ class PatchError(Exception):
 @dataclass
 class PatchResult:
     ok: bool
-    ir: dict                                   # 성공하면 새 IR, 실패하면 원래 IR
+    ir: dict                                   # the new IR on success, the original on failure
     rejected: list[dict] = field(default_factory=list)  # {"index", "patch", "reason"}
 
 
 def writable(role: str, node: str) -> bool:
-    """`node`(예: `blocks/k_cnt/body`)를 Repair가 고칠 수 있는지. Classifier도 같은 기준을 쓴다."""
+    """Whether Repair may fix `node` (e.g. `blocks/k_cnt/body`). The Classifier uses the same criterion."""
     return node.split("/", 1)[0] in WRITABLE.get(role, set())
 
 
 def edit_role(role: str, instances: list) -> str:
-    """수정 범위를 정하는 역할. 인스턴스가 없는 Block Top(단일 모듈 설계)은 Author가 쓴 동작을 가지므로 module과 같다."""
+    """Role that determines the modification scope. A Block Top without instances (single-module design) holds behavior written by the Author, so it is the same as module."""
     return "module" if role == "block_top" and not instances else role
 
 
 def ir_hash(raw: dict) -> str:
-    """진동 감지용 IR 해시."""
+    """IR hash for oscillation detection."""
     return hashlib.sha256(json.dumps(raw, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -78,7 +78,7 @@ def _find(coll: list, section: str, key: str) -> dict | None:
 
 
 def _resolve(raw: dict, parts: list[str]) -> tuple[list, str, str | None]:
-    """target 경로를 (컬렉션, 섹션 이름, 그 안의 키 또는 None)으로 푼다."""
+    """Resolve a target path into (collection, section name, key inside it or None)."""
     if parts[0] not in KEY or parts[0] == "transitions":
         raise PatchError(f"알 수 없는 섹션: {parts[0]}")
     coll, section = raw.setdefault(parts[0], []), parts[0]
@@ -155,7 +155,7 @@ def _apply_one(raw: dict, p: dict) -> None:
 
 
 def apply(raw: dict, patches: list[dict]) -> PatchResult:
-    """patch 목록을 순서대로 적용한다. 하나라도 거부되면 원래 IR을 그대로 돌려준다."""
+    """Apply the patch list in order. If any is rejected, return the original IR unchanged."""
     from pipeline.validator.structure import frozen_scope
 
     new = copy.deepcopy(raw)
@@ -168,11 +168,11 @@ def apply(raw: dict, patches: list[dict]) -> PatchResult:
         except PatchError as e:
             rejected.append({"index": i, "patch": p, "reason": str(e)})
     if not rejected:
-        # 범위 규칙과 별개로 동결 범위 해시도 비교한다.
+        # besides the scope rules, also compare the freeze scope hash.
         try:
             before, after = frozen_scope({"m": Module(raw)}), frozen_scope({"m": Module(new)})
         except (KeyError, TypeError, AttributeError):
-            before = after = None  # 형식이 깨진 IR은 Validator V1이 잡는다
+            before = after = None  # a malformed IR is caught by Validator V1
         if before != after:
             changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
             rejected.append({"index": None, "patch": None, "reason": f"동결 범위가 바뀜: {', '.join(changed)}"})

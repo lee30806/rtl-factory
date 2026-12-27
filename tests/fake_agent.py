@@ -1,4 +1,4 @@
-"""테스트용 가짜 coding agent. 작업 디렉터리(cwd)에서 FAKE_MODE에 따라 행동한다."""
+"""Fake coding agent for tests. Acts according to FAKE_MODE in the work directory (cwd)."""
 import json
 import os
 import subprocess
@@ -20,7 +20,7 @@ if mode == "good":
     out.write_text(FIX.read_text())
     validate()
 elif mode == "bad_then_good":
-    # 첫 실행은 틀린 파일, 재시도(TASK.md에 검사 결과 포함)에서 고침
+    # first run writes a wrong file; the retry (TASK.md includes the check result) fixes it
     if "Check results of the previous attempt" in (cwd / "TASK.md").read_text():
         out.write_text(FIX.read_text())
     else:
@@ -31,7 +31,7 @@ elif mode == "touch_l1":
 elif mode == "crash":
     sys.exit(3)
 elif mode == "wave":
-    assert sys.argv[1].startswith("@") and (cwd / sys.argv[1][1:]).exists()  # {image} 첨부 확인
+    assert sys.argv[1].startswith("@") and (cwd / sys.argv[1][1:]).exists()  # check the {image} attachment
     (cwd / "out" / "wave.json").write_text(os.environ["FAKE_WAVE"])
 elif mode == "questions":
     assert (cwd / "spec.md").exists()
@@ -44,7 +44,7 @@ elif mode == "task_write":
 elif mode == "task_escape":
     (cwd / "out" / "result.txt").write_text("done")
     (cwd / "input.txt").write_text("changed")
-elif mode == "task_escape_once":   # 첫 시도에만 입력을 고치고 쓰기 범위 밖에 파일을 만듦
+elif mode == "task_escape_once":   # only on the first attempt edit the input and create files outside the write scope
     (cwd / "out" / "result.txt").write_text("done")
     if "Check results of the previous attempt" not in (cwd / "TASK.md").read_text():
         (cwd / "input.txt").write_text("changed")
@@ -55,7 +55,7 @@ elif mode == "task_retry":
 elif mode == "task_tools":
     r = subprocess.run([sys.executable, "tools/pl.py", "validate", "in/ir.json"], capture_output=True, text=True)
     (cwd / "out" / "result.txt").write_text(r.stdout)
-elif mode == "quota_cc":   # Claude Code CLI: 종료 코드 1, 표준 출력에 안내
+elif mode == "quota_cc":   # Claude Code CLI: exit code 1, notice on standard output
     print("You've hit your session limit · resets 1:20am (Asia/Seoul)")
     sys.exit(1)
 elif mode == "quota_cc_hours":
@@ -65,16 +65,16 @@ elif mode == "quota":
     print("error: Individual quota reached. RESOURCE_EXHAUSTED (code 429)", file=sys.stderr)
     sys.exit(3)
 elif mode == "roles":
-    if os.environ.get("FAKE_DELAY"):   # 실행이 진행 중인 동안 다른 일을 시험하려고 (Seat 초기화 등)
+    if os.environ.get("FAKE_DELAY"):   # to test other things while a run is in progress (Seat reset, etc.)
         import time
         time.sleep(float(os.environ["FAKE_DELAY"]))
-    if any(m and m in str(cwd) for m in os.environ.get("FAKE_SLOW_IN", "").split(",")):   # 일부 후보만 느리게 (first_pass 시험)
+    if any(m and m in str(cwd) for m in os.environ.get("FAKE_SLOW_IN", "").split(",")):   # only some candidates slow (first_pass test)
         import time
         time.sleep(float(os.environ["FAKE_SLOW_S"]))
-    # FAKE_FILES: {"Architect": {"상대 경로": 내용 또는 "@원본 파일"}, "Author": {...}, ...}. 스케줄러 흐름 시험용.
-    # FAKE_LOG가 있으면 실행한 역할을 한 줄씩 남긴다 (재개 시험에서 다시 실행됐는지 보려고).
+    # FAKE_FILES: {"Architect": {"relative path": content or "@source file"}, "Author": {...}, ...}. For scheduler flow tests.
+    # with FAKE_LOG, leave one line per role run (to see in resume tests whether it ran again).
     task = (cwd / "TASK.md").read_text()
-    # 키가 "역할|표지"면 과제 본문이나 작업 디렉터리 이름에 표지가 있을 때만 맞는다 (먼저 적은 키가 우선).
+    # if the key is "role|marker" it matches only when the task body or work directory name has the marker (the earlier key wins).
     for role, files in json.loads(os.environ["FAKE_FILES"]).items():
         name, _, marker = role.partition("|")
         if f"{name} agent" in task and (marker in task or marker in str(cwd)):

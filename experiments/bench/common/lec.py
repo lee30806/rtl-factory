@@ -1,11 +1,11 @@
-"""Yosys 형식 등가 채점 (BENCHMARK_PLAN B5).
+"""Yosys formal equivalence grading (BENCHMARK_PLAN B5).
 
-1. `equiv_make` + `equiv_simple` + `equiv_induct`: 상태 이름이 맞는 부분을 귀납으로 증명한다. 전부 증명되면 무한 깊이 등가.
-2. 안 되면 miter를 만들어 `sat`으로 반례를 찾는다. 플롭이 없으면 한 사이클 증명이 곧 완전한 증명이고,
-   플롭이 있으면 첫 사이클에 리셋을 건 뒤 `depth` 사이클까지의 유한 깊이 BMC다 (`bounded`). 리셋이 없는 원본의 X는 비교하지 않는다.
-   깊이는 2(리셋 사이클 다음 한 사이클), 5, 10, 20, `depth`로 늘려 가며, 한 단계가 `timeout` 안에 끝나지 않으면 판정 불가(`inconclusive`)로 남긴다.
+1. `equiv_make` + `equiv_simple` + `equiv_induct`: prove by induction the parts whose state names match. If all are proven, equivalence at unbounded depth.
+2. Otherwise build a miter and search for a counterexample with `sat`. Without flops a one-cycle proof is a complete proof;
+   with flops it is bounded BMC up to `depth` cycles after reset in the first cycle (`bounded`). X of originals without reset is not compared.
+   The depth grows 2 (reset cycle then one cycle), 5, 10, 20, `depth`; if one step does not finish within `timeout` the result stays undecidable (`inconclusive`).
 
-상용 SEC(JasperGold)처럼 상태 대응을 찾아 무한 깊이를 증명하지는 못하므로, BMC 통과는 깊이 안에서 반례가 없다는 뜻이다.
+Unlike commercial SEC (JasperGold) it cannot find state correspondence to prove unbounded depth, so passing BMC means no counterexample within the depth.
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def _yosys(script: str, log: Path, timeout: int) -> tuple[str, bool]:
 
 def yosys_lec(gold: list[Path], gate: list[Path], top: str, out: Path, resets: list[dict] | None = None,
               depth: int = 30, timeout: int = 300) -> dict:
-    """resets: [{"port": 이름, "active": "high"|"low"}]. 반환 ok, method(equiv|comb_sat|bmc), bounded, depth."""
+    """resets: [{"port": name, "active": "high"|"low"}]. Returns ok, method(equiv|comb_sat|bmc), bounded, depth."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     if not shutil.which("yosys"):
@@ -52,7 +52,7 @@ def yosys_lec(gold: list[Path], gate: list[Path], top: str, out: Path, resets: l
     sets = " ".join(f"-set-at 1 in_{r['port']} {1 if r['active'] == 'high' else 0}" for r in resets or [])
     miter = (_both(gold, gate, top) + "miter -equiv -flatten -make_outputs -ignore_gold_x gold gate miter; hierarchy -top miter; "
              f"async2sync; dffunmap; tee -o {out / 'miter_stat.txt'} stat; ")
-    # 깊이를 늘려 가며 돈다: 큰 메모리가 있으면 목표 깊이까지 못 가도 어디까지 반례가 없었는지 남는다
+    # increase the depth step by step: with large memories, even if the target depth is not reached, how far there was no counterexample remains
     reached, res = 0, {}
     for d in [x for x in (2, 5, 10, 20) if x < depth] + [depth]:
         blog, timed_out = _yosys(miter + f"sat -verify -seq {d} {sets} {'-prove-skip 1' if sets else ''} "

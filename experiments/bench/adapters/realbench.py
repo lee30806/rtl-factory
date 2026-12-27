@@ -1,14 +1,14 @@
-"""B3: RealBench 어댑터와 채점 (BENCHMARK_PLAN B3).
+"""B3: RealBench adapter and grading (BENCHMARK_PLAN B3).
 
-입력 둘을 합친다.
-- 원본 데이터셋(`build/datasets/RealBench`): `<도메인>/<모듈>/<모듈>.md`(복호화된 명세. 블록도·FSM 그림 `figures/`를 참조)와
-  `verification/`(Verilator 자체 검사 TB). 명세 본문은 원본 .md를 그대로 쓴다. `problems.jsonl`이 뒤에 붙이는 defines 문서와
-  pymtl 변환본의 추가 안내문은 넣지 않는다: 매크로는 include 파일(`rtl/include`)로 주고, 추가 안내문은 원문에 없는 해석이다.
-- pymtl 변환본(`build/cvdp_datasets/cvdp_realbench.jsonl`): 모듈 헤더(`metadata.header_sv`), include 파일, 시스템 레벨 하위 모듈,
-  TB 묶음(`tb/`: *_testbench.sv, *_stimulus_gen.sv, *_ref.sv, 라이브러리 .v).
+Two inputs are combined.
+- The original dataset (`build/datasets/RealBench`): `<domain>/<module>/<module>.md` (decrypted specification; refers to block and FSM figures in `figures/`) and
+  `verification/` (Verilator self-checking TB). The specification body is the original .md as is. The defines document appended by `problems.jsonl` and the
+  additional guidance of the pymtl converted version are not included: macros are given as include files (`rtl/include`), and the guidance is an interpretation not in the original.
+- pymtl converted version (`build/cvdp_datasets/cvdp_realbench.jsonl`): module header (`metadata.header_sv`), include files, system-level submodules,
+  TB bundle (`tb/`: *_testbench.sv, *_stimulus_gen.sv, *_ref.sv, library .v).
 
-채점은 공식 흐름(run_verify.py: Verilator로 TB를 돌려 "Hint: Output 'x' has N mismatches" 줄이 없으면 통과)과 같다.
-정답 모델(`tb/*_ref.sv`, `ref/gold.v`)은 채점에만 쓰고 에이전트에게 주지 않는다. 형식 검증(JasperGold)은 하지 않는다.
+Grading is the same as the official flow (run_verify.py: run the TB with Verilator; pass if there is no "Hint: Output 'x' has N mismatches" line).
+The reference model (`tb/*_ref.sv`, `ref/gold.v`) is used only for grading and never given to agents. No formal verification (JasperGold).
 """
 from __future__ import annotations
 
@@ -27,13 +27,13 @@ ROOT = next((d for d in Path(__file__).resolve().parents if (d / "build" / "data
 CONV_DEFAULT = ROOT / "build" / "cvdp_datasets" / "cvdp_realbench.jsonl"
 RAW_DEFAULT = ROOT / "build" / "datasets" / "RealBench"
 
-# 공식 Makefile/run_sim.sh와 같은 Verilator 옵션 (경고는 치명으로 보지 않는다)
+# same Verilator options as the official Makefile/run_sim.sh (warnings are not fatal)
 VERILATOR_FLAGS = ["-cc", "--exe", "--binary", "--timing", "--assert", "-j", "0", "-Wno-fatal",
                    "-Wno-DECLFILENAME", "-Wno-PINMISSING", "-Wno-IMPLICIT", "-Wno-WIDTHTRUNC", "-Wno-WIDTHEXPAND",
                    "-Wno-CASEINCOMPLETE", "-Wno-CASEOVERLAP", "-Wno-LATCH", "-Wno-UNOPTFLAT", "-Wno-MULTIDRIVEN",
                    "-Wno-ASCRANGE", "-Wno-EOFNEWLINE", "-Wno-TIMESCALEMOD"]
 _MISMATCH_RE = re.compile(r"Hint: Output '(\w+)' has (\d+) mismatches\. First mismatch occurred at time (\d+)")
-# 다른 TB 형식: "Hint: Output m_wb_cyc_o: 473 errors, first at time 265" (sd_fifo_tx_filler 등)
+# another TB format: "Hint: Output m_wb_cyc_o: 473 errors, first at time 265" (sd_fifo_tx_filler, etc.)
 _MISMATCH2_RE = re.compile(r"Hint: Output `?'?(\w+)'?`?: (\d+) errors, first at time (\d+)")
 _TOTAL_RE = re.compile(r"Total mismatched samples is (\d+) out of (\d+) samples")
 _FIG_RE = re.compile(r"!\[[^\]]*\]\(([^)]+)\)")
@@ -44,7 +44,7 @@ def load_records(path: Path) -> list[dict]:
 
 
 def raw_doc(raw_root: Path, domain: str, module: str) -> Path:
-    """원본 명세 .md. 시스템 레벨도 도메인 디렉터리 아래에 있다 (sdc/sdc_controller/sdc_controller.md)."""
+    """Original specification .md. System-level ones are also under the domain directory (sdc/sdc_controller/sdc_controller.md)."""
     p = Path(raw_root) / domain / module / f"{module}.md"
     if not p.exists():
         raise FileNotFoundError(f"RealBench 원본 명세가 없음 (make decrypt 했는지 확인): {p}")
@@ -52,7 +52,7 @@ def raw_doc(raw_root: Path, domain: str, module: str) -> Path:
 
 
 def ensure_figure(doc: Path, rel_link: str) -> Path:
-    """명세가 참조하는 그림 파일이 로컬에서 누락된 경우, 로컬 git 저장소 또는 원본 데이터셋(HuggingFace/GitHub)에서 자동 복구한다."""
+    """If figure files referenced by the specification are missing locally, restore them automatically from the local git repository or the original dataset (HuggingFace/GitHub)."""
     import urllib.parse
     import urllib.request
     clean_rel = rel_link.split("?")[0].replace("%20", " ").lstrip("./")
@@ -85,7 +85,7 @@ def ensure_figure(doc: Path, rel_link: str) -> Path:
 
 
 def figures_of(doc: Path, text: str) -> list[Path]:
-    """명세가 참조하는 그림(누락 시 원본에서 자동 복구)과 figures/<하위폴더>/ 안의 미링크 그림(sd_cmd_master fig5, fig6 등)을 수집한다."""
+    """Collect the figures referenced by the specification (restored from the original if missing) and unlinked figures in figures/<subfolder>/ (sd_cmd_master fig5, fig6, etc.)."""
     out: list[Path] = []
     for rel in _FIG_RE.findall(text):
         if rel.startswith(("http://", "https://")):
@@ -107,7 +107,7 @@ def _is_tb_side(rel: str) -> bool:
 
 def to_item(rec: dict, raw_root: Path, src_root: Path) -> BenchItem:
     h, meta = rec["harness"], rec["metadata"]
-    # 시스템 레벨의 original_id는 system_ 접두사가 붙는다. 변환본의 top_module은 틀린 것이 있어(e203_cpu_top → configuration) 쓰지 않는다
+    # system-level original_id has the system_ prefix. The converted top_module is wrong in places (e203_cpu_top → configuration), so it is not used
     module, domain, level = re.sub(r"^system_", "", meta["original_id"]), meta["ip_domain"], meta["level"]
     d = Path(src_root).resolve() / rec["id"]
     for rel, text in h["files"].items():
@@ -126,8 +126,8 @@ def to_item(rec: dict, raw_root: Path, src_root: Path) -> BenchItem:
     testbench = [rel for rel in tb if rel.endswith("_testbench.sv")]
     stimulus = [rel for rel in tb if rel.endswith("_stimulus_gen.sv")]
     refs = [rel for rel in tb if rel.endswith("_ref.sv")] + (["ref/gold.v"] if "ref/gold.v" in h["files"] else [])
-    # 후보가 쓸 수 있는 셀: 시스템 레벨의 하위 모듈과 TB 쪽 라이브러리(sirv_gnrl_* 등). defines·config는 include 파일이라 뺀다
-    # 같은 모듈이 두 곳에 있으면 채점이 컴파일하는 TB 쪽 판본을 설계에 보여준다 (앞의 것이 남는다)
+    # cells the candidate may use: system-level submodules and TB-side libraries (sirv_gnrl_*, etc.). defines/config are include files, so excluded
+    # if the same module is in two places, show the design the TB-side version that grading compiles (the earlier one stays)
     raw_cells = [rel for rel in tb if _is_tb_side(rel) and not re.search(r"defines|config", Path(rel).name)]
     raw_cells += [rel for rel in h["files"] if rel.startswith("rtl/submodules/")]
     seen_mods: set[str] = set()
@@ -141,7 +141,7 @@ def to_item(rec: dict, raw_root: Path, src_root: Path) -> BenchItem:
     if not testbench:
         raise FileNotFoundError(f"RealBench TB가 없음: {rec['id']}")
     tb_top = re.search(r"^\s*module\s+(\w+)", h["files"][testbench[0]], re.M)
-    # 변환본 헤더는 정답의 포트 선언에서 만든 것이다. 모듈 이름이 다르면(변환 결함) 정답 파일 경로를 주어 strip_to_header가 포트만 뽑게 한다
+    # the converted header was made from the port declaration of the reference. If the module name differs (conversion defect), give the reference file path so strip_to_header extracts only the ports
     header = meta.get("header_sv", "")
     if not re.search(rf"^\s*module\s+{re.escape(module)}\b", header, re.M):
         header = str(d / "ref" / "gold.v")
@@ -167,7 +167,7 @@ def load_realbench(conv_path: Path | None, src_root: Path, raw_root: Path | None
 
 
 def diagnose(sim_log: str) -> tuple[list[dict[str, Any]], tuple[int, int] | None]:
-    """TB 출력에서 (틀린 출력 목록, (총 불일치, 총 표본))을 뽑는다."""
+    """Extract (list of wrong outputs, (total mismatches, total samples)) from the TB output."""
     bad = [{"output": o, "mismatches": int(n), "first_time": int(t)}
            for o, n, t in _MISMATCH_RE.findall(sim_log) + _MISMATCH2_RE.findall(sim_log)]
     tot = _TOTAL_RE.search(sim_log)
@@ -175,7 +175,7 @@ def diagnose(sim_log: str) -> tuple[list[dict[str, Any]], tuple[int, int] | None
 
 
 def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int = 1800) -> dict[str, Any]:
-    """후보 SV를 한 파일로 합쳐(TB 쪽이 따로 컴파일하는 모듈은 뺀다) 공식 TB와 함께 Verilator로 돌린다."""
+    """Merge candidate SV into one file (excluding modules the TB side compiles separately) and run it with the official TB in Verilator."""
     if not shutil.which("verilator"):
         return {"ok": False, "kind": "realbench", "stage": "tool_error", "log_tail": "verilator가 설치되어 있지 않음"}
     eval_dir = Path(eval_dir).resolve()
@@ -189,7 +189,7 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
     cand = eval_dir / f"{item.top}.sv"
     cand.write_text(text, encoding="utf-8")
     tb_top = x.get("tb_top", "tb")
-    # 공식 Makefile은 `*v`를 이름순으로 컴파일한다. 정의를 include하는 정답(_ref)이 TB보다 앞에 와야 TB가 매크로를 본다
+    # the official Makefile compiles `*v` in name order. The reference (_ref) that includes definitions must come before the TB so the TB sees the macros
     files = sorted([str(cand), *[str(Path(p)) for p in item.eval.tb_files], *[str(p) for p in refs], *[str(p) for p in tb_side]],
                    key=lambda f: Path(f).name)
     incs = [f"-I{i}" for i in [str(eval_dir), *item.incdirs, str(hdir / "tb"), str(hdir / "rtl" / "include")]]
@@ -234,8 +234,8 @@ _SAMPLE_RE = re.compile(r"always\s*@\s*\(([^)]*)\)\s*begin\s*\n\s*stats1\.clocks
 
 
 def trace_mismatch(item: BenchItem, cmd: list[str], files: list[str], eval_dir: Path, timeout: int) -> str:
-    """공식 TB 사본에 표본 기록기를 넣어 다시 돌리고, 신호별 첫 불일치와 그 전후의 입력·기대(정답 모델)·실제 값을 요약한다.
-    TB가 비교하는 표본 시점(stats1.clocks를 세는 always 블록)과 같은 에지에서 기록한다. 공식 판정에는 쓰지 않는다."""
+    """Add a sample recorder to a copy of the official TB, rerun, and summarize the first mismatch per signal with the inputs, expected (reference model) and actual values around it.
+    Records at the same edge as the sample points the TB compares (the always block counting stats1.clocks). Not used for the official verdict."""
     from experiments.bench.adapters.chipverilog import _decl_ports
     tb_top = item.eval.extra.get("tb_top", "tb")
     tb_file = next((Path(f) for f in files if re.search(rf"^\s*module\s+{re.escape(tb_top)}\b", Path(f).read_text(
@@ -253,7 +253,7 @@ def trace_mismatch(item: BenchItem, cmd: list[str], files: list[str], eval_dir: 
         return ""
     clocks = [re.sub(r"\b(?:posedge|negedge)\s+", "", e).strip() for e in event.split(",")]
     clock = clocks[0]
-    ins = [n for n in ins if n not in clocks]   # 표본 에지의 클럭은 늘 같은 값이라 표에서 뺀다
+    ins = [n for n in ins if n not in clocks]   # the clock of the sampling edge always has the same value, so it is left out of the table
     fmt = " ".join(["%0t", *["%b"] * len(ins), "|", *["%b"] * (2 * len(outs))])
     args = ", ".join(["$time", *ins, *[f"{o}_ref, {o}_dut" for o in outs]])
     mon = (f"\n    // rtl-factory 불일치 기록기 (공식 판정과 무관)\n    integer rtlf_fd = $fopen(\"trace.txt\", \"w\");\n"

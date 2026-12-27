@@ -1,7 +1,7 @@
-"""v1 제외 항목 확장 (2026-10-19): 시뮬레이션이 필요한 부분.
+"""Extension of items excluded from v1 (2026-10-19): parts needing simulation.
 
-- 하강 에지 도메인: 원본(ne.v) R1 → 이식 IR R4 등가, 생성 하니스로 반주기 단 실행, Python 조각 판의 번역기 검사.
-- inout 패드: 실행기의 tristate를 번역기 검사(패드 래퍼)로 RTL과 비교, 하니스 패드 체커의 동시 구동 충돌.
+- falling-edge domains: original (ne.v) R1 → ported IR R4 equivalence, running the half-period stage with the generated harness, translator check of the Python fragment version.
+- inout pads: compare the executor's tristate with RTL by the translator check (pad wrapper), simultaneous drive conflict of the harness pad checker.
 """
 import copy
 import json
@@ -39,7 +39,7 @@ def test_r1_negedge_domain_and_r4_equal(tmp_path):
         [("clk", "pos", None), ("clk_neg", "neg", {"domain": "clk", "div": 1})]
     lib = {"ne_top": _ir()}
     assert r4.run_module("ne_top", lib, r1, tmp_path / "r4", STUB_CELLS, **FAST)["status"] == "equal"
-    bad = copy.deepcopy(lib)   # 하강 에지 단을 상승 에지로 옮기면 그 값을 받는 상승 에지 단(p_q)이 한 사이클 늦어진다
+    bad = copy.deepcopy(lib)   # moving the falling-edge stage to the rising edge delays the rising-edge stage (p_q) receiving its value by one cycle
     bad["ne_top"]["blocks"][2]["domain"] = "clk"
     bad["ne_top"]["signals"][1]["domain"] = "clk"
     assert r4.run_module("ne_top", bad, r1, tmp_path / "r4b", STUB_CELLS, **FAST)["status"] == "differ"
@@ -66,14 +66,14 @@ def test_translation_of_neg_domain_matches_model(tmp_path):
     f.write_text(emit(lib["ne_top"]).text)
     res = check("ne_top", lib, [f], tmp_path / "b", cycles=1500)
     assert res["ok"] and res["mismatch"] is None, res
-    # RTL의 하강 에지 단을 상승 에지로 바꾸면 번역기 검사가 잡는다 (실행기가 하강 에지 시각에 그 도메인을 진행함)
+    # turning the falling-edge stage of the RTL into rising edge is caught by the translator check (the executor advances that domain at falling edge times)
     f.write_text(emit(lib["ne_top"]).text.replace("always_ff @(negedge clk or negedge rst_n) begin\n    if (!rst_n) begin\n      conv",
                                                   "always_ff @(posedge clk or negedge rst_n) begin\n    if (!rst_n) begin\n      conv"))
     res = check("ne_top", lib, [f], tmp_path / "b2", cycles=600)
     assert not res["ok"] and res["mismatch"]["output"] in ("m_data", "p_q"), res
 
 
-# ---------------------------------------------------------------- inout 패드
+# ---------------------------------------------------------------- inout pads
 @pytest.mark.parametrize("top", ["pp_top", "od_top"])
 def test_translation_with_tristate_top_matches_model(tmp_path, top):
     from test_v1_ext import _py_lib
@@ -86,7 +86,7 @@ def test_translation_with_tristate_top_matches_model(tmp_path, top):
     res = check(top, lib, files, tmp_path / "b", cycles=1500)
     assert res["ok"] and res["mismatch"] is None, res
     bad = files[-1].read_text().replace("? pad_o : 'z", "? ~pad_o : 'z") if top == "pp_top" else None
-    if bad:   # 블록의 패드 구동을 틀리게 바꾸면 패드 값이 달라진다
+    if bad:   # making the block drive the pad wrongly changes the pad value
         files[-1].write_text(bad)
         res = check(top, lib, files, tmp_path / "b2", cycles=600)
         assert not res["ok"] and res["mismatch"]["output"] == "pad_pad_val", res
@@ -136,10 +136,10 @@ def test_sva_failures_are_findings_of_the_test(tmp_path):
     e = emit_(m)
     f.write_text(e.text)
     r = sim([f], "fn_mod", "tb_fn_mod", ROOT / "tests" / "sim", tmp_path / "ok")
-    # 두 cocotb 테스트 모두 통과하지만, 가정을 어긴 테스트에는 assume 실패가 붙는다
+    # both cocotb tests pass, but the test breaking the assumption gets an assume failure
     assert [(x.tool, x.rule, x.test, x.message.split()[0]) for x in r.findings] == \
         [("sva", "SVA_ASSUME", "breaks_assumption", "assertions/m_b_small")], r.findings
-    # z 상위 니블을 틀리게 만든 RTL: 두 테스트 모두 assert p_z 실패. Classifier는 모듈과 노드를 짚어 Repair로 보낸다
+    # RTL with a wrong z upper nibble: both tests fail assert p_z. The Classifier points at module and node and sends it to Repair
     f.write_text(e.text.replace("z_hi = 4'((a ^ b) >> 4);", "z_hi = 4'((a ^ b) >> 3);"))
     r = sim([f], "fn_mod", "tb_fn_mod", ROOT / "tests" / "sim", tmp_path / "bad")
     p_z = [x for x in r.findings if x.rule == "SVA_ASSERT"]

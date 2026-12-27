@@ -1,11 +1,11 @@
-"""B2: ChipVerilog 로더와 채점 (BENCHMARK_PLAN B2).
+"""B2: ChipVerilog loader and grading (BENCHMARK_PLAN B2).
 
-입력은 pymtl에서 엔진 간 공정 비교용으로 미리 만든 CVDP 형식 JSONL(`build/cvdp_datasets/cvdp_chipverilog.jsonl`)이다.
-레코드의 `input`(원문 프롬프트 + 추가 프롬프트)을 SPEC 작성 입력으로 쓰고, `harness.files`에서 헤더 include와 재사용 셀을 꺼낸다.
+The input is the CVDP-format JSONL (`build/cvdp_datasets/cvdp_chipverilog.jsonl`) prepared in pymtl for fair comparison between engines.
+The record's `input` (original prompt + additional prompt) is used as SPEC writing input, and header includes and reusable cells are taken from `harness.files`.
 
-채점은 ChipVerilog 공식 도구(`build/datasets/ChipVerilog/tools/formal_equivalence.py verify`)로 한다: iverilog 컴파일 게이트,
-자체 검사 TB가 있으면 시뮬레이션, 없으면 Yosys 등가(유도/유한 깊이). 공식 판정 `status == "pass"`만 통과다.
-정답 RTL(`Des/`)은 채점에만 쓰고 에이전트에게 주지 않는다.
+Grading uses the official ChipVerilog tool (`build/datasets/ChipVerilog/tools/formal_equivalence.py verify`): an iverilog compile gate,
+simulation if a self-checking TB exists, otherwise Yosys equivalence (induction/bounded depth). Only the official verdict `status == "pass"` passes.
+The reference RTL (`Des/`) is used only for grading and never given to agents.
 """
 from __future__ import annotations
 
@@ -16,10 +16,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from experiments.bench.common.modules import dedupe_modules  # noqa: F401  (시험과 pymtl 비교 스크립트가 여기서 가져온다)
+from experiments.bench.common.modules import dedupe_modules  # noqa: F401  (the tests and the pymtl comparison script import it from here)
 from experiments.bench.common.schema import BenchItem, EvalSpec
 
-# 이 저장소(experiments/bench/adapters)와 pymtl(src/rtl_factory/bench/adapters) 어디에 있든 위로 올라가며 데이터를 찾는다
+# search upward for data whether in this repository (experiments/bench/adapters) or pymtl (src/rtl_factory/bench/adapters)
 CV_ROOT = next((d / "build" / "datasets" / "ChipVerilog" for d in Path(__file__).resolve().parents
                 if (d / "build" / "datasets" / "ChipVerilog" / "tools").exists()), Path("build/datasets/ChipVerilog"))
 TOOL = CV_ROOT / "tools" / "formal_equivalence.py"
@@ -37,7 +37,7 @@ def des_dir(original_id: str) -> Path:
 
 
 def reference_file(d: Path) -> Path:
-    """공식 도구(discover_reference_file)와 같은 규칙: `<모듈>.v`, 없으면 디렉터리의 유일한 .v."""
+    """Same rule as the official tool (discover_reference_file): `<module>.v`, otherwise the only .v in the directory."""
     if (f := d / f"{d.name}.v").exists():
         return f
     vs = sorted(d.glob("*.v"))
@@ -47,8 +47,8 @@ def reference_file(d: Path) -> Path:
 
 
 def raw_description(original_id: str) -> Path:
-    """ChipVerilog 원본 과제 설명(`Src/**/des/**/description.txt`). 디렉터리 이름이 Des와 같다 (fpu만 원본이 fpu_double).
-    ChipVerilog 논문 프로토콜(run_codex_batch_txt.sh)이 모델에게 주는 유일한 입력이다."""
+    """Original ChipVerilog task description (`Src/**/des/**/description.txt`). The directory name equals Des (only fpu's original is fpu_double).
+    It is the only input the ChipVerilog paper protocol (run_codex_batch_txt.sh) gives the model."""
     name = "fpu_double" if original_id == "fpu" else original_id
     hits = [p for p in CV_ROOT.glob("Src/**/description.txt") if p.parent.name == name]
     if len(hits) != 1:
@@ -64,12 +64,12 @@ _DIRS = {"input": "input", "output": "output", "inout": "inout", "bidirectional"
 
 
 def _decl_ports(text: str, top: str) -> list[tuple[str, str | None, str]] | None:
-    """원문 모듈 선언의 포트 (이름, 방향 또는 None, 폭). ANSI 선언은 앞 포트의 방향·폭을 이어받는다 (Verilog 규칙)."""
+    """Ports of the original module declaration (name, direction or None, width). An ANSI declaration inherits direction and width from the previous port (Verilog rule)."""
     m = re.search(r"\bmodule\s+" + re.escape(top) + r"\b\s*(?:#\s*\((?:[^()]|\([^()]*\))*\)\s*)?\((.*?)\)\s*;", text, re.S)
     if not m:
         return None
     body = re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?\*/", "", m.group(1), flags=re.S))
-    body = re.sub(r"^\s*`.*$", "", body, flags=re.M)        # `ifdef 같은 지시문 줄
+    body = re.sub(r"^\s*`.*$", "", body, flags=re.M)        # directive lines such as `ifdef
     out, d, w = [], None, ""
     for part in body.split(","):
         part = part.strip()
@@ -84,8 +84,8 @@ def _decl_ports(text: str, top: str) -> list[tuple[str, str | None, str]] | None
 
 
 def header_from_description(text: str, top: str) -> tuple[str, list[str]]:
-    """원본 description.txt만으로 헤더를 만든다: 포트 순서는 모듈 선언, 방향·폭은 `Input ports:`/`Output ports:` 절이 우선.
-    절에 없는 포트는 선언을 따른다. 만들 수 없으면 ("", 사유). 두 번째 값은 선언과 절이 어긋나 절을 따른 포트 목록."""
+    """Make the header from the original description.txt only: port order from the module declaration; direction and width prefer the `Input ports:`/`Output ports:` sections.
+    Ports not in the sections follow the declaration. ("", reason) if it cannot be made. The second value lists ports where declaration and section disagreed and the section was followed."""
     decl = _decl_ports(text, top)
     if not decl:
         return "", ["모듈 선언 없음"]
@@ -94,14 +94,14 @@ def header_from_description(text: str, top: str) -> tuple[str, list[str]]:
     for i, h in enumerate(heads):
         end = heads[i + 1].start() if i + 1 < len(heads) else len(text)
         chunk = text[h.end():end]
-        stop = re.search(r"^\S", chunk, re.M)                  # 들여쓰지 않은 다음 문단에서 절이 끝남
+        stop = re.search(r"^\S", chunk, re.M)                  # the section ends at the next unindented paragraph
         for pm in _SECTION_PORT.finditer(chunk[: stop.start()] if stop else chunk):
             sec.setdefault(pm.group(1), (_DIRS[h.group(1).lower()], pm.group(2) or ""))
     lines, fixed = [], []
     for name, d, w in decl:
         sd, sw = sec.get(name, (None, ""))
         if sd and sd != d:
-            if d:                                                 # 비 ANSI 선언(방향 없음)은 절을 따르는 것이 정상이라 적지 않는다
+            if d:                                                 # a non-ANSI declaration (no direction) normally follows the section, so it is not listed
                 fixed.append(f"{name}: 선언 {d}{w} → 절 {sd}{sw}")
             d, w = sd, sw
         elif sd and sw and sw.replace(" ", "") != w.replace(" ", ""):
@@ -118,19 +118,19 @@ def _header_ports(header: str, top: str) -> list[tuple[str, str | None, str]]:
 
 
 def to_item(rec: dict, src_root: Path, prompt_source: str = "cvdp") -> BenchItem:
-    """prompt_source: `cvdp`는 pymtl 변환본 `input`(원문 + 추가 안내), `raw`는 원본 description.txt만 (논문 비교·엔진 간 공정 비교용)."""
+    """prompt_source: `cvdp` is the pymtl converted `input` (original + additional guidance), `raw` is only the original description.txt (for paper and fair cross-engine comparison)."""
     h, meta = rec["harness"], rec["metadata"]
     d = Path(src_root).resolve() / rec["id"]
     for rel, text in h["files"].items():
-        if rel.startswith(("rtl/", "src/")):   # 정답(ref/)과 TB(tb/)는 꺼내지 않는다
+        if rel.startswith(("rtl/", "src/")):   # the reference (ref/) and TB (tb/) are not taken
             p = d / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text, encoding="utf-8")
     top = meta["top_module"]
     header = meta.get("header_sv") or rec["context"].get(f"rtl/{top}.sv", "")
     header_lessons: list[str] = []
-    # pymtl 변환본 헤더가 원문 모듈 선언과 다른 문제가 있다 (i2c 3개: 포트 누락, 산문 단어를 포트로 씀). 원문으로 다시 만든다.
-    # 변환본의 `define 줄은 그대로 앞에 둔다 (원문 프롬프트에 있는 매크로)
+    # some pymtl converted headers differ from the original module declaration (3 i2c: missing ports, prose words used as ports). Rebuild from the original.
+    # keep the converted `define lines in front (macros present in the original prompt)
     desc = raw_description(meta["original_id"]).read_text(encoding="utf-8")
     new_hdr, fixed = header_from_description(desc, top)
     if new_hdr and [(n, d) for n, d, _ in _header_ports(header, top)] != [(n, d) for n, d, _ in _header_ports(new_hdr, top)]:
@@ -164,8 +164,8 @@ _STIM_RE = re.compile(r"^\s*(\w+)\s*=\s*\d+'([bh])([0-9a-fA-F_]+)\s*;", re.M)
 
 
 def tb_stimuli(tb_text: str) -> list[dict[str, str]]:
-    """TB 원문의 입력 대입(`opa = 64'b...;`)을 검사 순서대로 묶는다. 가장 자주 대입되는 신호들(피연산자)만 보고
-    clk, rst, enable처럼 몇 번만 대입되는 신호는 뺀다. 같은 이름이 다시 나오면 다음 검사 입력. 값은 16진수로."""
+    """Group the input assignments of the TB source (`opa = 64'b...;`) in check order. Only the most often assigned signals (operands) are used;
+    signals assigned a few times such as clk, rst, enable are dropped. When the same name appears again it is the next check's input. Values in hexadecimal."""
     found = _STIM_RE.findall(tb_text)
     if not found:
         return []
@@ -189,9 +189,9 @@ def tb_stimuli(tb_text: str) -> list[dict[str, str]]:
 
 
 def diagnose_sim(sim_log: str, tb_text: str = "") -> str:
-    """자체 검사 TB의 출력("Answer is correct / Error! out is incorrect <값>")에서 Repair가 쓸 한 줄 진단을 만든다.
-    값만 틀렸는지, 모든 검사 시점에 같은 값이 나오는지(파이프라인 깊이·enable 처리 의심), 기대값이 몇 검사 간격 어긋나 나오는지를 본다.
-    TB 원문이 있으면 `== 64'h...` 기대값 목록과 대조한다. 형식이 맞지 않으면 빈 문자열."""
+    """Make a one-line diagnosis for Repair from the self-checking TB output ("Answer is correct / Error! out is incorrect <value>").
+    It looks at whether only values are wrong, whether the same value appears at all check points (suspect pipeline depth or enable handling), and by how many checks expected values are shifted.
+    If the TB source exists it is compared with the `== 64'h...` expected list. Empty string if the format does not match."""
     checks = _CHECK_RE.findall(sim_log)
     if not checks:
         return ""
@@ -203,7 +203,7 @@ def diagnose_sim(sim_log: str, tb_text: str = "") -> str:
     expected = [v.lower().replace("_", "") for v in _EXPECT_RE.findall(tb_text)] if tb_text else []
     stim = tb_stimuli(tb_text) if tb_text else []
     if expected and len(expected) == len(actual) and n_ok < len(actual):
-        # 틀린 검사마다 입력(있으면)·기대·실제를 적는다: Repair가 특수값(비정규, 오버플로) 같은 미정의 입력을 알아보게
+        # list input (if known), expected and actual for each wrong check: so Repair can recognize undefined inputs such as special values (denormal, overflow)
         bad = [i for i, (k, _) in enumerate(checks) if not k.startswith("Answer")][:5]
         parts += [f"검사 {i + 1}: " + (f"입력 {stim[i]} " if len(stim) == len(actual) else "")
                   + f"기대 {expected[i]} 실제 {actual[i]}" for i in bad]
@@ -213,7 +213,7 @@ def diagnose_sim(sim_log: str, tb_text: str = "") -> str:
             if hits > best_hits:
                 best_k, best_hits = k, hits
         if best_k and best_hits >= 2:
-            # k>0: 검사 i에 기대값 i-k가 보임 = 출력이 늦음 = 후보 지연이 정답보다 길다
+            # k>0: expected value i-k is seen at check i = output is late = the candidate latency is longer than the reference
             parts.append(f"기대값 순서가 {abs(best_k)} 검사 간격 {'늦게' if best_k > 0 else '빠르게'} 나온다 ({best_hits}개 일치): "
                          f"지연이 정답보다 {'길다' if best_k > 0 else '짧다'}")
     return ". ".join(parts) + "."
@@ -231,7 +231,7 @@ def _verify(text: str, name: str, root: Path, timeout: int) -> tuple[dict | None
     return (json.loads(rf.read_text(encoding="utf-8")) if rf.exists() else None), cdir / f"{name}_t1", p.stdout + p.stderr
 
 
-# 후보 결함이 아니라 채점 환경이 판정을 내리지 못한 상태. 반례·실패 검사가 없어 Repair가 고칠 근거가 없다
+# states where the grading environment could not decide, not a candidate defect. There is no counterexample or failed check for Repair to work from
 GRADER_DEFECT_STATUS = {
     "equivalence_error": "등가 검사 도구가 판정하지 못함 (예: 메모리 셀 $mem_v2를 SAT로 옮기지 못함)",
     "equivalence_timeout": "등가 검사 시간 초과",
@@ -240,18 +240,18 @@ GRADER_DEFECT_STATUS = {
 
 
 def grader_defect(r: dict) -> str:
-    """공식 판정이 채점 환경 결함이면 그 이유, 후보를 고쳐야 하는 실패(컴파일·기능·인터페이스)거나 통과면 빈 문자열."""
+    """The reason if the official verdict is a grading environment defect; empty if it is a failure the candidate must fix (compile, function, interface) or a pass."""
     why = GRADER_DEFECT_STATUS.get(r.get("status") or "")
     return f'{r.get("status")}: {why}. {str(r.get("reason", ""))[:300]}' if why else ""
 
 
 def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int = 1800) -> dict[str, Any]:
-    """후보 SV 파일들을 한 파일로 합쳐 공식 결과 트리(`<root>/rtlf/<모듈>/<모듈>_t1.v`)에 두고 공식 verify를 돌린다.
-    같은 이름 module이 둘이면 처음 것(제공 셀)만 남긴다."""
+    """Merge the candidate SV files into one, put it in the official result tree (`<root>/rtlf/<module>/<module>_t1.v`) and run the official verify.
+    If two modules have the same name only the first (provided cell) is kept."""
     eval_dir = Path(eval_dir).resolve()
     des = Path(item.reference_rtl[0]).parent
     name = ("mips_" if des.parent.name == "mips_16" else "") + des.name
-    # 방출 RTL의 SVA는 `ifndef SYNTHESIS 안에 있다. iverilog는 동시 assertion을 읽지 못하므로 RTLLM 채점(-DSYNTHESIS)처럼 끈다
+    # SVA of the emitted RTL is inside `ifndef SYNTHESIS. iverilog cannot read concurrent assertions, so turn it off as in RTLLM grading (-DSYNTHESIS)
     body, dropped = dedupe_modules("\n\n".join(Path(p).read_text(encoding="utf-8") for p in sv_files))
     text = "`define SYNTHESIS\n" + body
     r, adir, log = _verify(text, name, eval_dir, timeout)
@@ -259,23 +259,23 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
         return {"ok": False, "kind": "chipverilog", "stage": "tool_error", "log_tail": log[-1000:],
                 "grader_defect": "공식 도구가 결과를 남기지 않음 (채점 도구 오류)"}
     ok = r.get("status") == "pass"
-    # 등가 실패면 증명되지 않은 출력 이름을 남긴다 (Repair가 볼 단서. 공식 반례 요약은 배너뿐인 때가 많다)
+    # if equivalence fails keep the names of unproven outputs (a clue for Repair; the official counterexample summary is often only a banner)
     unproven = []
     if (eq := adir / "equivalence.log").exists():
         for m in re.finditer(r"Unproven \$equiv \S+: \\(\S+?)_gold(?: \[(\d+)\])?", eq.read_text(errors="replace")):
             if m.group(1) not in unproven:
                 unproven.append(m.group(1))
     stage = {"compile_fail": "compile"}.get(r.get("status"), "sim")
-    try:   # 공식 도구가 정답 쪽에서 찾지 못해 스텁으로 바꾼 하위 모듈 (JSON 문자열). 있으면 채점 기준이 정답이 아니다
+    try:   # submodules the official tool could not find on the reference side and replaced with stubs (JSON string). If present, the grading criterion is not the reference
         stubs = json.loads(r.get("generated_stub_modules") or "[]")
     except (TypeError, ValueError):
         stubs = []
-    # 자체 검사 TB 실패면 값 목록만으로는 Repair가 지연 문제를 보지 못한다. 출력 패턴을 읽어 한 줄 진단을 앞에 붙인다
+    # for a failed self-checking TB, Repair cannot see latency problems from the value list alone. Read the output pattern and prefix a one-line diagnosis
     diag = ""
     if not ok and (sl := adir / "sim.log").exists():
         tbs = sorted(p for p in des.glob("*.v") if re.search(r"tb|test", p.name, re.I))
         diag = diagnose_sim(sl.read_text(errors="replace"), tbs[0].read_text(errors="replace") if tbs else "")
-    # 등가로만 채점하는 문제는 TB가 없어 Repair·외부 수정이 볼 근거가 없다. 정답과 후보를 같은 무작위 입력으로 돌려 첫 불일치를 반례로 준다
+    # problems graded only by equivalence have no TB, so Repair and external correction have no evidence. Run reference and candidate on the same random inputs and give the first mismatch as a counterexample
     if not ok and r.get("flow") == "equivalence" and r.get("status") == "function_fail" and not stubs:
         try:
             cex = counterexample(item, text, eval_dir / "cex")
@@ -294,7 +294,7 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
 
 
 CEX_CYCLES = 300
-CEX_SEEDS = ((1, 0.0), (2, 0.04), (3, 0.04))   # (난수 씨앗, 리셋을 다시 거는 확률). 처음 2사이클은 늘 리셋
+CEX_SEEDS = ((1, 0.0), (2, 0.04), (3, 0.04))   # (random seed, probability of reapplying reset). The first 2 cycles are always reset
 
 
 def _width(w: str) -> int:
@@ -303,8 +303,8 @@ def _width(w: str) -> int:
 
 
 def counterexample(item: BenchItem, cand_text: str, work: Path) -> str:
-    """정답 RTL과 후보를 같은 무작위 입력(처음 리셋, 이후 가끔 리셋)으로 따로 시뮬레이션해 사이클마다 출력을 비교한다.
-    첫 불일치와 그 전후 입력·기대·실제 값을 요약한다 (정답 코드는 주지 않는다). 공식 판정(유한 깊이 등가)과 같은 사이클 단위 비교다."""
+    """Simulate the reference RTL and the candidate separately on the same random inputs (initial reset, occasional reset after) and compare outputs every cycle.
+    Summarize the first mismatch and the inputs, expected and actual values around it (the reference code is not given). Same cycle-level comparison as the official verdict (bounded-depth equivalence)."""
     import random
     import shutil
     from experiments.bench.common import mismatch_trace
@@ -372,10 +372,10 @@ def counterexample(item: BenchItem, cand_text: str, work: Path) -> str:
 
 
 def official_verdict(rec: dict, rtl_code: str, work_dir: Path) -> dict[str, Any]:
-    """CVDP 레코드 하나와 아무 엔진의 생성 RTL 문자열을 공식 도구로 채점한다 (엔진 간 비교에서 모든 엔진에 같은 판정).
-    CVDP 변환본이 덧붙인 `include 파일(예: defines.vh)은 공식 도구에 없으므로 레코드의 같은 이름 파일 내용으로 펼친다."""
+    """Grade one CVDP record and any engine's generated RTL string with the official tool (same verdict for all engines in cross-engine comparison).
+    `include files added by the CVDP conversion (e.g. defines.vh) do not exist in the official tool, so they are expanded with the record's file of the same name."""
     work_dir = Path(work_dir).resolve()
-    files = {**rec.get("context", {}), **rec["harness"]["files"]}   # include 대상은 harness, 없으면 context에서 찾는다
+    files = {**rec.get("context", {}), **rec["harness"]["files"]}   # include targets are looked up in harness, otherwise context
 
     def inline(m: re.Match) -> str:
         name = m.group(1)
