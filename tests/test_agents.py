@@ -246,6 +246,12 @@ def test_claude_code_hour_limit_is_quota(tmp_path):
         run_task(_cfg("quota_cc_hours"), _task(), tmp_path / "w", retries=1)
 
 
+def test_unreachable_api_pauses_like_a_limit(tmp_path):
+    """A network outage must pause the run, not record every running problem as failed."""
+    with pytest.raises(QuotaExceeded):
+        run_task(_cfg("quota_offline"), _task(), tmp_path / "w", retries=1)
+
+
 def test_architect_rejects_packed_word_between_modules():
     """Passing a word bundling several fields between child modules is rejected. Also caught when hidden by binding the sum to one child parameter (P8a async_fifo)."""
     from pipeline.agents.architect import packed_ports

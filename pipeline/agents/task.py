@@ -29,7 +29,9 @@ RUNS = Path(os.environ.get("CHIPDEPT_RUNS", Path.home() / ".cache" / "rtl-factor
 # phrases with which a runtime reports a usage limit. In that case do not retry; the scheduler stops and resumes later.
 # same when subscription access is blocked (2026-10-22 P11 R6: recorded as failure and lost a round)
 QUOTA_PATTERNS = ("RESOURCE_EXHAUSTED", "quota reached", "rate limit", "Rate limit", "429", "usage limit", "hit your limit",
-                  "weekly limit", "session limit", "hour limit", "disabled Claude subscription access")
+                  "weekly limit", "session limit", "hour limit", "disabled Claude subscription access",
+                  # the API cannot be reached: the same, or every problem run during an outage is recorded as failed (2026-12-28)
+                  "Can't reach the API server", "ENOTFOUND")
 
 
 class QuotaExceeded(RuntimeError):
@@ -168,7 +170,7 @@ def run_task(cfg: AgentConfig, task: Task, work: Path, check: Callable[[Path], l
         if not r.exit_ok and any(q in r.stderr_tail + r.stdout_tail for q in QUOTA_PATTERNS):
             # keep the line with the limit phrase (the first line may be another notice of the runtime)
             line = next((ln for ln in (r.stderr_tail + "\n" + r.stdout_tail).splitlines() if any(q in ln for q in QUOTA_PATTERNS)), "")
-            raise QuotaExceeded(f"{cfg.name}: usage limit ({line.strip()[:200]})")
+            raise QuotaExceeded(f"{cfg.name}: usage limit or no connection ({line.strip()[:200]})")
         missing = [o for o in task.outputs if not (work / o).exists()]
         errors = [f"output file missing: {m}" for m in missing]
         if not errors and check:

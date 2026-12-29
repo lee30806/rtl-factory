@@ -61,6 +61,9 @@ elif mode == "quota_cc":   # Claude Code CLI: exit code 1, notice on standard ou
 elif mode == "quota_cc_hours":
     print("You've hit your 5-hour limit · resets 6pm (Asia/Seoul)")
     sys.exit(1)
+elif mode == "quota_offline":
+    print('{"result":"API Error: Can\'t reach the API server — check your internet or DNS (ENOTFOUND)","terminal_reason":"api_error"}')
+    sys.exit(1)
 elif mode == "quota":
     print("error: Individual quota reached. RESOURCE_EXHAUSTED (code 429)", file=sys.stderr)
     sys.exit(3)
