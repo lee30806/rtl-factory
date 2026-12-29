@@ -60,6 +60,15 @@ from pipeline.verify.run import lint, sim, sim_sv
 STUB_CELLS = sorted((ROOT / "pipeline" / "emitter" / "stubs").glob("*.sv"))   # temporary standard cells (synchronizer, reset synchronizer, async FIFO)
 
 
+FEEDBACK = """
+
+## Previous design
+A design built from this same SPEC failed, and the SPEC is kept. `feedback.json` says why (`failures`: the failed part of external grading, or the checks that
+rejected the design before grading) and, if ruled, what must change (`judgments`). The grading testbench is not shown. Build the design so that those failures
+do not happen again.
+"""
+
+
 class BudgetExceeded(RuntimeError):
     pass
 
@@ -93,6 +102,7 @@ class Run:
         (self.dir / "modules").mkdir(exist_ok=True)
         (self.dir / "tasks").mkdir(exist_ok=True)
         self.lock = threading.Lock()
+        self.judgment_lock = threading.Lock()
         self._tl = threading.local()   # per-thread cancel signal (race)
         self.state_path = self.dir / "state.json"
         if self.state_path.exists():
@@ -509,7 +519,7 @@ class Run:
             return tree
         top_l1, _ = block_top_l1(load_spec(self.spec_path))
         mx = self.state.get("max_modules")
-        res = self.agent("architect", architect.make_task("architect", top_l1, self.spec_path, mx, cells=self.cells),
+        res = self.agent("architect", self.add_feedback(architect.make_task("architect", top_l1, self.spec_path, mx, cells=self.cells)),
                          architect.check(top_l1, mx, architect.spec_latency(self.spec_path), cells=self.cells))
         if not res.ok:
             self.finish_step("architect", None)
@@ -667,7 +677,8 @@ class Run:
             maps[n] = e.sourcemap
         roles = {n: edit_role(m.role, m.instances) for n, m in mods.items()}
         e1 = lint(files, top, extra_args=self.inc_args)
-        e1c = classify_findings(e1.findings, maps, roles)
+        # Icarus errors in files we did not emit (provided cells) are not the design's to fix
+        e1c = classify_findings([f for f in e1.findings if f.tool != "iverilog" or Path(f.file).stem in maps], maps, roles)
         # Repair fixes fragment lint errors first. Warnings also stop the Verilator build, so running E2 and the translator check
         # would misclassify the build failure as a TB runtime error or a generator bug (RTLLM multi_16bit WIDTHTRUNC)
         frag_lint = any(c.type == "lint_fragment" for c in e1c)
@@ -709,7 +720,8 @@ class Run:
                     rule = "SIM_TIMEOUT" if stage == "sim_timeout" else "AssertionError"
                     msg = ext_r.get("log_tail") or ext_r.get("error") or "external testbench failed"
                     findings = [{"test": "external_tb", "rule": rule, "message": str(msg)[:800], **self.external_evidence(ext_r)}]
-                e2.append({"verifier": "ext", "ok": ext_ok, "cause": ext_r.get("cause"), "findings": findings, "out": str(ext_dir),
+                score = sum(m.get("mismatches", 0) for m in ext_r.get("mismatches") or []) or len(ext_r.get("unproven_outputs") or [])
+                e2.append({"verifier": "ext", "ok": ext_ok, "cause": ext_r.get("cause"), "findings": findings, "out": str(ext_dir), "score": score,
                            "is_external": True,
                            "grader_defect": "" if ext_ok else str(ext_r.get("grader_defect") or "")})
         ext_entry = next((x for x in e2 if x.get("verifier") == "ext"), None)
@@ -743,6 +755,14 @@ class Run:
                 gaps.append("Architect assumption: " + _assumption(a))
         return list(dict.fromkeys(gaps))
 
+    def add_feedback(self, task):
+        """In a rerun that keeps the SPEC, give the previous design's grading failure and rulings (feedback.json) to the agent."""
+        path = self.dir / "feedback.json"
+        if path.exists():
+            task.inputs["feedback.json"] = path
+            task.text += FEEDBACK
+        return task
+
     def external_evidence(self, ext_r: dict) -> dict:
         """Evidence attached to an external TB (grading) failure: undefined behaviors and which part failed. No testbench files."""
         out: dict = {"spec_gaps": self.spec_gaps(), "external_tb": {k: ext_r[k] for k in ("stage", "diagnosis", "trace") if ext_r.get(k)}}
@@ -750,14 +770,19 @@ class Run:
                                       "behavior. If the failing input falls under spec_gaps, or the SPEC and the expected value differ, do not patch: request a SPEC change")
         return out
 
-    def judge(self, name: str, ir: dict, failure: dict, claim: str, workdir) -> dict | None:
-        """Ruling on Repair's SPEC change request under the external TB: spec_wrong, code_wrong or undetermined. None if the agent failed."""
-        res = self.agent("arbiter", arbiter.make_judge_task(name, self.spec_path, ir, failure, claim), arbiter.check_judge(self.spec_path))
+    def judge(self, name: str, ir: dict, failure: dict, claim: str, workdir, block: dict | None = None) -> dict | None:
+        """Ruling on Repair's SPEC change request under the external TB: spec_wrong, code_wrong, structure_wrong or undetermined.
+        Each ruling is also kept in judgments.json. None if the agent failed."""
+        res = self.agent("arbiter", arbiter.make_judge_task(name, self.spec_path, ir, failure, claim, block), arbiter.check_judge(self.spec_path))
         if not res.ok:
             return None
         v = json.loads(Path(res.outputs[arbiter.JUDGE_OUT]).read_text(encoding="utf-8"))
         detail = "; ".join(f"{k}: {v[k]}" for k in ("reqs", "reason", "prompt_quote", "fix", "assumptions") if v.get(k))
         self.review("JUDGMENT", f"{ir['module']}: {v['verdict']} ({detail[:800]})", str(res.workdir), "arbiter")
+        path = self.dir / "judgments.json"
+        with self.judgment_lock:
+            kept = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+            path.write_text(json.dumps([*kept, {"module": ir["module"], **v}], ensure_ascii=False, indent=1), encoding="utf-8")
         return v
 
     def failure_report(self, lib: dict, top: str, v: dict) -> dict:
@@ -794,8 +819,8 @@ class Run:
         lang = self.roles.lang_of(c)
         st["lang"] = lang
         contracts = architect.contracts_for(tree.get("contracts", []), tree["top"], mod)
-        res = self.agent("author", author.make_task(f"author/{mod}/c{c}{self.arch_tag()}", l1, self.spec_path, lang=lang,
-                                                    contracts=contracts),
+        res = self.agent("author", self.add_feedback(author.make_task(f"author/{mod}/c{c}{self.arch_tag()}", l1, self.spec_path, lang=lang,
+                                                                      contracts=contracts)),
                          author.check(l1, lang=lang))
         if not res.ok:
             st.update(status="failed", reason=f"Author failed: {res.errors[:3]}")
@@ -1004,8 +1029,17 @@ class Run:
             # revision with the fewest failed tests: if it never passes, leave it as the candidate for a person to review (Repair can break
             # a later revision. In RTLLM freq_divbyeven, r0 passed the external reference TB and r3 failed)
             best = sts[mods[0]].get("best")
-            if vres["e2"] and (best is None or nfail < best["fail"]):
-                save_all(best={"fail": nfail, "verify": vtag})
+            score = (ext_entry or {}).get("score", 0)   # mismatch count of the grading run; 0 when the grader reports none
+            if vres["e2"] and (best is None or (nfail, score) < (best["fail"], best.get("score", 0))):
+                save_all(best={"fail": nfail, "score": score, "verify": vtag, "irs": {m: sts[m]["ir"] for m in mods}})
+            elif score and best and best.get("score") and best.get("irs") and (nfail, score) > (best["fail"], best["score"]) and not undo:
+                for m in mods:
+                    sts[m]["ir"] = best["irs"][m]
+                    sts[m].pop("undo", None)
+                self.review("REVERTED", f"{gname} candidate {c}: the last Repair raised the mismatches from {best['score']} to {score}, "
+                                        "so the code went back to the best revision", str(self.dir / "verify" / vtag / "rtl"), "scheduler")
+                save_all(ext_report=None)   # the rerun of the best revision is not a Repair that failed to move the failure
+                continue
             passed_vs = [x["verifier"] for x in vres["e2"] if x["ok"] and isinstance(x["verifier"], int)]
             if passed_vs and not any(x["type"] == "lint_fragment" for x in vres["e1"]):
                 cur_pp = sts[mods[0]].get("partial_pass")
@@ -1064,6 +1098,10 @@ class Run:
                             for v in failed if v["verifier"] not in skip]
                 if any(x in ("test_wrong", "spec_ambiguous") for x in verdicts):
                     break
+            # the grading failure did not move at all after a Repair: patching the same way again is unlikely to help
+            report = json.dumps([[f["message"] for f in (ext_entry or {}).get("findings", [])], score]) if ext_entry and not ext_ok else None
+            stuck = report is not None and first.get("ext_report") == report
+            save_all(ext_report=report)
             fail_v = failed[0] if failed else {"findings": [], "out": ""}
             failure = self.failure_report(lib, top_ir["module"], fail_v) if failed else {"classified": vres["e1"], "report": None}
             if any(x.get("type") == "tb_error" for x in failure["classified"]) and not any(
@@ -1098,7 +1136,7 @@ class Run:
                     self.review("ENV_FAILURE", f"{gname} candidate {c}: the external grading failure is caused by the {cause} environment (the design is not changed)", vres.get("dir", ""))
                     stop = dict(status="failed", reason=f"{mod}: {cause} environment problem")
                     break
-                block = None if len(mods) == 1 else {
+                block = None if len(mods) == 1 and mod == top_ir["module"] else {
                     "top": top_ir["module"], "instances": top_ir.get("instances", []), "connections": top_ir.get("connections", []),
                     "siblings": {n: children[n] for n in mods if n != mod},
                     "contracts": architect.contracts_for(tree.get("contracts", []), top_ir, mod)}
@@ -1106,6 +1144,17 @@ class Run:
                 mod_failure = {**failure, "arbiter_verdict": st["last_arbiter"]} if st.get("last_arbiter") else failure
                 if judgment := st.pop("judgment", None):
                     mod_failure = {**mod_failure, "judgment": judgment}
+                elif stuck and not st.get("judged"):
+                    st["judged"] = True
+                    ruled = self.judge(f"arbiter/judge/{mod}/c{c}/r{n}{self.arch_tag()}", st["ir"], mod_failure,
+                                       "Repair changed the code but the grading failure stayed exactly the same.", "", block)
+                    self.save_mod(keys[mod], st)
+                    if ruled and ruled["verdict"] in ("spec_wrong", "structure_wrong"):
+                        self.review("INTERFACE_CHANGE", f"{mod} candidate {c}: the failure does not move and was ruled {ruled['verdict']}", "", "arbiter")
+                        stop = dict(status="interface_change")
+                        break
+                    if ruled and ruled["verdict"] == "code_wrong":
+                        mod_failure = {**mod_failure, "judgment": ruled}
                 rres = self.agent("repair", repair.make_task(f"repair/{mod}/c{c}/r{n}{self.arch_tag()}", st["ir"],
                                                              self.spec_path, mod_failure, st["history"], block, lead=pin),
                                   repair.check(st["ir"], siblings=set(block["siblings"]) if block else None, pinned=bool(pin)))
@@ -1128,7 +1177,7 @@ class Run:
                             break
                     elif failed and not st.get("judged"):
                         # external TB run: before accepting the request, judge whether the SPEC or the code is wrong (once per module and run)
-                        judgment = self.judge(f"arbiter/judge/{mod}/c{c}/r{n}{self.arch_tag()}", st["ir"], mod_failure, reason, rres.workdir)
+                        judgment = self.judge(f"arbiter/judge/{mod}/c{c}/r{n}{self.arch_tag()}", st["ir"], mod_failure, reason, rres.workdir, block)
                         st["judged"] = True
                         if judgment and judgment["verdict"] == "code_wrong":
                             st["judgment"] = judgment
@@ -1137,6 +1186,17 @@ class Run:
                             tried.pop()
                             continue
                         self.save_mod(keys[mod], st)
+                    elif not failed and not st.get("lint_ic_rejected"):
+                        st["lint_ic_rejected"] = True
+                        st["judgment"] = {
+                            "verdict": "code_wrong",
+                            "fix": "No testbench failed; this is an E1 lint-only failure. Fix the lint issue in the IR "
+                                   "(e.g., replace casex with case/if, match bit widths, or sink unused inputs) without requesting an L1 interface change.",
+                        }
+                        st["repairs"] -= 1
+                        self.save_mod(keys[mod], st)
+                        tried.pop()
+                        continue
                     self.review("INTERFACE_CHANGE", f"{mod} candidate {c}: Repair requested an L1 change: {reason}", rres.workdir, "repair")
                     stop = dict(status="interface_change")
                     break

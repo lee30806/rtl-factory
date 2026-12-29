@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "`always @(posedge clk or negedge rst)`",
+   "new": "`always @(posedge clk or posedge rst)`",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "The cache_inhibit flag is cleared on entry;",
+   "new": "In CLOAD and CSTORE, while hitmiss_eval is 1, saved_addr_r[31:13] is reloaded from start_addr[31:13] at the clock edge (bits [12:0] keep their value, apart from the refill word increment). hitmiss_eval is 1 only for the first cycle in CLOAD or CSTORE and is cleared at that clock edge in every case. The cache_inhibit flag is cleared on entry;",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

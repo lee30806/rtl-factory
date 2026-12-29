@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "when `!m_wb_ack_i`, transitions to `DELAY`.",
+   "new": "the sequence does not wait for `m_wb_ack_i` to fall (see section 8.2).",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "3.  On the next clock cycle (delay = 1):",
+   "new": "    These step-2 actions happen on every clock edge at which m_wb_ack_i is 1, whatever the state, and each such edge toggles delay. If delay is already 1 at an edge, step 3 also applies and overrides: delay becomes 0 and wr_tx becomes 0 even if m_wb_ack_i is still 1. When m_wb_ack_i is 0, wr_tx becomes 0.\n\n3.  On the next clock cycle (delay = 1):",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "-   Reset address offset to 0",
+   "new": "-   Reset address offset to 0\n\n-   Hold ackd, delay, wr_tx and din unchanged (they are set only by rst and by enabled operation; rst sets ackd = 1 and clears delay, wr_tx and din)",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "**9. Constraints and Limitations**",
+   "new": "`m_wb_cti_o` is always 3'b000 and `m_wb_bte_o` is always 2'b00.\n\n**9. Constraints and Limitations**",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

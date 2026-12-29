@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "   - The `dtcm_active` signal indicates whether there are valid access requests.",
+   "new": "   - `dtcm_active` is the combinational OR of `lsu2dtcm_icb_cmd_valid`, `ext2dtcm_icb_cmd_valid` (when the external interface exists) and the SRAM controller's `sram_ctrl_active` output.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- **addr_bits_from_up:** Width of the upstream address input.",
+   "new": "- **addr_bits_from_up:** Width of the upstream address input (default 24).",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

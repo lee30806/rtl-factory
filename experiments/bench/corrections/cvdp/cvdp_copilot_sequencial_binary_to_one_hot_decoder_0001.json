@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "`binary_to_one_hot_decoder_sequencial`",
+   "new": "`binary_to_one_hot_decoder_sequential`",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

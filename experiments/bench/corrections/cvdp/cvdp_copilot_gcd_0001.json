@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Create an RTL design with SystemVerilog, consisting of modules **gcd_top**, **gcd_controlpath** and **gcd_datapath**",
+   "new": "Create an RTL design with SystemVerilog, all in the single file `rtl/gcd_top.sv`, consisting of modules **gcd_top**, **gcd_controlpath** and **gcd_datapath**",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

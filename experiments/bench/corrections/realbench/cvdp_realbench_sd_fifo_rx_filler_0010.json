@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "FIFO is not empty (empty != 0)",
+   "new": "FIFO is not empty (empty == 0)",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "asserts FIFO read (`rd = 1`) and transitions to `READ`.",
+   "new": "asserts FIFO read (`rd = 1` for one cycle) and, on that same clock edge, latches `m_wb_dat_o = dat_o`, sets `m_wb_cyc_o`, `m_wb_stb_o`, `m_wb_we_o` to 1 and clears `wb_free`; transitions to `READ`.",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "When `rd & m_wb_we_o & m_wb_cyc_o & m_wb_stb_o`, latches `m_wb_dat_o = dat_o` and transitions to `WRITE`.",
+   "new": "The data was already latched on entry; it simply waits for the acknowledge as in `WRITE`.",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "**9. Constraints**",
+   "new": "`m_wb_cti_o` is always 3'b000 and `m_wb_bte_o` is always 2'b00.\n\n**9. Constraints**",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

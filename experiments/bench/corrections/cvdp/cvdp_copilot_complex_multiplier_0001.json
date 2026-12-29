@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Write System Verilog RTL for complex number multiplier.",
+   "new": "Write System Verilog RTL for complex number multiplier, in a module named `complex_multiplier`.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nAll four inputs and both outputs are signed two's-complement numbers.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

@@ -1,0 +1,46 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "sets up timeout/expect-response flags, and asserts `req_out`.",
+   "new": "sets up timeout/expect-response flags. `req_out` is not asserted in `SETUP`.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Then to initiate a command transfer, the module assert **req_out,** until **ack_in** is received.",
+   "new": "Then to initiate a command transfer, the module asserts **req_out** in the `EXECUTE` state while the synchronized **ack_in** is high.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "      - Else if `req_in_int` is 1: Incoming New Status ",
+   "new": "      - In every `EXECUTE` cycle `req_out` and `ack_out` are 0 unless set by the conditions below.\n      - Else if `req_in_int` is 1: Incoming New Status ",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- **Simultaneous Interrupt Resets**: Both `ERR_INT_RST` and `NORMAL_INT_RST` can be asserted simultaneously to reset their respective interrupt registers without affecting each other.",
+   "new": "- **Simultaneous Interrupt Resets**: Both `ERR_INT_RST` and `NORMAL_INT_RST` can be asserted simultaneously to reset their respective interrupt registers without affecting each other.\n- **Reset priority**: `ERR_INT_RST` / `NORMAL_INT_RST` are applied in any state and override every update of that register in the same cycle (including the card bits and new flags).",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "on `posedge RST_PAD_I` or `posedge card_detect` (`if (RST_PAD_I | card_detect) debounce <= 4'b0;`).",
+   "new": "on `posedge RST_PAD_I`; `card_detect == 1` clears it synchronously.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Output comparator: `assign card_present = (debounce == 4'b1111);`.",
+   "new": "Output: `card_present` is a register loaded on each clock with `debounce == 4'b1111`.",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

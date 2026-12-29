@@ -1,0 +1,39 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Signals exist only if the `E203_HAS_ITCM` is defined",
+   "new": "Signals exist only if the `E203_HAS_ITCM` is defined\n\nThe ITCM ports are guarded by `E203_HAS_ITCM`. The macro name `E203_HtAS_ITCM`\nin the module header is a typo and must be written `E203_HAS_ITCM`.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| dtcm_ram_addr | Input | E203_ITCM_RAM_AW | DTCM address |",
+   "new": "| dtcm_ram_addr | Input | E203_DTCM_RAM_AW | DTCM address |",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| dtcm_ram_wem | Input | E203_ITCM_RAM_MW | DTCM write mask |",
+   "new": "| dtcm_ram_wem | Input | E203_DTCM_RAM_MW | DTCM write mask |",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| dtcm_ram_din | Input | E203_ITCM_RAM_DW | DTCM write data |",
+   "new": "| dtcm_ram_din | Input | E203_DTCM_RAM_DW | DTCM write data |",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| dtcm_ram_dout | Output | E203_ITCM_RAM_DW | DTCM read data |",
+   "new": "| dtcm_ram_dout | Output | E203_DTCM_RAM_DW | DTCM read data |",
+   "category": "contradiction",
+   "confidence": "medium"
+  }
+ ]
+}

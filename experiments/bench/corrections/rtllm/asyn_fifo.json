@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "The write and read pointers are incremented based on the write and read increment signals (winc and rinc), respectively.",
+   "new": "The write and read pointers are incremented based on the write and read increment signals (winc and rinc), respectively. A write is performed and waddr_bin advances only when winc is 1 and wfull is 0; a read is performed and raddr_bin advances only when rinc is 1 and rempty is 0.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "The converted write and read pointers are stored in registers wptr and rptr, respectively.",
+   "new": "The converted write and read pointers are stored in registers wptr and rptr, respectively. Each of these registers loads, on its own clock, the Gray code of the binary pointer value held before that clock edge, so wptr and rptr trail waddr_bin and raddr_bin by one cycle. As a consequence rempty rises one rclk cycle after the last word is read; a read still requested in that cycle is performed and moves the read pointer past the write pointer, after which the FIFO reports non-empty again.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "The buffer registers are updated on the positive edge of the respective clocks and reset to 0 on the respective resets (~wrstn and ~rrstn).",
+   "new": "Each buffer register is the first of the two synchronizer stages and uses the destination clock and reset: wptr_buff samples wptr on rclk (reset by ~rrstn) and feeds wptr_syn; rptr_buff samples rptr on wclk (reset by ~wrstn) and feeds rptr_syn. No further synchronizer stages are used.",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

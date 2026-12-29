@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "For RFE, the next PC is taken from epcr.",
+   "new": "For RFE, the next PC is taken from epcr. The unused branch_op code 3'd7 (with spr_pc_we and except_start low) behaves like an SPR PC write on the combinational outputs: pc is spr_dat_i and taken is 0.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- **Reset Signal**: `rst` (Active-High (1 to reset), Asynchronous (`always @(posedge clk or negedge rst)`)).",
+   "new": "- **Reset Signal**: `rst` (Active-High (1 to reset), Asynchronous (`always @(posedge clk or posedge rst)`)).",
+   "category": "contradiction",
+   "confidence": "low"
+  }
+ ]
+}

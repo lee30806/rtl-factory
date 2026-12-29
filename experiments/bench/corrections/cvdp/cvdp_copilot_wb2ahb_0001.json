@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- Perform endian conversion for read and write data between Wishbone and AHB.",
+   "new": "- Data keeps its byte lanes between Wishbone and AHB: no byte swapping. A word transfer (`sel_i = 4'b1111`) passes `data_i` to `hwdata` and `hrdata` to `data_o` unchanged.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- **Endian Conversion**:\n  - Convert between Wishbone's little-endian format and AHB's data handling.\n  - Use",
+   "new": "- **Byte Lanes**:\n  - Both sides use the same little-endian byte lanes.\n  - Use",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- Handle data and address phases for AHB transactions with proper synchronization using `hready`.",
+   "new": "- Handle data and address phases for AHB transactions with proper synchronization using `hready`. `haddr`, `hwrite` and `hwdata` are all valid no later than one `hclk` cycle after the Wishbone request is first sampled (`hwdata` is driven together with the address, without waiting for the data phase) and are held during wait states. `data_o` follows `hrdata` combinationally.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

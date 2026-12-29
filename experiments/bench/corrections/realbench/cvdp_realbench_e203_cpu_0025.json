@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "| `inspect_dbg_irq`       | Output        | `1`            | Debug interrupt signal                                       |",
+   "new": "| `inspect_dbg_irq`       | Output        | `1`            | Debug interrupt signal: the unsynchronized input `dbg_irq_a` passed straight through (not `dbg_irq_r`)                                       |",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `core_csr_clk`          | Output        | `1`            | Clock signal for CSR registers                               |",
+   "new": "| `core_csr_clk`          | Output        | `1`            | Clock signal for CSR registers: equal to the gated EXU clock `clk_core_exu` from e203_clk_ctrl                               |",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| itcm_region_indic      | Input     | E203_ADDR_SIZE       | The ITCM address region indication signal |",
+   "new": "| itcm_region_indic      | Input     | E203_ADDR_SIZE       | The ITCM address region indication signal. It is not a port of e203_cpu: e203_cpu ties it to the `E203_ITCM_ADDR_BASE` macro (and dtcm_region_indic to `E203_DTCM_ADDR_BASE`) |",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

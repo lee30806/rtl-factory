@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "When OR1200_NO_IC is not defined and OR1200_RAM_MODELS_VIRTEX is defined, the module uses a Virtex/FPGA-specific RAM implementation by instantiating ic_tag_sub.",
+   "new": "When OR1200_NO_IC is not defined and OR1200_RAM_MODELS_VIRTEX is defined, the module uses a Virtex/FPGA-specific RAM implementation by instantiating ic_tag_sub. The ic_tag_sub ports are: write port clka (clock), ena (enable), wea (write enable), addra (address), dina (write data); read port clkb (clock), addrb (address), doutb (20-bit read data). The instance connects clk to both clocks.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

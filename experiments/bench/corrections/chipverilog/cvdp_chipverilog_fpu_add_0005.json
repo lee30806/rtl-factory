@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\nRegistered stages (each a register updated when enable is high, in this dependency order): the exponent and fraction fields of opa/opb; expa_gt_expb; exponent_large/small and mantissa_large/small; small_is_denorm and large_is_denorm (selected exponent equals 0); large_norm_small_denorm; exponent_diff; the two 56-bit extended significands large_add and small_add (their hidden bit is the inverse of the registered denorm flag); small_shift; small_shift_3; sum; sum_2 together with the intermediate exponent; denorm_to_norm; exponent_2. small_fraction_enable is combinational from the selected small operand and small_shift. sum_leading_one is bit 54 of the registered output sum_2, not of sum.\n",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

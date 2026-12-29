@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "testbench.v",
+   "old": "            a = $random % (1 << N);\n            b = $random % (1 << N);",
+   "new": "            a = $random;\n            b = $random;",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "testbench.v",
+   "old": "            if (a[N-1] == b[N-1]) begin\n                expected_result = a - b;\n            end\n            else if (a[N-1] == 0 && b[N-1] == 1) begin\n                if (a[N-2:0] > b[N-2:0]) begin\n                    expected_result = a + b;\n                end\n                else begin\n                    expected_result = b - a;\n                end\n            end\n            else begin\n                if (a[N-2:0] > b[N-2:0]) begin\n                    expected_result = a - b;\n                end\n                else begin\n                    expected_result = b - a;\n                end\n            end",
+   "new": "            if (a[N-1] == b[N-1]) begin\n                expected_result[N-2:0] = a[N-2:0] - b[N-2:0];\n                expected_result[N-1] = (a[N-2:0] == b[N-2:0]) ? 1'b0 : a[N-1];\n            end\n            else begin\n                expected_result[N-2:0] = a[N-2:0] + b[N-2:0];\n                if (expected_result[N-2:0] == 0)\n                    expected_result[N-1] = 1'b0;\n                else if (a[N-1] == 0)\n                    expected_result[N-1] = !(a[N-2:0] > b[N-2:0]);\n                else\n                    expected_result[N-1] = (a[N-2:0] > b[N-2:0]);\n            end",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Same Sign Subtraction: When the signs of a and b are the same, their fractional and integer parts are subtracted. The sign of the result will be the same as the inputs.",
+   "new": "Same Sign Subtraction: When the signs of a and b are the same, their fractional and integer parts are subtracted. The sign of the result will be the same as the inputs. Operands are in sign-magnitude form (bit N-1 is the sign, bits N-2:0 the magnitude). The result magnitude is the magnitude of a minus that of b, modulo 2^(N-1); operands are not swapped and the sign is not flipped when b is larger.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "If a is negative and b is positive, the same logic applies, with the result's sign depending on the relative sizes of a and b.",
+   "new": "If a is negative and b is positive, the same logic applies, with the result's sign depending on the relative sizes of a and b. In both different-sign cases the result magnitude is the sum of the magnitudes modulo 2^(N-1). When a is negative and b is positive, the result is negative if the magnitude of a is greater than that of b and positive otherwise.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

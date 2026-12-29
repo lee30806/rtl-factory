@@ -1,0 +1,60 @@
+{
+ "edits": [
+  {
+   "file": "e203_exu_decode_testbench.sv",
+   "old": "stimulus_gen stim1 (\n",
+   "new": "stimulus_gen stim1 (\n\t\t.clk(clk),\n",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `E203_DECINFO_NICE_INSTR` | Indicates that the instruction is a custom NICE instruction. |",
+   "new": "| `E203_DECINFO_NICE_INSTR` | The custom instruction bits `[31:5]`, copied unchanged. |",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- `nice_cmt_off_ilgl_o`: 1 if the instruction is a NICE instruction and the NICE coprocessor is disabled, otherwise 0.",
+   "new": "- `nice_cmt_off_ilgl_o`: 1 if the instruction is a NICE instruction and the NICE coprocessor is disabled, otherwise 0.\n- NICE instructions are those with the custom-0/1/2/3 opcodes. For them, instruction bit 13 means source operand 1 is read, bit 12 means source operand 2 is read, and bit 14 means `rd` is written (each still 0 when the register is x0).",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- `dec_rs1idx`: The decoded index of source register 1.",
+   "new": "- For 32-bit instructions `dec_rs1idx`, `dec_rs2idx`, `dec_rdidx` are always bits [19:15], [24:20], [11:7], whether or not the register is used. `dec_jalr_rs1idx` is always driven, for every instruction, with bits [19:15] (32-bit) or bits [11:7] (16-bit).\n- `dec_rs1idx`: The decoded index of source register 1.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- `dec_rs1en`: 1 if the instruction requires source operand 1 (applies to both 32-bit and 16-bit instructions), otherwise 0.",
+   "new": "- `dec_rs1en`, `dec_rs2en` and `dec_rdwen` are 0 whenever the corresponding register index is x0.\n- `dec_rs1en`: 1 if the instruction requires source operand 1 (applies to both 32-bit and 16-bit instructions), otherwise 0.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- `dec_info`: The decoded information bus, with specific meanings for each bit defined in the subsequent sections.",
+   "new": "- `dec_info`: The decoded information bus, with specific meanings for each bit defined in the subsequent sections. When the encoding matches no group because it is illegal (such as `dret` outside debug mode or an illegal shift amount) or unrecognized, `dec_info` is all zeros.",
+   "category": "missing",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- `nice_cmt_off_ilgl_o`: 1 if the instruction is a NICE instruction and the NICE coprocessor is disabled, otherwise 0.",
+   "new": "- `nice_cmt_off_ilgl_o`: 1 if the instruction is a NICE instruction and the NICE coprocessor is disabled, otherwise 0. This condition is reported only on this output and does not set `dec_ilegl`.",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `E203_DECINFO_GRP`  | Instruction group identifier, set to `E203_DECINFO_GRP_AGU`, indicating Address Generation Unit (AGU) instructions. |",
+   "new": "| `E203_DECINFO_GRP`  | Instruction group identifier, set to the code of the group the instruction belongs to (`E203_DECINFO_GRP_ALU/AGU/BJP/CSR/MULDIV/NICE`). |",
+   "category": "contradiction",
+   "confidence": "medium"
+  }
+ ]
+}

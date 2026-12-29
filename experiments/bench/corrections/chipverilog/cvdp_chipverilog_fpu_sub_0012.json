@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "After operand selection, the module detects whether the selected small and large operands are denormalized.",
+   "new": "The flags small_is_denorm, large_is_denorm, large_norm_small_denorm and small_is_nonzero are each registers inside the clocked block, as are exponent_diff, minuend, subtrahend and subtra_shift; every one of them is computed from the previous values of the signals it depends on (so the hidden bits of minuend and subtrahend come from the registered denormal flags). After operand selection, the module detects whether the selected small and large operands are denormalized.",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

@@ -1,0 +1,53 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nThe module header is incomplete: the module must also declare `input [15:0] normal_int_status_reg`, `input [15:0] error_int_status_reg`, `output [15:0] normal_int_signal_enable_reg` and `output [15:0] error_int_signal_enable_reg`, as listed in the IO port table.\n",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "**int_busy** is set whenever the wishbone makes and access to the `cmd_arg` register.",
+   "new": "**int_busy** is set when the wishbone writes the `cmd_setting_reg` register and stays set until a clock edge at which `status_reg[0]` is 1, which clears it (the clear wins over a simultaneous set).",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "**we_m_rx_bd** signal defaults to low. It goes high when writing to the `bd_tx` or `bd_rx` registers, and resets to low after the write is complete.",
+   "new": "**we_m_rx_bd** (writes to `bd_rx`) and **we_m_tx_bd** (writes to `bd_tx`) default to low. A BD write takes four clock cycles with the request held, counted by one 2-bit step counter shared by both registers: (0) int_ack low, we_m still low; (1) int_ack low, we_m high, lower 16 bits of wb_dat_i on dat_in_m_xx_bd; (2) int_ack low, we_m high, upper 16 bits; (3) int_ack high, we_m low, wb_ack_o asserted, counter back to 0. The counter keeps its value if the request is interrupted, while int_ack and we_m return to their defaults; dat_in_m_xx_bd holds its value.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "**and** `wb_we_i` is asserted.",
+   "new": "**and** `wb_we_i` is asserted. The access logic also runs, with the current `wb_we_i`, `wb_adr_i` and `wb_dat_i`, on a clock edge where `wb_ack_o` is still high even if `wb_stb_i` or `wb_cyc_i` is low (on that edge `wb_ack_o` returns to 0). Writes repeat on every such edge.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- **we_ack**  is asserted in response to the `write_req_s` signal.",
+   "new": "- **we_ack**  is asserted in response to the `write_req_s` signal. On a clock edge with `write_req_s` high and no bus access being processed (wishbone has priority), `cmd_set_s` is loaded into `cmd_setting_reg` and `cmd_arg_s` into `argument_reg`, and `new_cmd`, `cmd_int_busy` and `we_ack` are 1 for that cycle (int_busy is not set by this path).\n- `new_cmd`, `cmd_int_busy`, `we_ack` and the BD write enables return to 0 on any edge that does not set them, and `int_ack` returns to 1. `Bd_isr_reset`, `normal_isr_reset` and `error_isr_reset` are set by a write to the matching status register and are cleared only on the next edge that processes a bus access without setting them; they stay high while the bus is idle.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "other variables: Except for `int_ack` which will be reset to 1, other variables are reset to 0.",
+   "new": "other variables: Except for `int_ack` which will be reset to 1, other variables are reset to 0. `wb_dat_o` is the exception: it has no reset (it keeps its value during reset unless a read access updates it at a clock edge), and it holds its value for addresses without a readable register.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| [15:0] | Not in use |  |\n\nReset Value: 0000h\n\n**Block Size**",
+   "new": "| [15:0] | Not in use |  |\n\nRead value: 0002h (4-bit SD data bus)\n\n**Block Size**",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

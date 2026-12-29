@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "   * `reset_` is active-high and synchronous.",
+   "new": "   * `reset_` is active-low (the design is in reset while `reset_` is 0) and synchronous.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "`include \"noobs_cpu_defines.vh\"   // op-codes / widths / debug flags\n`include \"asserts.v\"\n",
+   "new": "// no `include of noobs_cpu_defines.vh or asserts.v: both are compiled as separate source files ahead of this one\n",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `/code/vmodel/asserts.v`            | *header only* | optional lightweight assertions – just `include` it |",
+   "new": "| `/code/vmodel/asserts.v`            | assertion modules | compiled as its own source file; do not `include` it |",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

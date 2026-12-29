@@ -1,0 +1,53 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n`cmt_cause` is combinational and always driven: when an exception flush (long-pipe or ALU) is being acknowledged it is the exception code; in every other cycle it is the interrupt cause, with bit 31 set, bits [30:4] zero and bits [3:0] equal to 3 if software interrupt is pending and enabled, else 7 for timer, else 11 for external, else 0 (this does not depend on the interrupt mask).\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| load access fault              | 5    | longp_excp_flush_req_ld_buserr    |",
+   "new": "| load access fault              | 5    | longp_excp_flush_req_ld_buserr or (ALU flush with alu_excp_i_buserr and alu_excp_i_ld) |\n\nALU bus errors with `alu_excp_i_stamo` likewise give cause 7. When several conditions hold, the first in the table order wins, except that NICE (16) comes after the ecall causes; if none holds the exception code is 31. Exception causes have bits [31:5] zero.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nLet the raw debug request be: not in debug mode, and `dbg_irq_r`, `dbg_halt_r` or the registered step request. `nonalu_excpirq_flush_req_raw` = `longp_excp_i_valid` or the raw debug request or the masked interrupt request. `excp_active` = the raw debug request or the interrupt request, where the interrupt request uses the WFI mask instead of the normal interrupt mask while the core is in the WFI state (the stored WFI flag is set).\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nAn interrupt request is (`ext_irq_r`&`meie_r`) | (`sft_irq_r`&`msie_r`) | (`tmr_irq_r`&`mtie_r`). It is masked by `dbg_mode`, `dbg_step_r`, `amo_wait` or `status_mie_r` = 0. The WFI wake-up interrupt request is masked only by `dbg_mode` or `dbg_step_r`.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nDebug requests (there is no trigger support, so the trigger request is always 0):\n- step request register (reset 0): set at a clock edge when not in debug mode, `dbg_step_r` and `cmt_ena` are high and no debug entry is being taken; cleared when a debug entry is taken.\n- ebreak request: `alu_excp_i_valid`, an ebreak that enters debug (see below), and no step request.\n- debug interrupt request: `dbg_irq_r`, no ebreak request condition and no step request.\n- halt request: `dbg_halt_r`, not `dbg_irq_r`, no ebreak request condition, no step request and `dbg_step_r` low.\nThe debug entry request is raised only outside debug mode; the interrupt and halt requests are additionally blocked by `amo_wait`, the step request is not. `cmt_dcause` when a debug entry is taken: ebreak 1, debug interrupt 3, step 4, halt 5 (in that priority order), and 0 otherwise. `cmt_dcause_ena` is high when a debug entry is taken or `cmt_dret_ena` is high; `cmt_dpc_ena` when a debug entry is taken; `cmt_dpc` is always `alu_excp_i_pc`.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n`longp_excp_i_ready` equals `excpirq_flush_ack` (independent of valid). `alu_excp_i_ready` does not depend on `alu_excp_i_valid`:\n- for an ebreak that enters debug (ebreak, `dbg_ebreakm_r` high, not in debug mode, no other ALU exception needing flush): `excpirq_flush_ack` and `oitf_empty` and `alu_excp_i_pc_vld` and no long-pipe exception;\n- otherwise, with no interrupt request, no non-ALU debug entry request (debug interrupt, halt or step as above, without the ebreak conditions) and no long-pipe exception: 1 if the instruction needs no flush, else `excpirq_flush_ack` and `oitf_empty`; if any of those three is present, 0.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nThe WFI flag is a register set at a clock edge only when `wfi_halt_ifu_req`, `wfi_halt_ifu_ack`, `wfi_halt_exu_req` and `wfi_halt_exu_ack` are all high; the wake-up condition clears it with priority. `core_wfi` is that flag gated off by the wake-up condition. The halt-request register is set by WFI commit outside debug mode and cleared (with priority) by the wake-up condition; `wfi_halt_exu_req` is the register itself, `wfi_halt_ifu_req` is the register gated off by the wake-up condition.\n",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

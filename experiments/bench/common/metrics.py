@@ -38,6 +38,9 @@ def summarize(results: list[BenchResult]) -> dict[str, Any]:
     # problems the grading environment could not decide (no passing candidate, and every candidate that reached grading hit an equivalence tool error, timeout or reference defect). Counted separately from engine performance
     grader_defect = sum(1 for r in results if not r.bench_pass_any and _all_grader_defect(r))
 
+    # our own generator emitted broken code: a tool defect, counted separately from engine performance
+    generator_defect = sum(1 for r in results if not r.bench_pass_any and "GENERATOR_BUG" in r.review_codes)
+
     lang_stats: dict[str, dict[str, Any]] = {}
     for r in results:
         for c_info in r.candidates.values():
@@ -71,6 +74,7 @@ def summarize(results: list[BenchResult]) -> dict[str, Any]:
             "bench_pass_any_final": any_final,
             "ext_fix_items": ext_fixed,
             "grader_defect_items": grader_defect,
+            "generator_defect_items": generator_defect,
         },
         "rates": {
             "spec_gate_pass": round(spec_ok / total, 4),
@@ -165,6 +169,7 @@ def write_summary(results: list[BenchResult], out_dir: Path) -> dict[str, Any]:
         f"- **final (golden, after external TB correction)**: {summary.get('counts', {}).get('bench_pass_chosen_final', 0)}/{summary['total']} ({summary.get('rates', {}).get('bench_pass_chosen_final', 0) * 100:.1f}%)"
         f" — {summary.get('counts', {}).get('ext_fix_items', 0)} problem(s) corrected. Not pass@1: a candidate passing the external TB was chosen as golden and Repair/SPEC correction used the external TB as evidence",
         f"- **grading environment defect (no passing candidate and every verdict is tool error, timeout or answer defect)**: {summary.get('counts', {}).get('grader_defect_items', 0)}/{summary['total']}",
+        f"- **generator defect (no passing candidate and our generator emitted broken code)**: {summary.get('counts', {}).get('generator_defect_items', 0)}/{summary['total']}",
         f"- **after external TB correction (any candidate)**: {summary.get('counts', {}).get('bench_pass_any_final', 0)}/{summary['total']} ({summary.get('rates', {}).get('bench_pass_any_final', 0) * 100:.1f}%)",
         f"- **simulation models (no synthesis or PPA)**: {sum(r.sim_model for r in results)}/{summary['total']}",
         "",

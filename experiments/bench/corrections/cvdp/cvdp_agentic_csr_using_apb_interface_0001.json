@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nThe clock port is `pclk`, the reset port is `presetn` (active low), and the address input is `paddr` (32 bits).",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n`prdata` and `pslverr` are registered and keep their values after a transfer ends, until a later transfer updates them. The master may deassert `pselx` and `penable` after the access-phase clock edge, so an access already accepted must still complete in `READ_STATE`/`WRITE_STATE`.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n`DATA_REG`, `CONTROL_REG` and `INTERRUPT_REG` store all 32 bits, including the reserved bits, and read back exactly the value written.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

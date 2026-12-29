@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "(held in a 2-bit shift register) to generate the encoded outputs.",
+   "new": "(held in a 2-bit shift register, an internal signal named `shift_reg`) to generate the encoded outputs. The two encoded bits are registered: at each rising clock edge they are computed from `data_in` and the previous contents of `shift_reg`.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

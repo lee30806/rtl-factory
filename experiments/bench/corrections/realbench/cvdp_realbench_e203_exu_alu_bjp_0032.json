@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- **Operand 2**: If the instruction is a jump, the operand is either 4 (for RV32) or 2 (for RV64), depending on the instruction set architecture; otherwise, `bjp_i_rs2` is used.",
+   "new": "- **Operand 2**: If the instruction is a jump, the operand is 4 when the `E203_DECINFO_RV32` bit of `bjp_i_info` is high (32-bit instruction) and 2 when it is low (16-bit compressed instruction); otherwise, `bjp_i_rs2` is used.",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

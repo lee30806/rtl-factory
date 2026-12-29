@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- Currently the ifetch REQ channel is ready, means there is no oustanding transactions",
+   "new": "- There is no outstanding fetch transaction: `out_flag_r` is low, or `ifu_rsp_valid` is high in this cycle (this does not depend on `ifu_req_ready`)",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "#### 5.5.2 IR PC Validity Control",
+   "new": "#### 5.5.2 IR PC Validity Control\n- ifu_ir_i_ready: the IR stage can accept a new instruction.\n  - Composition: (~ir_valid_r) | ir_valid_clr.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "  - Update value: ir_pc_vld_nxt.\n#### 5.5.3",
+   "new": "  - Update value: ir_pc_vld_nxt.\n- ifu_pc_r: PC of the instruction in IR.\n  - Update condition: ir_pc_vld_set.\n  - Update value (ifu_pc_nxt): the current value of pc_r (not pc_nxt).\n#### 5.5.3",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

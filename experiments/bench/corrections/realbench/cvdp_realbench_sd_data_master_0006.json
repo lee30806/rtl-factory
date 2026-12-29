@@ -1,0 +1,67 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "    Reset all control signals \n\n2. **GET_TX_BD State**",
+   "new": "    Reset the per-transfer signals: send_done, rec_done, rec_failed, trans_done, trans_failed, tx_cycle, rx_cycle, bd_cnt, resend_try_cnt, sys_adr, cmd_arg, d_read, d_write, start_tx_fifo, start_rx_fifo, ack_transfer, a_cmp_tx, a_cmp_rx. IDLE does not change CIDAT (once set in DATA_TRANSFER it stays set until rst), we_req or Dat_Int_Status.\n\n2. **GET_TX_BD State**",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "      - Four reads to populate `sys_adr` and `cmd_arg` (16 bits at a time)\n        - After last read, start TX FIFO",
+   "new": "      - Four reads to populate `sys_adr` and `cmd_arg` (16 bits at a time), one per cycle with ack_i_s_xx high, in the order sys_adr[15:0], sys_adr[31:16], cmd_arg[15:0], cmd_arg[31:16] (same order for Tx and Rx). re_s_xx is deasserted when the third word (cmd_arg[15:0]) is taken and stays low (for 32-bit RAM: when the second word is taken).\n        - After last read, start TX FIFO",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "    4. Wait for we_ack\n    5. Set send_done to 1 .",
+   "new": "    4. Wait for we_ack\n    5. Set send_done to 1 .\n\n    Further register behaviour of SEND_CMD: rec_done and start_rx_fifo are cleared; we_req stays high once set; rec_failed is not cleared here (it stays set until IDLE or STOP, so after a failed response the FSM can leave RECIVE_CMD again immediately). In RECIVE_CMD: we_req and send_done are cleared; when cmd_busy is low, d_read and d_write are cleared; when the response is rejected (cmd_tsf_err or wrong card state) start_tx_fifo is cleared.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `Dat_Int_Status`   | 8 bits          | Se Specification for register details                            |",
+   "new": "| `Dat_Int_Status`   | 8 bits          | Sticky status bits: [0] a block completed successfully while free_xx_bd of the active direction equals BD_EMPTY-1; [1] resend limit reached; [2] FIFO error (tx_empt during Tx or rx_full during Rx, in DATA_TRANSFER); [4] card_status[0] is 1 but the card state is not 4, 5 or 6; [5] CRC error; others 0. Cleared by rst and Dat_Int_Status_rst (which overrides a set in the same cycle). |",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "    4. Check so crc_ok == 1 \n    5. Free the BD",
+   "new": "    4. Check so crc_ok == 1 \n    5. Free the BD\n\n    Completion is acted on when internal_transm_complete is high, which is transm_complete delayed by two clock cycles (through transm_complete_q). ack_transfer is then set; the CRC is judged only while busy_n is high (crc_ok: trans_done and a_cmp_xx; not crc_ok: CRC error and trans_failed). While busy_n is low neither happens.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "on `rec_failed == 1` transitions to `STOP`.",
+   "new": "on `rec_failed == 1` transitions back to `SEND_CMD`.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "(`send_done == 1`) $\\to$ **`STOP_RECIVE_CMD`**:",
+   "new": "(`send_done == 1`) $\\to$ **`IDLE`**. (The `STOP_RECIVE_CMD` state exists but is never entered; the retry conditions below are unused.)",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "sd_data_master_testbench.sv",
+   "old": ".a_cmp_tx(a_cmp_rx_ref),",
+   "new": ".a_cmp_tx(a_cmp_tx_ref),",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "sd_data_master_testbench.sv",
+   "old": ".a_cmp_tx(a_cmp_rx_dut),",
+   "new": ".a_cmp_tx(a_cmp_tx_dut),",
+   "category": "tb_defect",
+   "confidence": "high"
+  }
+ ]
+}

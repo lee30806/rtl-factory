@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "with updates occurring on the rising edge of this pulse.",
+   "new": "with updates occurring on the rising edge of this pulse. The pulse is a signal named `one_sec_pulse` declared directly inside `dig_stopwatch` (registered, one input-clock period long), and the seconds, minutes and hour registers are clocked by its rising edge (with the asynchronous reset), so they change just after it rises, not one input-clock cycle later.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "the stopwatch will hold its value at 1 hour, 0 minutes, and 0 seconds until the design is reset.",
+   "new": "the stopwatch will hold its value at 1 hour, 0 minutes, and 0 seconds until the design is reset. The clock divider keeps producing its once-per-second pulse while running; only the counters are held.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

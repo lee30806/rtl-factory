@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Both of these signals control the reset of all sub-modules simultaneously.",
+   "new": "Both of these signals control the reset of all sub-modules simultaneously, except `sd_controller_wb`, which is reset by `wb_rst_i` only.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "clock used in the system. Connected to `sd_clk_i` when `SDC_CLK_BUS_CLK` is defined. Connect to the output SD_CLK of `sd_clock_divider` when `SDC_CLK_DYNAMIC` is defined.",
+   "new": "clock used in the system. It is the output SD_CLK of `sd_clock_divider` when `SDC_CLK_DYNAMIC` is defined, and equals `sd_clk_i` only when `SDC_CLK_STATIC` is defined.",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

@@ -1,0 +1,53 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "    - The same suppression processing mechanism is also applied to the response ready signal of the AGU.",
+   "new": "    - The same suppression processing mechanism is also applied to the command ready signal of the AGU (`agu_icb_cmd_ready`). Response-channel signals are not affected by `nice_mem_holdup`.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "3. **Write-back Control Signal Generation**",
+   "new": "- `lsu_o_wbck_itag`, `lsu_o_wbck_err`, `lsu_o_cmt_buserr`, `lsu_o_cmt_badaddr`, `lsu_o_cmt_ld`, `lsu_o_cmt_st` are not qualified by `lsu_o_valid`: `lsu_o_cmt_ld` is the recorded read flag and `lsu_o_cmt_st` is its inverse at all times.\n\n3. **Write-back Control Signal Generation**",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "    - Select the valid response source according to the target information recorded in the FIFO.",
+   "new": "    - Select the valid response source according to the target information recorded in the FIFO. While the FIFO is empty (`o_vld` low), all information read from it (target selection and user fields) is forced to zero.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "1. **Write-back Path Selection**",
+   "new": "- `agu_icb_rsp_err`, `agu_icb_rsp_excl_ok` and `agu_icb_rsp_rdata` are passed through from the bus response unchanged; alignment, sign/zero extension and the store-conditional result apply only to `lsu_o_wbck_wdat`.\n\n1. **Write-back Path Selection**",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "    - When processing an exclusive load instruction:",
+   "new": "    - Only AGU requests take part in the exclusive monitor: the user information of a NICE request is all zeros (including its exclusive bit), so a NICE `excl` access neither sets the flag nor is treated as a store-conditional. Any NICE or AGU store to the recorded address still clears the flag.\n    - When processing an exclusive load instruction:",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "    - Whether there are unfinished operations in the FIFO.",
+   "new": "    - Whether there are unfinished operations in the FIFO.\n    - `lsu_ctrl_active` is high when the raw `agu_icb_cmd_valid` (not masked by `nice_mem_holdup`) or `nice_icb_cmd_valid` is high, or the FIFO output is valid.",
+   "category": "missing",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "        - Return the corresponding success/failure indication value.",
+   "new": "        - Return the corresponding success/failure indication value on `lsu_o_wbck_wdat`: 0 for success, 1 for failure.",
+   "category": "missing",
+   "confidence": "low"
+  }
+ ]
+}

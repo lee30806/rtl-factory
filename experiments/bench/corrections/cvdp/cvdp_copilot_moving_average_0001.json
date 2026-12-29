@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "outputs the average of the most recent 8 samples, updated on every clock cycle.",
+   "new": "outputs the average of the most recent 8 samples, updated on every clock cycle. The latency is one clock cycle: immediately after the rising edge that captures a sample, `data_out` is the average of the 8 most recent samples including that sample.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "valid values corresponding to the four available items (valid values: `3'b001` to `3'b100`).",
+   "new": "valid values corresponding to the four available items (valid values: `3'b001` to `3'b100`). Item prices are: item 1 = 5 units, item 2 = 10, item 3 = 15, item 4 = 20.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "   - If excess coins were inserted, the machine calculates the change and, in the following clock cycle, sets `return_change` high for one cycle, with the change amount on `change_amount`.",
+   "new": "   - Outputs are registered. The rising edge that captures the final coin only updates the accumulated amount and state; `dispense_item` goes high on the next rising edge, for one cycle.\n   - If excess coins were inserted, the machine calculates the change. After the `dispense_item` pulse there is exactly one cycle with both `dispense_item` and `return_change` low, and then `return_change` is high for one cycle with the change amount on `change_amount`. `change_amount` is 0 in all other cycles.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "3-bit output indicating the ID of the item being dispensed.",
+   "new": "3-bit output indicating the ID of the item being dispensed. It is set together with `dispense_item` and holds its value after the pulse, until a new transaction starts or reset.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "If the user selects an invalid item ID (an item without a defined price), the machine immediately triggers the `error` signal for one cycle and moves to the `RETURN_MONEY` state.",
+   "new": "An `item_selected` value of `3'b000` means nothing has been selected yet: the machine stays in `ITEM_SELECTION`, and a coin inserted while it waits raises `error` on the edge that captures the coin, then returns it. If the user selects an invalid item ID (`3'b101` to `3'b111`), the machine triggers the `error` signal for one cycle starting at the rising edge after the one that samples the ID (not at the sampling edge itself), then moves to the `RETURN_MONEY` state; a coin presented in that cycle counts as inserted and is returned.",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

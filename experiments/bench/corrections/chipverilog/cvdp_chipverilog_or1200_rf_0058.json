@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "In the Virtex RAM model branch, the module also maintains two additional read-address registers, rf_addra_reg and rf_addrb_reg.",
+   "new": "In the Virtex RAM model branch, the module also maintains two additional read-address registers, rf_addra_reg and rf_addrb_reg. Each loads only on a rising clk edge where its read enable is high (rf_addra_reg takes rf_addra when rf_ena, rf_addrb_reg takes addrb when rf_enb) and otherwise holds; both reset to 0. Each rf_sub instance takes rf_addrw on a, rf_dataw on d, the registered read address on dpra, rf_we on we, and returns read data on dpo.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- **Reset Signal**: `rst` (Active-High (1 to reset), Asynchronous (`always @(posedge clk or negedge rst)`)).",
+   "new": "- **Reset Signal**: `rst` (Active-High (1 to reset), Asynchronous (`always @(posedge clk or posedge rst)`)).",
+   "category": "contradiction",
+   "confidence": "low"
+  }
+ ]
+}

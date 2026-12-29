@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- `DATA_WIDTH`: the width of the data bus",
+   "new": "- `DATA_WIDTH`: the width of the data bus (default 32)",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- `r_data`: output containing the data read from the FIFO",
+   "new": "- `r_data`: output containing the data read from the FIFO. The FIFO is first-word fall-through: whenever it is not empty, `r_data` already shows the oldest unread word before `r_inc` is asserted, and `r_inc` at a read clock edge advances to the next word.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

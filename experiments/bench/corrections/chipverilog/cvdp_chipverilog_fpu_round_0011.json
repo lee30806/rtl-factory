@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- **Reset Signal**: `rst` (Active-High (1 to reset), Asynchronous (`always @(posedge clk or negedge rst)`)).",
+   "new": "- **Reset Signal**: `rst` (Active-High (1 to reset), synchronous: sampled only on the rising edge of `clk`).",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

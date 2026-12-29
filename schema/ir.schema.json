@@ -1038,6 +1038,10 @@
             "macro"
           ]
         },
+        "init": {
+          "$ref": "#/$defs/sv",
+          "description": "Value every word holds before the first write. Only when the SPEC states one"
+        },
         "ports": {
           "type": "array",
           "minItems": 1,

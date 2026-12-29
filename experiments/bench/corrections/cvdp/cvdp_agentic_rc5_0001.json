@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nS-box selection: S[0], S[1], S[2] and S[3] are, in that order, the first four states the CA produces after the seed (the seed itself is not used as a key). The rule list R90-R90-...-R90 is read from the most significant cell to the least significant cell, with zero boundary neighbours.\n",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

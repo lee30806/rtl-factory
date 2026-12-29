@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "* Interfaces with USB data lines (`rx_j`, `rx_se0`, `tx_en`, `tx_j`, `tx_se0`) and host CPU through control/status bus.",
+   "new": "* Interfaces with USB data lines (`rx_j`, `rx_se0`, `tx_en`, `tx_j`, `tx_se0`) and host CPU through control/status bus.\n* Top-level ports of `usb` (names and widths are fixed):\n  * Inputs: `clk_48` (48 MHz clock), `rst_n` (active-low reset), `rx_j`, `rx_se0`, `data_in[7:0]` (transmit data byte), `data_in_valid` (transmit data valid), `handshake[1:0]` (handshake response selection, encoded as in the endpoint modules).\n  * Outputs: `tx_en`, `tx_j`, `tx_se0`, `usb_rst` (USB bus reset detected), `transaction_active` (a transaction is in progress), `data_strobe` (transmit byte accepted), `success` (transaction completed successfully).",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

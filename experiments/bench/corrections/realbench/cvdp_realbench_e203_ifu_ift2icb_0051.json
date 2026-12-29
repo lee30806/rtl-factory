@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- ifu_icb_cmd_valid Set Condition:\n  * New request and not the 0uop case.",
+   "new": "- ifu_icb_cmd_valid Set Condition:\n  * New request (ifu_req_valid AND the ifu_req_ready condition of 5.8, not including ifu_icb_cmd_ready) and not the 0uop case of this request.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "  * Basic Offset: 2/4/6 selected according to the mode.\n  * Calculate the next aligned address based on ifu_req_last_pc.",
+   "new": "  * Offset: 2 when icb_addr_sel_2ndnxtalgn (which has priority), otherwise 6 if ifu_req_seq_rv32 else 4.\n  * The address is ifu_req_last_pc plus this offset, with no further alignment. Without either selection the address is ifu_req_pc.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "  * In system memory mode: The same condition as the corresponding bit width of ITCM.\n  * The final result is the logical OR of the conditions for each target area.\n\n2. Lane Start Detection:",
+   "new": "  * For system memory: the same rule applied to the system memory's own data width (32-bit: PC[1] == 1; 64-bit: PC[2:1] == 2'b11).\n  * Each condition counts only when the PC targets that area; the result is their logical OR.\n\n2. Lane Start Detection:",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "  * In system memory mode: The same condition as the corresponding bit width of ITCM.\n  * The final result is the logical OR of the conditions for each target area.\n\n3. Lane Reuse Detection:",
+   "new": "  * For system memory: the same rule applied to the system memory's own data width (32-bit: PC[1] == 0; 64-bit: PC[2:1] == 2'b00).\n  * Each condition counts only when the PC targets that area; the result is their logical OR.\n\n3. Lane Reuse Detection:",
+   "category": "contradiction",
+   "confidence": "medium"
+  }
+ ]
+}

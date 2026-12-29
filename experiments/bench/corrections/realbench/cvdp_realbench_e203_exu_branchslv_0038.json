@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "2. **Flush Target Calculation**:",
+   "new": "2. **Flush Target Calculation** (the operands are driven at all times, independent of cmt_i_valid and of whether a flush is needed; target = op1 + op2):\n   - op1 is csr_dpc_r if cmt_i_dret, else csr_epc_r if cmt_i_mret, else cmt_i_pc; op2 is 0 if cmt_i_dret or cmt_i_mret, else 4 or 2 (by cmt_i_rv32) if cmt_i_fencei or cmt_i_bjp_prdt (cmt_i_bjp is not considered), else cmt_i_imm",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

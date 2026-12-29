@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from experiments.bench.common.modules import dedupe_modules  # noqa: F401  (the tests and the pymtl comparison script import it from here)
+from experiments.bench.common.proc import run_group
 from experiments.bench.common.schema import BenchItem, EvalSpec
 
 # search upward for data whether in this repository (experiments/bench/adapters) or pymtl (src/rtl_factory/bench/adapters)
@@ -223,9 +224,8 @@ def _verify(text: str, name: str, root: Path, timeout: int) -> tuple[dict | None
     cdir = root / "result_root" / "rtlf" / name
     cdir.mkdir(parents=True, exist_ok=True)
     (cdir / f"{name}_t1.v").write_text(text, encoding="utf-8")
-    p = subprocess.run([sys.executable, str(TOOL), "verify", str(cdir), "--result-root", str(root / "result_root"),
-                        "--report-dir", str(root / "reports"), "--timeout", str(timeout)],
-                       cwd=CV_ROOT, capture_output=True, text=True, timeout=timeout + 30)
+    p = run_group([sys.executable, str(TOOL), "verify", str(cdir), "--result-root", str(root / "result_root"),
+                   "--report-dir", str(root / "reports"), "--timeout", str(timeout)], cwd=CV_ROOT, timeout=timeout + 30)
     (root / "verify.log").write_text(p.stdout + p.stderr, encoding="utf-8")
     rf = cdir / f"{name}_t1" / "result.json"
     return (json.loads(rf.read_text(encoding="utf-8")) if rf.exists() else None), cdir / f"{name}_t1", p.stdout + p.stderr
@@ -284,9 +284,12 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
         if cex:
             (eval_dir / "counterexample.log").write_text(cex + "\n", encoding="utf-8")
             diag = (diag + "\n" if diag else "") + cex
+    gd = grader_defect(r)
+    if not ok and stubs and not gd:
+        gd = f"missing_submodules: official tool graded with stub(s) {stubs} missing from dataset"
     return {"ok": ok, "kind": "chipverilog", "status": r.get("status"), "flow": r.get("flow"), "proof_type": r.get("proof_type"),
             "stage": stage, "unproven_outputs": unproven, "deduped_modules": dropped, "diagnosis": diag, "stub_modules": stubs,
-            "grader_defect": grader_defect(r),
+            "grader_defect": gd,
             "log_tail": "" if ok else (f'{r.get("status")}: ' + (diag + " " if diag else "")
                                        + (f"submodule {stubs} of the answer is not in the dataset, so graded with the official tool's stub (grading defect). " if stubs else "")
                                        + (f"outputs not proven equivalent to the answer {unproven[:20]} (cycle-by-cycle comparison). " if unproven else "")

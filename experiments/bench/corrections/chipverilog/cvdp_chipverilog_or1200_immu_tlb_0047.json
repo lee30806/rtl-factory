@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "the module instantiates the Virtex-specific RAM macros itlb_tr_sub and itlb_mr_sub,",
+   "new": "the module instantiates the Virtex-specific RAM macros itlb_tr_sub (instance name itlb_tr_ram) and itlb_mr_sub (instance name itlb_mr_ram),",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "and zero-filled unused fields. The spr_dat_o readback selection",
+   "new": "and zero-filled unused fields. Readback bit positions: MR format has vpn in [31:19], the 6-bit tlb_index (ANDed with v) in [18:13], zeros in [12:1] and v in [0]; TR format has ppn in [31:13], zeros in [12:8], uxe in [7], sxe in [6], zeros in [5:2], ci in [1] and zero in [0]. The spr_dat_o readback selection",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

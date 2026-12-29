@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "## Design Details\nThe `phase_rotation_viterbi` module integrates the following submodules in sequence:",
+   "new": "## Design Details\nThe top module declares these internal signed signals under exactly these names: `data_i4_ff`, `data_q4_ff` (registered `power4` outputs, at least `4*NBW_IN` bits); `data_i4_ff_sat`, `data_q4_ff_sat` (6-bit saturated values); `phase` (9-bit `phase_lut` output); `phase_div4` (9-bit divided phase); `phase_div4_sat` (7-bit saturated phase).\n\nThe `phase_rotation_viterbi` module integrates the following submodules in sequence:",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "with Gray-code pointer synchronization between `wclk` (Wishbone master side) and `rclk` (SD card clock side).",
+   "new": "with binary read and write pointers that are compared directly, without Gray coding or synchronizer registers.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "The FIFO occupancy(mem_empt) is determined by the relative positions of the write and read pointers(adr_i - adr_o).",
+   "new": "The `mem_empt` output is the 6-bit result of `adr_i - adr_o`, with both 4-bit pointers zero-extended to 6 bits before subtracting: it equals the occupancy when `adr_i >= adr_o`, and is 64 + adr_i - adr_o (not reduced modulo 16) when `adr_i < adr_o`.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n`q` is a combinational (show-ahead) output: it always equals the RAM word at the current read address, independent of `rd`; an accepted read only advances `adr_o`.\n",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

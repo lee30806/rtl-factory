@@ -1,0 +1,46 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "`always @(posedge clk or negedge rst)`",
+   "new": "`always @(posedge clk or posedge rst)`",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "with the priority order of TLB miss over page fault over downstream tag.",
+   "new": "with the priority order of TLB miss over page fault over downstream tag (TLB miss tag = OR1200_DTAG_TE = 4'hd, page fault tag = OR1200_DTAG_PE = 4'hc).",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "from the local wait condition during an ITLB SPR access.",
+   "new": "from the local wait condition during an ITLB SPR access: icpu_rty_o = qmemimmu_rty_i OR (the gated ITLB SPR access, spr_cs while not disabled by dis_spr_access, AND immu_en).",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "When there is a valid SPR access, spr_dat_o returns",
+   "new": "When spr_cs is 1 (not gated by dis_spr_access), spr_dat_o returns",
+   "category": "missing",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\nNote on the or1200_immu_tlb header listed above: in the provided cell, vaddr is 32 bits ([31:0]), ppn is [31:13], and the mbist ports exist only when OR1200_BIST is defined. Follow the cell source, not the abbreviated header.\n",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "In a normal IMMU build, the module instantiates the instruction-side ITLB.",
+   "new": "In a normal IMMU build, the module instantiates the instruction-side ITLB (module or1200_immu_tlb, instance name or1200_immu_tlb).",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

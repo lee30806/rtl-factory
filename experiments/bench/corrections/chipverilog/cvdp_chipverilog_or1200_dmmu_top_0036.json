@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "The following pre-verified submodule cells are available in your workspace under `rtl/cells/` and will be compiled together with your top module:",
+   "new": "The port widths in the interface listings below are placeholders; take the true widths from the cell files. The following pre-verified submodule cells are available in your workspace under `rtl/cells/` and will be compiled together with your top module:",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- **Reset Signal**: `rst` (Active-High (1 to reset), Asynchronous (`always @(posedge clk or negedge rst)`)).",
+   "new": "- **Reset Signal**: `rst` (Active-High (1 to reset), Asynchronous (`always @(posedge clk or posedge rst)`)).",
+   "category": "contradiction",
+   "confidence": "low"
+  }
+ ]
+}

@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "The module enforces a minimum frame size of 64 bytes and a maximum frame size of 1518 bytes (including MAC addresses).",
+   "new": "The module enforces a minimum frame size of 64 bytes. The maximum frame is 1518 data bytes plus the 12 MAC address bytes: a programmed transmit length of up to 1530 is sent in full, without truncation.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "## 6. Timing, Constraints, and Assumptions",
+   "new": "## 6. Timing, Constraints, and Assumptions\n\n- **Start Latency:**  \n  `axis_tvalid_out` first rises no earlier than the second rising clock edge after the edge that writes the BUSY bit.",
+   "category": "missing",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Asserted when an AXI transmit operation has ended and the interrupt enable is active.",
+   "new": "Asserted when an AXI transmit operation has ended and the interrupt enable is active. It is a one-clock-cycle pulse, issued after the cycle that transfers the last word (or, in MAC program mode, after the control write).",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

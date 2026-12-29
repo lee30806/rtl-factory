@@ -27,6 +27,7 @@ from experiments.bench.adapters.cvdp import load_cvdp  # noqa: E402
 from experiments.bench.adapters.realbench import load_realbench  # noqa: E402
 from experiments.bench.adapters.rtl_benchls import load_benchls  # noqa: E402
 from experiments.bench.adapters.rtllm import load_rtllm_dir, materialize_builtin_pilot  # noqa: E402
+from experiments.bench.common import corrections
 from experiments.bench.common.metrics import write_summary  # noqa: E402
 from experiments.bench.common.roundtrip import rescore_item, run_roundtrip_item, run_roundtrip_standalone  # noqa: E402
 from experiments.bench.common.runner import run_bench_item, run_spec_item, run_standalone_item  # noqa: E402
@@ -148,6 +149,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--bench", choices=["rtllm", "rtl_benchls", "chipverilog", "realbench", "cvdp"], default="rtllm", help="target benchmark")
     ap.add_argument("--dataset", type=Path, help="benchmark dataset directory; slice_XX.jsonl for rtl_benchls (if omitted rtllm uses the built-in pilot examples, "
                                                  "chipverilog/realbench/cvdp use the default path of experiments/bench/datasets.json)")
+    ap.add_argument("--no-corrections", action="store_true",
+                    help="run the datasets as published, without experiments/bench/corrections (use this to compare with published numbers)")
     ap.add_argument("--include-defects", action="store_true",
                     help="also run the exclude entries of datasets.json (problems whose answer itself does not pass grading)")
     ap.add_argument("--prompt-source", choices=["cvdp", "raw"], default="cvdp",
@@ -182,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = args.out.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     # keep agents from reading datasets and results (reference copies _src, grading logs) even if they are outside the repository
-    outside = [os.environ.get("CHIPDEPT_DENY", ""), str(out_dir), str(args.dataset.resolve()) if args.dataset else ""]
+    outside = [os.environ.get("CHIPDEPT_DENY", ""), str(out_dir), str(args.dataset.resolve()) if args.dataset else "", str(corrections.ROOT)]
     os.environ["CHIPDEPT_DENY"] = os.pathsep.join(p for p in outside if p)
 
     if args.bench == "rtl_benchls":
@@ -217,6 +220,12 @@ def main(argv: list[str] | None = None) -> int:
                  or re.fullmatch(args.filter, it.id) or re.fullmatch(args.filter, it.top)]
     if args.limit > 0:
         items = items[: args.limit]
+
+    if not args.no_corrections:
+        applied = {it.id: n for it in items if (n := corrections.apply(it, args.bench, out_dir / "_corrected"))}
+        (out_dir / "corrections_applied.json").write_text(json.dumps(applied, indent=1), encoding="utf-8")
+        print(f"[{args.bench}] dataset corrections applied to {len(applied)} of {len(items)} problems; "
+              "results are not comparable with published numbers (--no-corrections to turn off)", flush=True)
 
     if args.mode == "both":
         s_sum = _run_suite(

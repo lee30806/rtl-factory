@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nOutput timing: the pulses on `pulse_in` sampled on a rising edge are added to `count_out` on that edge, and on the same edge one pending pulse is consumed if `count_out` was non-zero. `pulse_out` is registered: each rising edge loads it with whether `count_out` was non-zero before that edge, so it lags `count_out` by one cycle.\n",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nOn overflow `count_out` wraps modulo 2^COUNT_WIDTH; it does not saturate.\n",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "by instantiating a RAM module named ic_ram_sub.",
+   "new": "by instantiating a RAM module named ic_ram_sub (instance name ic_ram0).",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

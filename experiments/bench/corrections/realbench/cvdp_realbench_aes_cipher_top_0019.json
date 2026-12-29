@@ -1,0 +1,67 @@
+{
+ "edits": [
+  {
+   "file": "aes_cipher_top_stimulus_gen.sv",
+   "old": "        @(posedge clk);\n        ld = 0;",
+   "new": "        @(posedge clk);\n        ld <= 0;",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "aes_cipher_top_stimulus_gen.sv",
+   "old": "            ld = 1'b0;\n            // 每两轮",
+   "new": "            ld <= 1'b0;\n            // 每两轮",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "aes_cipher_top_stimulus_gen.sv",
+   "old": "            ld = 1'b0;\n            repeat(15)",
+   "new": "            ld <= 1'b0;\n            repeat(15)",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "DONE: Indicates that encryption is complete.Sets the done signal.Holds\nthe final encryption result at the text_out output port.",
+   "new": "DONE: Indicates that encryption is complete. The done signal is high for one\ncycle, and text_out carries the final encryption result in that same cycle. It is\nnot held afterwards.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "updates `text_out[127:0]`, then returns to `IDLE`.",
+   "new": "presents the result on `text_out[127:0]`, then returns to `IDLE`.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "**6.6 Output Generation**",
+   "new": "**6.6 Output Generation**\n\nThe datapath is free-running and has no enable. On every rising clock edge,\nincluding idle cycles and while rst is low, each state byte is loaded with\ntext_in_r XOR round key in the cycle after ld, and otherwise with the normal\nround result (SubBytes, ShiftRows, MixColumns, AddRoundKey); text_out is\nregistered on every edge from the final-round logic (SubBytes, ShiftRows,\nAddRoundKey) applied to the current state and current round key. The\naes_key_expand_128 instance is driven by clk, ld (as kld) and key, and its\noutputs are used directly as the round key in every cycle.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "**4.Registers**",
+   "new": "**4.Registers**\n\nrst clears only the round counter dcnt. The other registers are not affected by\nrst; the reset value 0 listed for them is their power-up value only.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| rst | input | 1 | Reset signal |",
+   "new": "| rst | input | 1 | Synchronous reset, active low |",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "-   One round per clock cycle",
+   "new": "-   One round per clock cycle\n\n-   done is registered: it rises on the same edge that registers the final-round\n    result into text_out, the 11th rising edge after the edge that samples ld,\n    and is high for one cycle",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

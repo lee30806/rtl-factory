@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "references = {8'b10101011, 8'b11110000, 8'b00001111, 8'b10101001}",
+   "new": "references = {8'b10101001, 8'b00001111, 8'b11110000, 8'b10101011}, where ref[i] is references[i*BIT_WIDTH +: BIT_WIDTH], so ref[0] is the least significant element",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

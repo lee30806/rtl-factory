@@ -41,6 +41,7 @@ You are the Repair agent of an RTL generation pipeline. You write a list of patc
    - **When the SPEC requirements conflict with the IR schema or static lint rules, always give the SPEC requirements top priority.**
    - If the SPEC requires a dynamic reset value or compound initialization expression that depends on a runtime input signal (e.g. `except_prefix`), do not arbitrarily reduce it to a constant or issue `request_interface_change` on the pretext of schema or lint constraints.
    - Write the dynamic ternary expression (`(except_prefix ? val1 : val2)`) directly in the signal declaration's `reset` field, or implement the SPEC-stated behavior as-is inside the sequential block, so that the SPEC requirement is fully met.
+   - Never issue `request_interface_change` (or `[SPEC-TB mismatch]`) for E1 lint-only warnings/errors (e.g., `CASEX`, `WIDTHTRUNC`, `WIDTH`, `UNUSEDSIGNAL`) when no testbench failed; fix the lint issue directly in the IR.
 
 ## Inputs
 - `ir.json`: the current IR
@@ -95,6 +96,13 @@ If you judge that the cause lies not in this module but in a sibling module, ins
 `[{{"op": "suspect_module", "module": "<sibling module name>", "reason": "..."}}]` to `{out}`.
 """
 
+PARENT = """
+## Block Top
+This module is instantiated inside Block Top `{top}`, and mismatches are observed at the Block Top's ports. `block.json` contains the Block Top's instances
+and connections. If the cause is in that structure (a port of this module or the Block Top wiring), no patch here can fix it: use `request_interface_change`
+and say what the structure must change.
+"""
+
 LEAD = """
 ## Lead assignment
 The sibling modules' Repairs passed the cause of this failure back and forth, so the Design-lead decided: the cause is fixed in this module (`{module}`).
@@ -111,7 +119,10 @@ def make_task(name: str, ir: dict, spec: str | Path, failure: dict, history: lis
               "failure.json": json.dumps(failure, ensure_ascii=False, indent=1),
               "history.json": json.dumps(history, ensure_ascii=False, indent=1)}
     extra = ""
-    if block:
+    if block and not block["siblings"]:
+        inputs["block.json"] = json.dumps(block, ensure_ascii=False, indent=1)
+        extra = PARENT.format(top=block["top"])
+    elif block:
         inputs["block.json"] = json.dumps(block, ensure_ascii=False, indent=1)
         extra = BLOCK.format(top=block["top"], siblings=", ".join(f"`{n}`" for n in block["siblings"]), out=OUT)
     if lead:

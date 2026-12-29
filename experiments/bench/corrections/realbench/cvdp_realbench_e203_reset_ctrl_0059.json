@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Synchronous reset cascade depth. Exists only if the `E203_HAS_LOCKSTEP` is defined",
+   "new": "Synchronous reset cascade depth. Declared when `E203_HAS_LOCKSTEP` is not defined, which is the configuration used here",
+   "category": "contradiction",
+   "confidence": "medium"
+  }
+ ]
+}

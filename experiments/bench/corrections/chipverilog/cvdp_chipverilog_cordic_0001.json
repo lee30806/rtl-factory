@@ -1,0 +1,46 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Include the header file at the top of your RTL (``include \"defines.vh\"`) and reference these macros directly;",
+   "new": "Do not `include any header file (none is available at compile time); copy the `define lines of the required interface and reference these macros directly;",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "  - `init`: 1-bit `input` (1-bit)\n",
+   "new": "",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "  - `x_i`: 1-bit `input` (1-bit)\n  - `y_i`: 1-bit `input` (1-bit)\n  - `theta_i`: 1-bit `input` (1-bit)\n  - `x_o`: 1-bit `output` (1-bit)\n  - `y_o`: 1-bit `output` (1-bit)\n  - `theta_o`: 1-bit `output` (1-bit)",
+   "new": "  - `x_i`: 17-bit signed `input` ([16:0])\n  - `y_i`: 17-bit signed `input` ([16:0])\n  - `theta_i`: 17-bit signed `input` ([16:0])\n  - `x_o`: 17-bit signed `output` ([16:0])\n  - `y_o`: 17-bit signed `output` ([16:0])\n  - `theta_o`: 17-bit signed `output` ([16:0])",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "This should be reviewed against the intended iteration count.",
+   "new": "This behaviour is required: the core has exactly 15 registered rotator stages (i = 0..14), so outputs appear 15 rising clock edges after the inputs are applied.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\nNote: in the provided cell, rotator (PIPELINE mode) has two parameters not shown in the header above, `iteration` (integer shift amount of the stage) and `tangle` (signed [`THETA_BITS:0] arctangent value of the stage); set both on every instance.\n",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Active-High (1 to reset), Asynchronous (`always @(posedge clk or negedge rst)`)",
+   "new": "Active-High (1 to reset), Synchronous (`always @(posedge clk)`)",
+   "category": "contradiction",
+   "confidence": "low"
+  }
+ ]
+}

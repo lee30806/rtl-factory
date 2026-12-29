@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "| output | alu_req_alu_res | E203_XLEN | Calculation result of shared operation data path |",
+   "new": "| input | alu_req_alu_res | E203_XLEN | Calculation result of shared operation data path |",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

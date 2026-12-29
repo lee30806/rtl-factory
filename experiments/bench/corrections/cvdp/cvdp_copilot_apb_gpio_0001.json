@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- `0x18`: **GPIO Interrupt State** (Read-only). Reflects the current interrupt status.",
+   "new": "- `0x18`: **GPIO Interrupt State**. Reflects the current interrupt status. An edge-sensitive interrupt stays set from the detected edge until it is cleared by writing 1 to its bit (write-1-to-clear); a level-sensitive bit simply follows its input condition.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- `0x10`: **GPIO Interrupt Type**. Configures edge or level sensitivity for interrupts.",
+   "new": "- `0x10`: **GPIO Interrupt Type**. Configures edge or level sensitivity for interrupts. Per bit: 1 = edge-sensitive, 0 = level-sensitive.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- `0x14`: **GPIO Interrupt Polarity**. Determines **active-high or active-low** interrupt behavior.",
+   "new": "- `0x14`: **GPIO Interrupt Polarity**. Determines **active-high or active-low** interrupt behavior. Per bit: 0 = active-high (high level or rising edge), 1 = active-low (low level or falling edge).",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- `0x0C`: **GPIO Interrupt Enable**. Enables/disables interrupts for individual GPIOs.",
+   "new": "- `0x0C`: **GPIO Interrupt Enable**. Enables/disables interrupts for individual GPIOs. A disabled interrupt is masked everywhere: its bit reads 0 in the Interrupt State register and its `gpio_int` output is 0.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

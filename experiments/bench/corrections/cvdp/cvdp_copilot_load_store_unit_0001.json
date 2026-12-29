@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n`dmem_req_wdata_o` carries `ex_if_wdata_i` exactly as received, for every access size and address: the LSU does not shift, replicate or mask the write data into byte lanes (`dmem_req_be_o` alone marks the lanes).",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "`always @(posedge CLK or negedge RST)`",
+   "new": "`always @(posedge CLK or posedge RST)`",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "All registers must have deterministic reset states.",
+   "new": "Only the output pipeline register p1 is reset; p0 has no reset.",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

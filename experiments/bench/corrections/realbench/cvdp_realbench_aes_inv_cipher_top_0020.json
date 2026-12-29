@@ -1,0 +1,74 @@
+{
+ "edits": [
+  {
+   "file": "aes_inv_cipher_top_stimulus_gen.sv",
+   "old": "    initial begin\n        // 初始化\n        rst = 1'b1;\n        kld = 1'b0;\n        ld = 1'b0;\n        key = 'x;\n        text_in = 'x;\n        wavedrom_enable = 0;\n        \n        // 复位测试\n        reset_test();\n        @(posedge clk);\n        rst = 1'b1;\n        repeat(2) @(posedge clk);\n\n        // 测试1：基本密钥加载和解密流程\n        // 先进行密钥加载\n        @(negedge clk);\n        key = TEST_KEYS[0];\n        kld = 1'b1;\n        @(posedge clk);\n        kld = 1'b0;\n        // 等待密钥扩展完成\n        repeat(12) @(posedge clk);\n        \n        // 解密流程\n        @(negedge clk);\n        text_in = TEST_CIPHER[0];\n        ld = 1'b1;\n        @(posedge clk);\n        ld = 1'b0;\n        repeat(11) @(posedge clk); // 等待完整的解密过程\n\n        // 测试2：密钥加载中断测试\n        // 开始新的密钥加载但中途打断\n        @(negedge clk);\n        key = TEST_KEYS[1];\n        kld = 1'b1;\n        @(posedge clk);\n        kld = 1'b0;\n        repeat(5) @(posedge clk);\n        // 在密钥扩展过程中重新加载\n        @(negedge clk);\n        key = TEST_KEYS[2];\n        kld = 1'b1;\n        @(posedge clk);\n        kld = 1'b0;\n        repeat(12) @(posedge clk);\n\n        // 测试3：解密过程中断测试\n        @(negedge clk);\n        text_in = TEST_CIPHER[2];\n        ld = 1'b1;\n        @(posedge clk);\n        ld = 1'b0;\n        repeat(5) @(posedge clk);\n        // 在解密过程中加载新数据\n        @(negedge clk);\n        text_in = TEST_CIPHER[3];\n        ld = 1'b1;\n        @(posedge clk);\n        ld = 1'b0;\n        repeat(11) @(posedge clk);\n\n        // 测试4：快速切换测试\n        repeat(4) begin\n            // 快速切换密钥加载\n            @(negedge clk);\n            key = TEST_KEYS[3];\n            kld = 1'b1;\n            @(posedge clk);\n            kld = 1'b0;\n            @(posedge clk);\n            // 紧接着进行数据加载\n            @(negedge clk);\n            text_in = TEST_CIPHER[3];\n            ld = 1'b1;\n            @(posedge clk);\n            ld = 1'b0;\n            repeat(2) @(posedge clk);\n        end\n\n        // 测试5：等待done信号测试\n        @(negedge clk);\n        key = TEST_KEYS[0];\n        kld = 1'b1;\n        @(posedge clk);\n        kld = 1'b0;\n        repeat(12) @(posedge clk);\n        \n        @(negedge clk);\n        text_in = TEST_CIPHER[0];\n        ld = 1'b1;\n        @(posedge clk);\n        ld = 1'b0;\n        // 等待完整解密过程及done信号\n        repeat(15) @(posedge clk);\n\n        // 完成测试\n        repeat(5) @(posedge clk);\n        $finish;\n    end\n",
+   "new": "    initial begin\n        // 初始化\n        rst = 1'b1;\n        kld = 1'b0;\n        ld = 1'b0;\n        key = 'x;\n        text_in = 'x;\n        wavedrom_enable = 0;\n        \n        // 复位测试\n        reset_test();\n        @(posedge clk);\n        rst = 1'b1;\n        repeat(2) @(posedge clk);\n\n        // 测试1：基本密钥加载和解密流程\n        // 先进行密钥加载\n        @(negedge clk);\n        key = TEST_KEYS[0];\n        kld = 1'b1;\n        @(posedge clk); #1;\n        kld = 1'b0;\n        // 等待密钥扩展完成\n        repeat(12) @(posedge clk);\n        \n        // 解密流程\n        @(negedge clk);\n        text_in = TEST_CIPHER[0];\n        ld = 1'b1;\n        @(posedge clk); #1;\n        ld = 1'b0;\n        repeat(11) @(posedge clk); // 等待完整的解密过程\n\n        // 测试2：密钥加载中断测试\n        // 开始新的密钥加载但中途打断\n        @(negedge clk);\n        key = TEST_KEYS[1];\n        kld = 1'b1;\n        @(posedge clk); #1;\n        kld = 1'b0;\n        repeat(5) @(posedge clk);\n        // 在密钥扩展过程中重新加载\n        @(negedge clk);\n        key = TEST_KEYS[2];\n        kld = 1'b1;\n        @(posedge clk); #1;\n        kld = 1'b0;\n        repeat(12) @(posedge clk);\n\n        // 测试3：解密过程中断测试\n        @(negedge clk);\n        text_in = TEST_CIPHER[2];\n        ld = 1'b1;\n        @(posedge clk); #1;\n        ld = 1'b0;\n        repeat(5) @(posedge clk);\n        // 在解密过程中加载新数据\n        @(negedge clk);\n        text_in = TEST_CIPHER[3];\n        ld = 1'b1;\n        @(posedge clk); #1;\n        ld = 1'b0;\n        repeat(11) @(posedge clk);\n\n        // 测试4：快速切换测试\n        repeat(4) begin\n            // 快速切换密钥加载\n            @(negedge clk);\n            key = TEST_KEYS[3];\n            kld = 1'b1;\n            @(posedge clk); #1;\n            kld = 1'b0;\n            @(posedge clk);\n            // 紧接着进行数据加载\n            @(negedge clk);\n            text_in = TEST_CIPHER[3];\n            ld = 1'b1;\n            @(posedge clk); #1;\n            ld = 1'b0;\n            repeat(2) @(posedge clk);\n        end\n\n        // 测试5：等待done信号测试\n        @(negedge clk);\n        key = TEST_KEYS[0];\n        kld = 1'b1;\n        @(posedge clk); #1;\n        kld = 1'b0;\n        repeat(12) @(posedge clk);\n        \n        @(negedge clk);\n        text_in = TEST_CIPHER[0];\n        ld = 1'b1;\n        @(posedge clk); #1;\n        ld = 1'b0;\n        // 等待完整解密过程及done信号\n        repeat(15) @(posedge clk);\n\n        // 完成测试\n        repeat(5) @(posedge clk);\n        $finish;\n    end\n",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "-   Holds the output until the next load",
+   "new": "-   `text_out` is not held: it is registered on every clock edge from the final-round result (InvShiftRows, InvSubBytes, AddRoundKey of the current state), with no enable, so it is valid only in the cycle in which `done` is high",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| text_out | 128 | Output Buffer | 0 | Output register storing the final plaintext result |",
+   "new": "| text_out | 128 | Output Buffer | 0 | Output register storing the final plaintext result |\n\n`rst` resets only `dcnt`, the run flag, `kcnt` (to 0xA) and the key-buffer load enable. `text_in_r`, the state matrix, `ld_r`, `kb`, the round-key words and `text_out` are never reset (the value 0 in the table is only their power-up value). The state matrix is updated on every clock edge, whether or not a decryption is running: with the loaded data when `ld_r` is high, otherwise with the inverse round result of the current state.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| rst | input | 1 | Reset signal |",
+   "new": "| rst | input | 1 | Synchronous reset, active low |",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Waits for `ld == 1`.",
+   "new": "The `ld` input is never gated by the key-loading progress: it is accepted in every cycle, also while the key schedule is still being stored.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "-   Updated every clock cycle",
+   "new": "-   Updated every clock cycle: w3..w0 are registers loaded from kb[dcnt] at each clock edge. When dcnt is larger than 10 the value loaded is all zeros",
+   "category": "missing",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "-   Set when count reaches 11 and not in load state",
+   "new": "-   `done` is a register loaded at every clock edge with (count == 11 and `ld` low), so it is a one-cycle pulse; the counter is cleared on the following edge",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "-   Cleared on reset or new data load",
+   "new": "-   It falls again on the next clock edge without waiting for a new load",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "(`ld == 1`) $\\to$ **`INITIAL_ROUND`**: XORs `text_in` with last round key (`kmem[10]`).",
+   "new": "(`ld == 1`) $\\to$ **`INITIAL_ROUND`**: XORs `text_in` with last round key (`kb[0]`).",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "sa22-\\>sa20, sa20-\\>sa21,\n    sa21-\\>sa22, sa23-\\>sa21",
+   "new": "sa22-\\>sa20, sa23-\\>sa21,\n    sa20-\\>sa22, sa21-\\>sa23",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

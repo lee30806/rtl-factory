@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "run `cr_clic_ff1_onehot` again to pick the lowest-index active interrupt.",
+   "new": "run `cr_clic_ff1_onehot` again to pick the highest-index active interrupt.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "* `tb_cr_clic_arb_kernel.v` under `code/smart_run/logical/verif`",
+   "new": "* `tb_cr_clic_arb_kernel.v` under `code/smart_run/logical/verif`, instantiating the module under test with the instance name `dut`",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

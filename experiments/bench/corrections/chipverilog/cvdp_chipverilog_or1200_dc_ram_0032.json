@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "the module instantiates the Virtex-specific `dc_ram_sub` RAM model.",
+   "new": "the module instantiates the Virtex-specific `dc_ram_sub` RAM model (instance name `dc_ram`).",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

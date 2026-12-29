@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n## Transfer framing\n\n- The master transfers one byte per chip-select frame: `spi_cs_n` returns high for one `spi_sck` cycle between consecutive bytes while `spi_sck` keeps running. Deasserting `spi_cs_n` does not restart the sequence; the slave keeps its byte and bit position until `rst_async_n` is asserted.\n- The result must be ready for the frame that directly follows the last operand byte, and `spi_miso` must already carry the first bit of a frame before the first rising edge of `spi_sck` in that frame.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "3. **Master sends data via `spi_mosi`**, and the slave **sends data back via `spi_miso`** (if needed).",
+   "new": "3. **Master sends data via `spi_mosi`**, and the slave **sends data back via `spi_miso`** (if needed).\n\n   Operands are 16-bit two's complement values sent in the order Ar, Ai, Br, Bi, most significant byte first and most significant bit first. The results are returned in the order Cr = Ar·Br − Ai·Bi, then Ci = Ar·Bi + Ai·Br, each as a 32-bit two's complement value, most significant byte and bit first.",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

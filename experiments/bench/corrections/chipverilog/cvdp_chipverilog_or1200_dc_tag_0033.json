@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "When the data cache is enabled and OR1200_RAM_MODELS_VIRTEX is defined, the module instantiates the FPGA-specific dc_tag_sub RAM.",
+   "new": "When the data cache is enabled and OR1200_RAM_MODELS_VIRTEX is defined, the module instantiates the FPGA-specific dc_tag_sub RAM. The dc_tag_sub ports are: write port clka (clock), ena (enable), wea (write enable), addra (address), dina (write data); read port clkb (clock), addrb (address), doutb (20-bit read data). The instance connects clk to both clocks.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

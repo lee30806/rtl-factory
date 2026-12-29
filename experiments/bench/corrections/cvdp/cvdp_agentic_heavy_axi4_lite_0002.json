@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "* Enforces **word-aligned** accesses and validates address/data width configuration at runtime.",
+   "new": "* Expects word-aligned accesses but does not modify the address: the first `ram_rd_cmd_addr` of a burst equals `s_axi_araddr` exactly, including its low bits. Address/data width configuration is validated at runtime.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "* Response data is returned to the AXI interface with the same `ID`, `ruser`, and `rlast` flags managed accordingly.",
+   "new": "* The response path is independent of the command path: any response presented on `ram_rd_resp_*` is forwarded to the R channel, even if no command has been accepted yet, and `s_axi_rid`, `s_axi_rdata`, `s_axi_ruser` and `s_axi_rlast` are taken from `ram_rd_resp_id`, `ram_rd_resp_data`, `ram_rd_resp_user` and `ram_rd_resp_last`.\n* Commands are issued without waiting for responses. `ram_rd_cmd_en` is registered: it is asserted from the cycle after the AR handshake and held until `ram_rd_cmd_ready` accepts it.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "test_axi_ram_rd_if.py",
+   "old": "        self.dut.rst.value = 1\n",
+   "new": "        self.dut.rst.value = 1\n        self.dut.s_axi_arlen.value = 0\n",
+   "category": "tb_defect",
+   "confidence": "medium"
+  }
+ ]
+}

@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "If, at any positive edge of i_capture_pulse, values are written to address 0 or 1 does not equal to given parameterized unlock code, the register bank will reset, resulting in lock of register bank.",
+   "new": "If, at any positive edge of i_capture_pulse, a value written to address 0 or 1 does not equal the given parameterized unlock code, the unlock state machine resets, locking the register bank; the stored register contents are retained.",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

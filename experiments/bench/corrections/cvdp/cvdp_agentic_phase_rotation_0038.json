@@ -1,0 +1,60 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Asserted **for exactly one clock cycle** when entering the `PROC_CALC_START_ST` state.",
+   "new": "Asserted during every cycle the FSM is in the `PROC_CALC_START_ST` state (16 consecutive cycles).",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- Triggers `o_start_calc` for one cycle to initiate processing.  ",
+   "new": "- Holds `o_start_calc` high for the whole time in this state to initiate processing.  ",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Signal asserted for one cycle to trigger the start of the calculation step.",
+   "new": "Signal held high while in `PROC_CALC_START_ST` to trigger the calculation step.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Waits for either a processing success (`i_calc_valid` deasserted) or a failure (`i_calc_fail` asserted).",
+   "new": "Waits for either a processing success (`i_calc_valid` asserted) or a failure (`i_calc_fail` asserted). If both are asserted, the failure takes precedence.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "This counter must be configured to count 256 valid cycles without overflow when subsampling is enabled, or 8 otherwise.",
+   "new": "This counter must be configured to count 128 valid cycles when subsampling is enabled, or 8 otherwise.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "the value must be large enough to count 256 cycles.",
+   "new": "the preload value is 128, so that 128 valid cycles are counted.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- Captures initial control signals (`i_wait`, `i_subsampling`).  ",
+   "new": "- Captures initial control signals (`i_wait`, `i_subsampling`) into registers only on a clock edge where the FSM is in this state and `i_enable` is asserted; otherwise the registers hold.  ",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n## Required internal signals\n\n- `state_ff`: the state register, binary encoded in the order the states are listed: `PROC_CONTROL_CAPTURE_ST` = 0, `PROC_DATA_CAPTURE_ST` = 1, `PROC_CALC_START_ST` = 2, `PROC_CALC_ST` = 3, `PROC_WAIT_ST` = 4.\n- `cnt_ff`: the general-purpose counter register.\n- `cnt_rstctrl`: the control signal that loads the counter preload while in `PROC_CONTROL_CAPTURE_ST`.\n",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "(`RS1` is the register specified by the instruction).",
+   "new": "(`RS1` is the register specified by the instruction).\n    5. These cases are prioritized in this order: `dec_bxx` or `dec_jal` selects PC even if `dec_jalr` is also set; then JALR with x0; then JALR with x1; in every other case, including when none of `dec_jal`, `dec_jalr`, `dec_bxx` is set, `prdt_pc_add_op1` is `rf2bpu_rs1`.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- If the dependency of the JALR instruction is not resolved, pause the branch prediction unit.",
+   "new": "- A dependency only exists when `dec_i_valid` and `dec_jalr` are both high.\n  - x1 dependency: OITF not empty, or `jalr_rs1idx_cam_irrdidx` high.\n  - xn dependency: OITF not empty, or IR not empty.\n  - `bpu_wait` = x1 dependency OR xn dependency OR read request (`rs1xn_rdrf_set`).",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- If the IR is being cleared or the IR stage is not using register `RS1`, the dependency can be ignored.",
+   "new": "- If OITF is empty, IR is not empty, and either the IR is being cleared (`ir_valid_clr`) or the IR stage does not use rs1 (`ir_rs1en` low), the dependency is ignored for issuing the read request only. `bpu_wait` still includes the xn dependency in that case.",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

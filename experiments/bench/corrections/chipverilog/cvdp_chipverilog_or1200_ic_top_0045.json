@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "This top-level module instantiates three core submodules.",
+   "new": "This top-level module instantiates three core submodules (each with an instance name equal to its module name: or1200_ic_fsm, or1200_ic_ram, or1200_ic_tag).",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\nNote on the submodule headers listed above: in the provided cells the data RAM has addr [12:2], datain/dataout [31:0]; the tag RAM has addr [8:0] (ic_addr[12:4]), datain [19:0] and tag [18:0]; the mbist ports exist only when OR1200_BIST is defined. Follow the cell sources, not the abbreviated headers.\n",
+   "category": "contradiction",
+   "confidence": "medium"
+  }
+ ]
+}

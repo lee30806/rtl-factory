@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "The arbitration ensures that if multiple modules (LSU, NICE) request write-back, only one request is granted at a time.",
+   "new": "There is no priority between LSU and NICE: each is selected on its own (valid, tag equal to `oitf_ret_ptr`, OITF not empty). If both are selected at once both are accepted and the write-back data is the bitwise OR of the two selected data words.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Note that in the current implementation, when LSU is selected, `longp_excp_o_insterr` is set to 0.",
+   "new": "Note that in the current implementation, when LSU is selected, `longp_excp_o_insterr` is set to 0. The fields `longp_excp_o_insterr/ld/st/buserr/badaddr` are all 0 when LSU is not selected, and `longp_wbck_o_wdat` is 0 when nothing is selected; `longp_wbck_o_rdidx/rdfpu` and `longp_excp_o_pc` always follow the OITF entry; `longp_wbck_o_flags` is always 0. `lsu_wbck_i_ready` is `wbck_i_ready` gated by (LSU tag matches and OITF not empty), independent of its valid; `nice_longp_wbck_i_ready` likewise. `wbck_i_err` comes only from a selected LSU (`lsu_wbck_i_err`); a NICE error does not suppress the write-back, and when NICE is selected with `nice_longp_wbck_i_err` high no exception need is raised, even if LSU is also selected with an error.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

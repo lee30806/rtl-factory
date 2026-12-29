@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nRequest timing: `read` and `write` are single-cycle requests sampled on the rising clock edge. With `mem_ready` already high, `read_data` carries the requested word no later than the second rising edge after the sampling edge (hit or miss) and keeps that value until a later request changes it.\n",
+   "category": "missing",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n`hit` and `miss` are registered: they are set from the tag comparison when a request is sampled and hold their value until the next request is sampled.\n",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

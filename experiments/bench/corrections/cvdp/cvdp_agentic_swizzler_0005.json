@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "which includes computing a checksum across all lanes.",
+   "new": "which includes computing a checksum across all lanes (the bitwise XOR of all output lanes).",
+   "category": "missing",
+   "confidence": "medium"
+  },
+  {
+   "file": "test_swizzler_supervisor.py",
+   "old": "        exp_top = 0 if (checksum == int(dut.EXPECTED_CHECKSUM.value)) else 1\n",
+   "new": "        # the swizzler reports parity on its lanes before the LSB inversion\n        parity_err = any(bin(((sw_out >> (j*8)) & 0xFF) ^ 1).count(\"1\") % 2 for j in range(4))\n        exp_top = 0 if (checksum == int(dut.EXPECTED_CHECKSUM.value) and not parity_err) else 1\n",
+   "category": "tb_defect",
+   "confidence": "medium"
+  }
+ ]
+}

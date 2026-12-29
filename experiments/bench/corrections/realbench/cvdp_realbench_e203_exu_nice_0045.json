@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n`nice_req_valid` is high only when `nice_i_valid` is high, the commit interface is ready (`nice_o_ready` = 1) and NICE is enabled.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n`nice_rsp_multicyc_ready` is high only when `nice_o_itag_ready` is high and the tag FIFO is not empty; the tag is popped when `nice_rsp_multicyc_valid` and `nice_rsp_multicyc_ready` are both high.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n`nice_req_instr`, `nice_req_rs1` and `nice_req_rs2` are plain wires from the inputs, never gated; disabling NICE only holds `nice_req_valid` low.\n",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

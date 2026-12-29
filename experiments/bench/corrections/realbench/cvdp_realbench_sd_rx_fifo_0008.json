@@ -1,0 +1,53 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "| mem_empt        | Output        | 2         | Memory empty space (in words)     |",
+   "new": "| mem_empt        | Output        | 2         | Low 2 bits of the number of words stored (adr_i - adr_o) |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "when `wr && !full`",
+   "new": "when `wr`",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "-   Writing after FIFO is full is undefined.",
+   "new": "-   full does not block writes: the nibble enable, the RAM write and adr_i advance\n    exactly as when the FIFO is not full (old words are overwritten).",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "then advances Gray-coded write pointer.\n>   * Reads 32-bit words `q[31:0]` on `rclk` when `rd && !empty` and advances Gray-coded read pointer.",
+   "new": "then advances the binary write pointer.\n>   * Reads 32-bit words `q[31:0]` on `rclk` when `rd && !empty` and advances the binary read pointer.\n>   * `full`, `empty` and `mem_empt` are combinational functions of the two pointers, with no synchronizers between the clock domains.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "3.  When a full 32-bit word is accumulated, it is written to the RAM.",
+   "new": "3.  A completed 32-bit word is written to the RAM, not on the cycle of its eighth\n    nibble, but on the next rising wclk edge with wr high (the cycle that accepts\n    the first nibble of the next word). ft is set by the first eighth nibble and\n    stays set until reset.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "2.  Data is accumulated in the tmp register.",
+   "new": "2.  Data is accumulated in the tmp register, most significant nibble first: the\n    first nibble of a word goes to bits [31:28], the eighth to bits [3:0].",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "2.  Data is presented on the q output.",
+   "new": "2.  q is combinational: it always shows the RAM word at the current read address,\n    before and independently of rd.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

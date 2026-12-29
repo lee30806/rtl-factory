@@ -1,0 +1,60 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- **Machine Clock Gating Control (`mcgstop`)**: ",
+   "new": "Addresses and layout (unused bits read 0, reset 0): `mcounterstop` 0xBFF: bit 0 stops mcycle, bit 1 drives tm_stop, bit 2 stops minstret; `mcgstop` 0xBFE: bit 0 core_cgstop, bit 1 tcm_cgstop; `itcmnohold` 0xBFD: bit 0 itcm_nohold; `mdvnob2b` 0xBF0: bit 0 mdv_nob2b.\n\n- **Machine Clock Gating Control (`mcgstop`)**: ",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Indicates that NICE is closed",
+   "new": "Indicates that NICE is closed; tied to 0 in this design",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "(`clk_aon`) used for counters like `mcycle`",
+   "new": "(`clk_aon`) used only for `mcycle`/`mcycleh`; `minstret`/`minstreth` (which advance when `cmt_instret_ena` is 1) and all other registers use `clk`. When `dbg_stopcycle` and `dbg_mode` are both 1, neither cycle nor instret counters advance (CSR writes still take effect)",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- mvendorid: 536",
+   "new": "- mvendorid: 0x536",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- marchid: E203",
+   "new": "- marchid: 0xE203",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "If `cmt_trap_badaddr_ena` is 1, mcause register is updated with the value of `cmt_badaddr`.\n    - else mcause register is updated",
+   "new": "If `cmt_badaddr_ena` is 1, mbadaddr register is updated with the value of `cmt_badaddr`.\n    - else mbadaddr register is updated",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "### RISC-V CSR：",
+   "new": "- The output `wr_csr_nxt` always equals `wbck_csr_dat`.\n\n### RISC-V CSR：",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "When `csr_ena` is 1, `csr_rd_en` is 1 and the access is not illegal, The value of the register corresponding to the index(`csr_idx`) will be read.",
+   "new": "When `csr_rd_en` is 1, `read_csr_dat` shows the register selected by `csr_idx` (otherwise 0); it does not depend on `csr_ena`. Likewise `wr_dcsr_ena`, `wr_dpc_ena` and `wr_dscratch_ena` depend on `dbg_mode`, `csr_wr_en` and `csr_idx` only.",
+   "category": "contradiction",
+   "confidence": "medium"
+  }
+ ]
+}

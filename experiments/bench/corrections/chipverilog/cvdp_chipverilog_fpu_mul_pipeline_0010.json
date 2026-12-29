@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- The mul_a and mul_b are 53-bit values storing the mantissa with implicit leading 1 for normalized inputs.",
+   "new": "- The mul_a and mul_b are 53-bit values storing the mantissa with implicit leading 1 for normalized inputs.\n- Denormalized inputs are not supported: any operand with an all-zero exponent field is treated as zero, so the result is a zero carrying the product sign.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "output ready: Asserted when the fixed-latency pipeline completes and the result is valid.",
+   "new": "output ready: Asserted when the fixed-latency pipeline completes and the result is valid.\n    The pipeline accepts a new operand pair every enabled cycle, and outfp shows the result of a pair after the 21st enabled rising edge counting the edge that samples it.",
+   "category": "missing",
+   "confidence": "low"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- **Reset Signal**: `rst` (Active-High (1 to reset), Asynchronous (`always @(posedge clk or negedge rst)`)).",
+   "new": "- **Reset Signal**: `rst` (Active-High (1 to reset), synchronous: sampled only on the rising edge of `clk`).",
+   "category": "contradiction",
+   "confidence": "low"
+  }
+ ]
+}

@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "The XORed bit is set as the most significant bit (msb) of the PRBS for the next stage calculation.",
+   "new": "The XORed bit is set as the most significant bit (msb) of the PRBS for the next stage calculation. Register positions are numbered from the input end: position 1 is the MSB (the most recently inserted bit) and position `POLY_LENGTH` is the LSB (the oldest bit), so each new bit is the XOR of the bits generated `POLY_TAP` and `POLY_LENGTH` steps earlier.",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

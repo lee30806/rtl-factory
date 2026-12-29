@@ -188,6 +188,13 @@ def header_directives(item: BenchItem) -> str:
     return env_fix.header_lines(item, _read_header_text(item.header_sv))
 
 
+def final_ir(module: str, state: dict) -> dict:
+    """The IR to grade: a candidate that never passed is graded at its best revision, not at its last one."""
+    if state.get("status") != "pass" and (best := (state.get("best") or {}).get("irs", {}).get(module)):
+        return best
+    return state["ir"]
+
+
 def extract_candidate_rtl(run_dir: Path, candidate_idx: int, out_rtl_dir: Path, cells: list[Path] | None = None,
                           directives: str = "") -> list[Path] | None:
     """Collect all module IR of candidate k (c0, c1, etc.) and emit SV files. directives are appended to the Block Top file."""
@@ -213,7 +220,7 @@ def extract_candidate_rtl(run_dir: Path, candidate_idx: int, out_rtl_dir: Path, 
             mod_data = json.loads(mod_file.read_text(encoding="utf-8"))
             if not mod_data.get("ir"):
                 return None
-            lib[mod_name] = mod_data["ir"]
+            lib[mod_name] = final_ir(mod_name, mod_data)
         else:
             lib[mod_name] = child_l1
 
@@ -614,8 +621,21 @@ def run_bench_item(
             break   # stop fixing after two simulation timeouts in a row
         prev = last
         rdir = out_dir / f"ext{n}"
+        # ruled a code or structure fault: rebuild from the same SPEC with the failure as feedback. Not twice in a row, so a wrong ruling cannot hold the SPEC
+        kept = bool(rounds and rounds[-1].get("kept_spec"))
+        if trigger == "rejected":
+            if kept:
+                break   # rejected again after being told why
+            feedback = rejection_feedback(last)
+        else:
+            feedback = None if kept else code_fault_feedback(last)
         try:
-            new_spec, changes, errs, runs = _ext_fix_spec(item, rdir, trigger, cur_spec, out_dir, last, roles, isolate)
+            if feedback:
+                (rdir / "run").mkdir(parents=True, exist_ok=True)
+                (rdir / "run" / "feedback.json").write_text(json.dumps(feedback, ensure_ascii=False, indent=1), encoding="utf-8")
+                new_spec, changes, errs, runs = cur_spec, [], [], 0
+            else:
+                new_spec, changes, errs, runs = _ext_fix_spec(item, rdir, trigger, cur_spec, out_dir, last, roles, isolate)
         except QuotaExceeded as exc:
             status = "paused_quota"
             rounds.append({"round": n, "trigger": trigger, "spec_errors": [str(exc)], "pipeline_status": "paused_quota"})
@@ -623,6 +643,8 @@ def run_bench_item(
         agent_runs += runs
         rnd: dict[str, Any] = {"round": n, "trigger": trigger, "spec": str(new_spec) if new_spec else None,
                                "changes": changes, "spec_errors": errs}
+        if feedback:
+            rnd["kept_spec"] = True
         if new_spec is None:
             rounds.append({**rnd, "pipeline_status": "spec_failed"})
             break
@@ -742,7 +764,7 @@ def run_and_score(item: BenchItem, run_dir: Path, eval_root: Path, spec_path: Pa
             # agents are told which part failed, never given testbench files or raw logs
             summary = ext_fix.sanitize_log_text(ext_fix.failure_summary(r), item)
             r = {**r, "log_tail": summary, "diagnosis": summary}
-            if r.get("stage") == "sim" and (trace := dut_trace.collect(item, sv_files, _top, eval_dir, r, evaluate_rtl)):
+            if r.get("stage") == "sim" and (trace := dut_trace.collect(item, sv_files, item.top, eval_dir, r, evaluate_rtl)):
                 r["trace"] = trace
         return r
 
@@ -774,7 +796,8 @@ def run_and_score(item: BenchItem, run_dir: Path, eval_root: Path, spec_path: Pa
         ckey = f"c{k}"
         lang = langs[k % len(langs)]
         mod_entries = {m: v for m, v in rep.get("candidates", {}).items() if m.endswith(f"/c{k}")}
-        pipe_ok = bool(mod_entries) and all(v.get("status") == "pass" for v in mod_entries.values())
+        structural_pass = rep.get("status") == "pass" and not rep.get("candidates")
+        pipe_ok = (bool(mod_entries) and all(v.get("status") == "pass" for v in mod_entries.values())) or (structural_pass and k == 0)
         repairs = sum(int(v.get("repairs") or 0) for v in mod_entries.values())
         pe = {
             p.parts[-3]: json.loads(p.read_text(encoding="utf-8")).get("ok")
@@ -803,19 +826,33 @@ def run_and_score(item: BenchItem, run_dir: Path, eval_root: Path, spec_path: Pa
     chosen = rep.get("chosen")
     bench_pass_chosen = False
     ppa_chosen = None
-    if rep.get("status") == "pass" and chosen:
-        chosen_indices = set(chosen.values())
-        if len(chosen_indices) == 1:
-            c_idx = next(iter(chosen_indices))
-            c_info = candidates_info.get(f"c{c_idx}", {})
-            bench_pass_chosen = bool(c_info.get("bench_eval", {}).get("ok"))
-            ppa_chosen = c_info.get("ppa")
+    if rep.get("status") == "pass":
+        if chosen:
+            chosen_indices = set(chosen.values())
+            if len(chosen_indices) == 1:
+                c_idx = next(iter(chosen_indices))
+                c_info = candidates_info.get(f"c{c_idx}", {})
+                bench_pass_chosen = bool(c_info.get("bench_eval", {}).get("ok"))
+                ppa_chosen = c_info.get("ppa")
+            else:
+                rtl_files = sorted((run_dir / "rtl").glob("*.sv"))
+                if rtl_files:
+                    ev = env_fix.graded(item, rtl_files, eval_root / "chosen" / "tb", run_dir, evaluate_rtl, roles, isolate)
+                    bench_pass_chosen = bool(ev.get("ok"))
+                    ppa_chosen = evaluate_ppa(rtl_files, item.top, eval_root / "chosen" / "ppa")
         else:
-            rtl_files = sorted((run_dir / "rtl").glob("*.sv"))
-            if rtl_files:
-                ev = env_fix.graded(item, rtl_files, eval_root / "chosen" / "tb", run_dir, evaluate_rtl, roles, isolate)
-                bench_pass_chosen = bool(ev.get("ok"))
-                ppa_chosen = evaluate_ppa(rtl_files, item.top, eval_root / "chosen" / "ppa")
+            c0_info = candidates_info.get("c0", {})
+            c0_eval = c0_info.get("bench_eval", {})
+            if c0_eval.get("stage") or c0_eval.get("ok"):
+                bench_pass_chosen = bool(c0_eval.get("ok"))
+                ppa_chosen = c0_info.get("ppa")
+            else:
+                rtl_files = sorted((run_dir / "rtl").glob("*.sv"))
+                if rtl_files:
+                    ev = env_fix.graded(item, rtl_files, eval_root / "chosen" / "tb", run_dir, evaluate_rtl, roles, isolate)
+                    bench_pass_chosen = bool(ev.get("ok"))
+                    if not rep.get("sim_model"):
+                        ppa_chosen = evaluate_ppa(rtl_files, item.top, eval_root / "chosen" / "ppa")
 
     bench_pass_any = bench_pass_chosen or any(
         bool(c.get("bench_eval", {}).get("ok")) for c in candidates_info.values()
@@ -832,8 +869,9 @@ def select_golden(rep: dict[str, Any], candidates_info: dict[str, dict[str, Any]
     """Final candidate (golden). The candidate chosen by the pipeline if it passes the external TB. Otherwise, since the external TB is the grading criterion, among passing candidates
     the one that passed the pipeline, then the one with fewer Repairs (when the choice failed because of internal test mismatch or the Repair limit). None if there is none."""
     if bench_pass_chosen:
-        idx = set(rep["chosen"].values())
-        return {"chosen": rep.get("chosen"), "by": "pipeline", "candidate": next(iter(idx)) if len(idx) == 1 else None}
+        idx = set((rep.get("chosen") or {}).values())
+        cand = next(iter(idx)) if len(idx) == 1 else (0 if not idx and "c0" in candidates_info else None)
+        return {"chosen": rep.get("chosen"), "by": "pipeline", "candidate": cand}
     passing = [int(k[1:]) for k, c in candidates_info.items() if c.get("bench_eval", {}).get("ok")]
     if not passing:
         return None
@@ -879,13 +917,40 @@ def ext_fix_trigger(item: BenchItem, scored: dict[str, Any]) -> str | None:
     evals = [c["bench_eval"] for c in scored["candidates"].values()]
     if evals and all(e.get("status") in ("equivalence_timeout", "reference_fail") for e in evals):
         return None   # the grading tool could not decide: fixing the SPEC would not produce a verdict
+    if evals and all(e.get("stub_modules") for e in evals):
+        return None   # official grader substituted missing submodules with stubs: fixing SPEC cannot resolve it
     if evals and all(e.get("cause") in ("submission", "grading") for e in evals):
         return None   # an environment problem, not the design: not a target of SPEC correction
+    if evals and all(e.get("grader_defect") for e in evals):
+        return None   # the grading tool could not judge any candidate
+    if not scored["bench_pass_any"] and not any(c.get("pipeline_ok") for c in scored["candidates"].values()) \
+            and any(r.get("code") == "GENERATOR_BUG" for r in scored["rep"].get("review", [])):
+        return None   # the generator emitted broken code: a tool defect that a SPEC change does not repair
     if scored["bench_pass_any"]:
         return "internal_mismatch"
     if any(c["bench_eval"].get("stage") for c in scored["candidates"].values()):
         return "external_fail"
+    if rejection_feedback(scored):
+        return "rejected"
     return None
+
+
+def rejection_feedback(scored: dict[str, Any]) -> dict | None:
+    """Feedback from the checks that rejected the design before grading. None if no reason was recorded."""
+    reasons = [f"{k}: {v['reason']}" for k, v in scored["rep"].get("candidates", {}).items() if v.get("reason")]
+    return {"judgments": [], "failures": reasons} if reasons else None
+
+
+def code_fault_feedback(scored: dict[str, Any]) -> dict | None:
+    """Feedback for a rerun that keeps the SPEC: the previous run was ruled a code or structure fault and nothing was ruled a SPEC fault. Otherwise None."""
+    path = Path(scored["eval_root"]).parent / "run" / "judgments.json"
+    judged = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    if not judged or any(j.get("verdict") not in ("code_wrong", "structure_wrong") for j in judged):
+        return None
+    failures = [ext_fix.failure_summary(c["bench_eval"]) for c in scored["candidates"].values()
+                if c["bench_eval"].get("stage") and not c["bench_eval"].get("ok")]
+    return {"judgments": [{k: j[k] for k in ("module", "verdict", "reqs", "reason", "fix") if j.get(k)} for j in judged],
+            "failures": list(dict.fromkeys(failures))}
 
 
 def _ext_fix_spec(item: BenchItem, rdir: Path, trigger: str, spec_path: Path, out_dir: Path, scored: dict[str, Any],
@@ -910,6 +975,9 @@ def _ext_fix_spec(item: BenchItem, rdir: Path, trigger: str, spec_path: Path, ou
             continue
         cands[ck] = {"rtl": sorted((eval_root / ck / "rtl").glob("*.sv")),
                      "result": {"pipeline_ok": c["pipeline_ok"], **c["bench_eval"]}}
+        if cands[ck]["rtl"] and c["bench_eval"].get("stage") == "sim" and not c["bench_eval"].get("ok"):
+            if trace := dut_trace.collect(item, cands[ck]["rtl"], item.top, eval_root / ck, c["bench_eval"], evaluate_rtl):
+                cands[ck]["result"]["trace"] = trace
     rep = scored["rep"]
     internal = {"pipeline_status": rep.get("status"), "chosen": rep.get("chosen"),
                 "passing_candidates": [ck for ck, c in scored["candidates"].items() if c["bench_eval"].get("ok")],

@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- **Decoder**: 6 clock cycles (input sync + 5-stage processing)",
+   "new": "- **Decoder**: 5 clock cycles. There are exactly five registers in series from `p_in`/`n_in` to `data_out` (the input sync register included), and `code_error_out` has the same latency. The encoder's 6 cycles likewise means exactly six registers in series from `data_in` to `p_out`/`n_out`, the input sync and output registers included.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nAfter reset the encoder's pulse count since the last violation starts as odd, as if one pulse had already been sent: the first substitution uses 000V if an even number of data pulses preceded it and B00V if odd. As a result, the running sum (+1 per `p_out` pulse, -1 per `n_out` pulse, counted from reset) always stays within -1..+1.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nZero-count errors are evaluated from the first sample after reset, including the idle line before any pulse has arrived: every sample that completes or extends a run of more than `encoder_type` zeros is flagged, and the flag travels through the decoder pipeline with that sample (it is not sticky).",
+   "category": "missing",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nAfter reset the decoder has seen no previous pulse, so the first pulse received is a data 1, whatever its polarity.",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

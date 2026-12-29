@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "| -      | Bd_isr_reg            | Dat_Int_Status                      |",
+   "new": "| -      | Bd_isr_reg            | Dat_Int_Status                      |\n\nThe signals of this table (Bd_status_reg, status_reg, normal_int_status_reg, error_int_status_reg, Bd_isr_reg, and the latched command response cmd_resp_1) are registers in the top module, loaded from their sources on every rising edge of wb_clk_i.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

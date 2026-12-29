@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "The module does not implement functional logic, it is only responsible for instantiating submodules. The interfaces of this module are connected to the corresponding interfaces of the submodules.",
+   "new": "The module does not implement functional logic, it is only responsible for instantiating submodules. The interfaces of this module are connected to the corresponding interfaces of the submodules. The one exception: the `nice_icb_cmd_lock` and `nice_icb_cmd_excl` inputs of `e203_lsu` are not used; the corresponding submodule inputs are tied to 0.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "   - When interrupts comes, need to update the exclusive monitor so also need to turn on the clock",
+   "new": "   - When an interrupt or exception is active (input `excp_active` is high), need to update the exclusive monitor so also need to turn on the clock: `lsu_active = lsu_ctrl_active | excp_active`",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

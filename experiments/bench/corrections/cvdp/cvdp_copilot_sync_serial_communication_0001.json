@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "modules `sync_serial_communication_top`, `tx_block` and `rx_block`",
+   "new": "modules `sync_serial_communication_tx_rx` (the top module, in file `sync_serial_communication_top.sv`), `tx_block` and `rx_block`",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "The design `sync_serial_communication_top` consists of 2 modules:",
+   "new": "The top design `sync_serial_communication_tx_rx` consists of 2 modules:",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

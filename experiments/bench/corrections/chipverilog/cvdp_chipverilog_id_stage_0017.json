@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "The central control logic is implemented using a combinational case statement based on the decoded opcode.",
+   "new": "The central control logic is implemented using a combinational case statement based on the decoded opcode. It uses these internal signals of exactly these names: write_back_en, write_back_result_mux, ex_alu_cmd[2:0], alu_src2_mux (1 selects the sign-extended immediate as the second ALU operand, 0 selects reg_read_data_2), decoding_op_is_branch and decoding_op_is_store.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "For immediate-based instructions, load instructions, and store instructions,",
+   "new": "For immediate-based instructions, load instructions, store instructions and the BZ branch instruction,",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "For other instructions, it is assigned from ir_src2.",
+   "new": "For other instructions, it is assigned from ir_src2; for ST, ir_src2 (and therefore decoding_op_src2 as well as reg_read_addr_2) is the field instruction_reg[11:9].",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "These values are then used as ALU operands or as memory write data, depending on the instruction type.",
+   "new": "These values are then used as ALU operands or as memory write data. The mem_write_data field always carries reg_read_data_2 and the destination field always carries ir_dest_with_bubble, for every instruction; only mem_write_en and write_back_en depend on the instruction type.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

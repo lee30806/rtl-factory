@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- **new_password**: New password input in admin mode.",
+   "new": "- **new_password**: New password input in admin mode. It holds `PASSWORD_LENGTH` 4-bit digits, with the first digit entered by the user in the most significant nibble and the last digit entered in the least significant nibble.",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

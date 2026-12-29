@@ -107,7 +107,7 @@ def check(spec: str | Path):
 
 
 # ---------------------------------------------------------------- SPEC or code, under the external TB
-JUDGE_VERDICTS = {"spec_wrong", "code_wrong", "undetermined"}
+JUDGE_VERDICTS = {"spec_wrong", "code_wrong", "structure_wrong", "undetermined"}
 JUDGE_OUT = "out/judgment.json"
 
 JUDGE_TASK = """\
@@ -121,11 +121,13 @@ The testbench is final and is not shown; `failure.json` says which part failed. 
 - `spec.md`: the SPEC. Its appendix is the original prompt
 - `ir.json`: the current code
 - `failure.json`: the failure report
-- `claim.txt`: Repair's reason for asking for a SPEC change
+- `claim.txt`: Repair's reason for asking for a SPEC change{block}
 
 ## Verdicts
 - `spec_wrong`: a SPEC sentence contradicts the prompt, or leaves open something the prompt settles. Quote the prompt sentence and name the requirements.
 - `code_wrong`: the SPEC and the prompt already give the expected behavior and the code does not do it. Name the requirements and say what to change.
+- `structure_wrong`: the SPEC is right, but the module split, a port list of a child module or the wiring between modules prevents the behavior,
+  so no change inside `ir.json` can fix it. Say what the structure must change.
 - `undetermined`: the prompt does not settle it. List the SPEC assumptions not supported by the prompt, the most likely wrong first
   (timing such as latency and register stage counts included).
 
@@ -133,19 +135,28 @@ Check Repair's claim against the prompt rather than accepting it.
 A failure report may be partial or mislabelled: the input or cycle it names need not be the one that produced the expected value (designs have latency, and testbench messages are hand written). Before concluding that the expected value contradicts the SPEC, derive it from the SPEC for the neighbouring inputs and cycles as well. `external_tb.trace` in `failure.json`, if present, lists the values at the design's own ports around the failure.
 
 Write `{out}`:
-{{"verdict": "spec_wrong | code_wrong | undetermined", "reqs": ["requirement ID or section N"], "reason": "why, citing the failing value or cycle",
-  "prompt_quote": "for spec_wrong", "fix": "for code_wrong", "assumptions": ["for undetermined"]}}
+{{"verdict": "spec_wrong | code_wrong | structure_wrong | undetermined", "reqs": ["requirement ID or section N"], "reason": "why, citing the failing value or cycle",
+  "prompt_quote": "for spec_wrong", "fix": "for code_wrong and structure_wrong", "assumptions": ["for undetermined"]}}
 """
 
 
-def make_judge_task(name: str, spec: str | Path, ir: dict, failure: dict, claim: str) -> Task:
+JUDGE_BLOCK = """
+- `block.json`: `ir.json` is one module inside Block Top `{top}`. This holds the Block Top's instances and connections, the other modules' L1s and the contracts
+  between modules. The failure is observed at the Block Top's ports, so judge the whole structure, not only this module"""
+
+
+def make_judge_task(name: str, spec: str | Path, ir: dict, failure: dict, claim: str, block: dict | None = None) -> Task:
     inputs = {"spec.md": Path(spec), "spec_guide.md": SPEC_GUIDE, "ir.json": json.dumps(ir, ensure_ascii=False, indent=1),
               "failure.json": json.dumps(failure, ensure_ascii=False, indent=1), "claim.txt": claim}
-    return Task("arbiter", name, JUDGE_TASK.format(out=JUDGE_OUT), inputs=inputs, tools=False, outputs=[JUDGE_OUT])
+    if block:
+        inputs["block.json"] = json.dumps(block, ensure_ascii=False, indent=1)
+    text = JUDGE_TASK.format(out=JUDGE_OUT, block=JUDGE_BLOCK.format(top=block["top"]) if block else "")
+    return Task("arbiter", name, text, inputs=inputs, tools=False, outputs=[JUDGE_OUT])
 
 
 def check_judge(spec: str | Path):
-    known = {r.id for r in load(spec).requirements}
+    sp = load(spec)
+    known = {r.id for r in sp.requirements} | {x["id"] for x in sp.scenarios + sp.questions}
 
     def _check(work: Path) -> list[str]:
         try:
@@ -155,7 +166,8 @@ def check_judge(spec: str | Path):
         verdict = v.get("verdict") if isinstance(v, dict) else None
         if verdict not in JUDGE_VERDICTS:
             return [f"verdict must be one of {sorted(JUDGE_VERDICTS)}"]
-        need = {"spec_wrong": ("reqs", "reason", "prompt_quote"), "code_wrong": ("reqs", "reason", "fix"), "undetermined": ("reason", "assumptions")}
+        need = {"spec_wrong": ("reqs", "reason", "prompt_quote"), "code_wrong": ("reqs", "reason", "fix"),
+                "structure_wrong": ("reason", "fix"), "undetermined": ("reason", "assumptions")}
         errs = [f"{verdict} needs {k}" for k in need[verdict] if not v.get(k)]
         errs += [f"requirement not in the SPEC: {r}" for r in v.get("reqs") or [] if r not in known and not str(r).lower().startswith("section ")]
         return errs

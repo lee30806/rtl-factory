@@ -332,6 +332,9 @@ def emit(m: Module, library: dict[str, Module] | None = None) -> Emitted:
                 raise EmitError(f'blocks/{b["id"]}: memory impl {b["impl"]} is emitted after receiving the macro wrapper convention')
             with w.node(f'blocks/{b["id"]}'):
                 w.line(f'  {b["word_type"]} {b["name"]} [{b["depth"]}];', frag=f'blocks/{b["id"]}')
+                if b.get("init"):
+                    w.line(f'  initial for (int rtlf_i = 0; rtlf_i < {b["depth"]}; rtlf_i++) {b["name"]}[rtlf_i] = {b["init"]};',
+                           frag=f'blocks/{b["id"]}')
 
     nets, wires = _instance_nets(m, library) if m.instances else ({}, [])
     for type_, name, cid in wires:

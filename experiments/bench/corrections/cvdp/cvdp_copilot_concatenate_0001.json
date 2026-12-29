@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- All the outputs are synchronous to `i_clk`.",
+   "new": "- All the outputs are synchronous to `i_clk`.\n- `PROCESS` lasts one clock cycle. All outputs, including `o_fsm_status`, `o_ready` and `o_error`, are registers loaded according to the current FSM state, so they show a state one clock cycle after the FSM enters it.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

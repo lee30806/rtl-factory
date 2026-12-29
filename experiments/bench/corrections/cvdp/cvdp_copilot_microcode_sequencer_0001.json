@@ -1,0 +1,39 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "enables the increment operation of `pc_incrementer` submodule of `program_counter` module by 1.",
+   "new": "enables the increment operation of `pc_incrementer` submodule of `program_counter` module by 1. `inc` is asserted for Fetch PC, Fetch R, Fetch D and Fetch R + D (and for PRST), so on each rising edge during these instructions the PC advances by `c_inc_in`; Push PC and Pop PC do not advance it.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "to have effect on addition operation.\n- `rst`",
+   "new": "to have effect on addition operation. `cen` is asserted for Fetch R + D, whose result is `d_in` + auxiliary register + `c_n_in`.\n- `rst`",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "This operation also causes increment of the `stack_pointer` submodule",
+   "new": "This operation also causes increment of the `stack_pointer` submodule. While Push PC is applied, `d_out` shows the PC value being pushed.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- The output latency for PUSH and POP instructions will be 2 and 3 clock cycles, respectively.",
+   "new": "- For PUSH, `d_out` shows the pushed value as soon as the instruction is applied. For POP, the stack RAM has a single registered read: the popped value is on `d_out` after the first rising clock edge that samples the instruction, with no further pipeline registers.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "module and provide it at the D output (`d_out`) of `microcode_sequencer` module.\n\n- `cc_in`",
+   "new": "module and provide it at the D output (`d_out`) of `microcode_sequencer` module. The RAM read address is the current `stack_pointer` value itself; a Pop on an empty stack leaves the pointer at 0 and returns the content of location 0, which PRST does not erase.\n\n- `cc_in`",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

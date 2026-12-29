@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "aes_rcon_testbench.sv",
+   "old": "    stimulus_gen stim1 (\n        .clk(clk),",
+   "new": "    wire #1 stim_clk = clk;  // drive inputs after the active clock edge\n\n    stimulus_gen stim1 (\n        .clk(stim_clk),",
+   "category": "tb_defect",
+   "confidence": "medium"
+  },
+  {
+   "file": "aes_rcon_stimulus_gen.sv",
+   "old": "kld = 1'b0;\n        @(negedge clk);",
+   "new": "kld = 1'b1;\n        @(negedge clk);",
+   "category": "tb_defect",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Counter continues to increment but output remains 0",
+   "new": "Counter continues to increment and output remains 0 while rcnt is 10 to 15; the 4-bit counter then wraps to 0 and the sequence repeats from 0x01000000",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nNote: the behaviour depends only on clk and kld. The port `i` in the module header is not connected and must not be used.\n",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

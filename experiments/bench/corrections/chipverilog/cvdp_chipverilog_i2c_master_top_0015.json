@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "module i2c_master_top (\n    output registration,\n    input SCL,\n    input SDA,\n    output control,\n    output receive,\n    output status,\n    output transmit,\n    output command\n);",
+   "new": "module i2c_master_top (\n    input wb_clk_i,\n    input wb_rst_i,\n    input arst_i,\n    input [2:0] wb_adr_i,\n    input [7:0] wb_dat_i,\n    output reg [7:0] wb_dat_o,\n    input wb_we_i,\n    input wb_stb_i,\n    input wb_cyc_i,\n    output reg wb_ack_o,\n    output reg wb_inta_o,\n    input scl_pad_i,\n    output scl_pad_o,\n    output scl_padoen_o,\n    input sda_pad_i,\n    output sda_pad_o,\n    output sda_padoen_o\n);",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "In the code, the asynchronous reset is normalized into an internal active-low reset signal by rst_i = arst_i ^ ARST_LVL.",
+   "new": "In the code, the asynchronous reset is normalized into an internal active-low reset signal by rst_i = arst_i ^ ARST_LVL. ARST_LVL is a module parameter with default 1'b0, so by default arst_i is active low.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "At the same time, the reserved bits cr[2:1] and the interrupt acknowledge bit cr[0] are also automatically cleared.",
+   "new": "The reserved bits cr[2:1] and the interrupt acknowledge bit cr[0] are cleared on every clock cycle that is not an acknowledged write (whether or not done or i2c_al is asserted). During an acknowledged write cycle to any address, none of the cr bits are auto-cleared; cr only changes if it is the addressed register and the core is enabled.",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

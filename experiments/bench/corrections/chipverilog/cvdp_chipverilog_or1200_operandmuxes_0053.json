@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "`always @(posedge clk or negedge rst)`",
+   "new": "`always @(posedge clk or posedge rst)`",
+   "category": "contradiction",
+   "confidence": "medium"
+  }
+ ]
+}

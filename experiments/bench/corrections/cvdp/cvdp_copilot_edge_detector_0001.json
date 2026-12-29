@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Each detection signal should be asserted for **one clock cycle** when an edge is detected.",
+   "new": "Each detection signal should be asserted for **one clock cycle** when an edge is detected: it goes high right after the first rising clock edge that samples the new level of `i_detection_signal` (registered output, no extra synchronizer stages) and goes low after the next rising edge.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

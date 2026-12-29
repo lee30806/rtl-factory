@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- `fetch_valid_i` (1-bit): Active HIGH Indicates the validity of the fetched instruction.",
+   "new": "- `fetch_valid_i` (1-bit): Active HIGH Indicates the validity of the fetched instruction.\n- `register_addr_i` ([31:0], 32-bit): Register operand input. It does not affect either output.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- `predict_branch_pc_o` ([31:0], 32-bit): Predicted target address for a taken branch or jump instruction",
+   "new": "- `predict_branch_pc_o` ([31:0], 32-bit): Predicted target address for a taken branch or jump instruction. When the instruction is not a branch or jump, or `fetch_valid_i` is low, `predict_branch_pc_o` equals `fetch_pc_i`",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

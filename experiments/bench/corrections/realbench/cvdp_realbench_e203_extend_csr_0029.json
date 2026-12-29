@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "The module is controlled by the macro definition `E203_HAS_CSR_NICE` to enable or disable its functionality.",
+   "new": "The module is always defined and fully functional as described below; it must not be wrapped in an `E203_HAS_CSR_NICE` (or any other) conditional compilation guard, because that macro is not defined in this build.",
+   "category": "contradiction",
+   "confidence": "medium"
+  }
+ ]
+}

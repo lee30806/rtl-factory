@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- `predicted_label` = `4'b0001`",
+   "new": "- `predicted_label` = `4'b0100` (index i refers to reference_data[i*BIT_WIDTH +: BIT_WIDTH] and reference_labels[i*LABEL_WIDTH +: LABEL_WIDTH], so index 0 is the least significant field of each)",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

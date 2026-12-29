@@ -5,6 +5,8 @@ The input is the public NVIDIA CVDP JSONL originals (`build/datasets/CVDP_raw/cv
 - agentic: `prompt`, `context`, `patch` (names of files to produce), `harness` (file map)
 The public release has no reference RTL. Module headers are also rarely in the prompt (2 of 78), so before SPEC writing the HeaderWriter agent writes the header
 from the prompt and provided documents only (`to_spec.ensure_header`). Tests (cocotb) are not used for header writing, per the official setup.
+A testbench shipped inside the problem context is part of the problem: it goes into the prompt as an example, never into the cells or a submission.
+The grading harness is never given to an agent.
 
 Grading runs the official harness (cocotb + Icarus) without Docker: replace the `/code` and `/src` paths of `src/.env` with the grading directory and
 run `src/test_runner.py` with pytest; exit code 0 passes.
@@ -21,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from experiments.bench.common.modules import drop_modules, merge_candidate, module_names, modules_in_files
+from experiments.bench.common.proc import run_group
 from experiments.bench.common.schema import BenchItem, EvalSpec
 
 ROOT = next((d for d in Path(__file__).resolve().parents if (d / "build" / "datasets").exists()), Path(__file__).resolve().parents[3])
@@ -210,6 +213,10 @@ def header_from_prompt(prompt: str, top: str) -> str:
     return ""
 
 
+_TESTBENCH = re.compile(r"(^|/)(verif|tb|testbench)/|(^|/)tb_[^/]*$|_tb\.s?v$|testbench", re.I)
+_EXAMPLE_CHARS = 20000
+
+
 def to_item(rec: dict, src_root: Path) -> BenchItem:
     n = rec if "files" in rec else _norm(rec)
     d = Path(src_root).resolve() / n["id"]
@@ -234,14 +241,17 @@ def to_item(rec: dict, src_root: Path) -> BenchItem:
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text, encoding="utf-8")
 
-    rtl_ctx = [rel for rel in ctx_files if rel.endswith((".v", ".sv", ".svh", ".vh")) and rel not in n["targets"]]
+    # testbenches shipped inside the problem context are examples for the agents, not reusable cells and not part of a submission
+    examples = [rel for rel in ctx_files if rel.endswith((".v", ".sv")) and rel not in n["targets"] and _TESTBENCH.search(rel)]
+    rtl_ctx = [rel for rel in ctx_files
+               if rel.endswith((".v", ".sv", ".svh", ".vh")) and rel not in n["targets"] and rel not in examples]
     target_rtl_ctx = [
         rel for rel in ctx_files
         if rel.endswith((".v", ".sv", ".svh", ".vh")) and rel in n["targets"] and str(ctx_files[rel]).strip()
     ]
     docs = [
         rel for rel in ctx_files
-        if rel not in rtl_ctx and rel not in target_rtl_ctx and rel.lower().endswith(_DOC_SUFFIXES)
+        if rel not in rtl_ctx and rel not in target_rtl_ctx and rel not in examples and rel.lower().endswith(_DOC_SUFFIXES)
     ]
     prompt = n["prompt"].strip()
     for rel in docs:
@@ -250,13 +260,12 @@ def to_item(rec: dict, src_root: Path) -> BenchItem:
         prompt += "\n\n---\n## Provided RTL (reusable cells, do not modify)\n" + "\n".join(f"- `{rel}`" for rel in rtl_ctx) + "\n"
     for rel in target_rtl_ctx:
         prompt += f"\n\n---\n## Existing RTL (to modify or integrate) `{rel}`\n\n```systemverilog\n{ctx_files[rel].strip()}\n```\n"
+    for rel in examples:
+        prompt += f"\n\n---\n## Example testbench shipped with the problem `{rel}`\n\n```systemverilog\n{ctx_files[rel].strip()[:_EXAMPLE_CHARS]}\n```\n"
     if attachments or "![" in prompt:
         from experiments.bench.common.figure_to_nl import inject_figure_descriptions
         prompt, _ = inject_figure_descriptions(prompt, fig_paths=attachments, module_name=top)
     cells = [str(d / rel) for rel in rtl_ctx if rel.endswith((".v", ".sv"))]
-    for rel in target_rtl_ctx:
-        if rel.endswith((".v", ".sv")) and top not in module_names(ctx_files[rel]):
-            cells.append(str(d / rel))
     incs = sorted({str((d / rel).parent) for rel in ctx_files if rel.endswith((".svh", ".vh", ".v", ".sv"))})
     tests = sorted(rel for rel in n["files"] if rel.startswith("src/") and rel.endswith(".py"))
     hdr = header_from_prompt(prompt, top)
@@ -318,6 +327,21 @@ def bundle_used(text: str, files: list[Path], compiled: set[str]) -> str:
             return text
         text += "".join(f"\n\n{provided[n]}" for n in used)
 
+
+_EXCEPTION = re.compile(r"^\s*(?:E\s+)?((?:\w+\.)*[A-Z]\w*(?:Error|Exception): .*)$", re.M)
+_BUILD_ERROR = re.compile(r"^.*:\d+: (?:error|sorry|syntax error).*$", re.M)
+
+
+def diagnose(out: str, logs: list[Path]) -> tuple[str, str]:
+    """Clues for Repair from a failed cocotb run, and the failed stage: failed test names, build errors written to the
+    harness logs, exceptions raised by the test and assertion lines."""
+    fails = sorted(set(re.findall(r"^\s*(?:FAIL|FAILED)\s+(\S+)", out, re.M)))
+    text = "\n".join([out, *(log.read_text(encoding="utf-8", errors="replace") for log in logs)])
+    build = [] if "TESTS=" in text else list(dict.fromkeys(m.strip() for m in _BUILD_ERROR.findall(text)))[:5]
+    raised = [e.strip() for e in dict.fromkeys(_EXCEPTION.findall(out)) if not e.startswith("AssertionError")][:3]
+    asserts = [ln.strip() for ln in out.splitlines() if "AssertionError" in ln or "assert " in ln][:5]
+    diag = (f"failed tests {fails[:5]}. " if fails else "") + " | ".join([*build, *raised, *asserts])
+    return diag, "compile" if build else "sim"
 
 def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int = 1800) -> dict[str, Any]:
     """Put the harness (src/) and provided RTL in the grading directory, merge the candidate into the file to produce, and run the cocotb runner with pytest."""
@@ -382,19 +406,14 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
         return {"ok": False, "kind": "cvdp", "stage": "tool_error", "log_tail": "the harness has no test_runner.py"}
     cmd = [sys.executable, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", str(runner)]
     try:
-        sim = subprocess.run(cmd, cwd=eval_dir / "src", capture_output=True, text=True, timeout=timeout,
-                             env={**os.environ, **env, "PYTHONDONTWRITEBYTECODE": "1"})
+        sim = run_group(cmd, cwd=eval_dir / "src", timeout=timeout, env={**os.environ, **env, "PYTHONDONTWRITEBYTECODE": "1"})
     except subprocess.TimeoutExpired:
         return {"ok": False, "kind": "cvdp", "stage": "sim_timeout", "deduped_modules": dropped, "log_tail": "cocotb run timeout"}
     out = sim.stdout + sim.stderr
     (eval_dir / "sim.log").write_text(out, encoding="utf-8")
     ok = sim.returncode == 0
-    # clues for Repair: names of failed cocotb tests and assertion messages
-    fails = re.findall(r"^\s*(?:FAIL|FAILED)\s+(\S+)", out, re.M)
-    asserts = [ln.strip() for ln in out.splitlines() if "AssertionError" in ln or "assert " in ln][:5]
-    diag = ""
-    if not ok:
-        diag = (f"failed tests {sorted(set(fails))[:5]}. " if fails else "") + (" | ".join(asserts) if asserts else "")
-    return {"ok": ok, "kind": "cvdp", "stage": "sim", "returncode": sim.returncode, "deduped_modules": dropped,
-            "failed_tests": sorted(set(fails)), "diagnosis": diag[:600],
+    fails = sorted(set(re.findall(r"^\s*(?:FAIL|FAILED)\s+(\S+)", out, re.M)))
+    diag, stage = ("", "sim") if ok else diagnose(out, sorted((eval_dir / "src").rglob("*.log")))
+    return {"ok": ok, "kind": "cvdp", "stage": stage, "returncode": sim.returncode, "deduped_modules": dropped,
+            "failed_tests": fails, "diagnosis": diag[:600],
             "log_tail": "" if ok else (diag + "\n" + out[-1200:])[:1500]}

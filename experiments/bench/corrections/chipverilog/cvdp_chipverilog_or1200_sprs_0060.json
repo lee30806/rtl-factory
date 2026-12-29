@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "On reset, sr is initialized to the architecture-defined default value, including the initial supervisor-mode setting and the default exception-prefix configuration.",
+   "new": "On reset, sr[15] is 1, sr[14] takes OR1200_SR_EPH_DEF, sr[0] (supervisor mode) is 1 and every other bit is 0.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- **Reset Signal**: `rst` (Active-High (1 to reset), Asynchronous (`always @(posedge clk or negedge rst)`)).",
+   "new": "- **Reset Signal**: `rst` (Active-High (1 to reset), Asynchronous (`always @(posedge clk or posedge rst)`)).",
+   "category": "contradiction",
+   "confidence": "low"
+  }
+ ]
+}

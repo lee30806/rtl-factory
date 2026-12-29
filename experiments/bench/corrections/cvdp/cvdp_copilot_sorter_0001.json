@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "For this implementation perform (N)*(N-1) passes to sort the array of N elements.",
+   "new": "For this implementation perform (N)*(N-1) adjacent comparisons in total (N passes of N-1 comparisons each, with no early termination) to sort the array of N elements.",
+   "category": "contradiction",
+   "confidence": "low"
+  }
+ ]
+}

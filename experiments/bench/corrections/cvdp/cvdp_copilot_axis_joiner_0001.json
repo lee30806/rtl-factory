@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- A multiplexer (`MUX`) selects the appropriate input data (`tdata`, `tvalid`, `tlast`, `tuser`) based on the current FSM state.",
+   "new": "- A multiplexer (`MUX`) selects the appropriate input data (`tdata`, `tvalid`, `tlast`, `tuser`) based on the current FSM state. While `m_axis_tready` is high the path from the selected input to the `m_axis` outputs is combinational (no output register), and in `STATE_IDLE` the `m_axis` outputs are 0.",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "test_bst_operations.py",
+   "old": "        expected_position = 2**(math.ceil(math.log2(ARRAY_SIZE)) + 1)-1\n        dut.start.value = 1\n",
+   "new": "        expected_position = 2**(math.ceil(math.log2(ARRAY_SIZE)) + 1)-1\n        dut.data_in.value = (1 << (ARRAY_SIZE * DATA_WIDTH)) - 1\n        dut.start.value = 1\n",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nInvalid input data: the construction stage examines the elements in order and reports an invalid element when it reaches it. When the first element is invalid, `operation_invalid` goes high on the second rising clock edge after the edge that samples `start`. At that time every entry of `out_keys` is the invalid key and every entry of `out_left_child` and `out_right_child` is the invalid pointer.\n",
+   "category": "missing",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nStage timing, counted in clock edges from the edge that samples a stage's start to the edge that raises its done, both included: `bst_tree_construct` takes as many edges as the original module spends from IDLE through the COMPLETE state of its build phase; `binary_search_tree_sort` takes as many as the original spends in its sort phase, with the start-sampling edge serving as S_INIT (4*ARRAY_SIZE+3 for a tree that is a single chain). The search and delete stages take the latency of the provided modules. The total latency from `start` to `complete_operation` is the sum of the stage latencies plus the 3 cycles of overhead.\n",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

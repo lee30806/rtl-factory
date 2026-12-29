@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Add output bit_count. This will be used to check the throughput of the module and should be equal to the total valid data bits sent out from this module.",
+   "new": "Add output bit_count. This will be used to check the throughput of the module: it is a register that increases by WIDTH at the same clock edge that samples an input word with valid_in=1 (not when that word later appears on data_out).",
+   "category": "contradiction",
+   "confidence": "low"
+  }
+ ]
+}

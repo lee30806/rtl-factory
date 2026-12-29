@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Active-High (1 to reset), Asynchronous (`always @(posedge clk or negedge rst)`)",
+   "new": "Active-High (1 to reset), Synchronous (`always @(posedge clk)`)",
+   "category": "contradiction",
+   "confidence": "medium"
+  }
+ ]
+}

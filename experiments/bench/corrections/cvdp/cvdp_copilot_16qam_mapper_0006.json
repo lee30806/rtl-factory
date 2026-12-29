@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "The error flag is set to `1` if the absolute difference exceeds a predefined threshold (e.g., `ERROR_THRESHOLD`).",
+   "new": "The error flag is set to `1` if the absolute difference exceeds a predefined threshold. The threshold must be a module parameter named exactly `ERROR_THRESHOLD`.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

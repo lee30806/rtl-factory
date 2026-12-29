@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "When OR1200_RAM_MODELS_VIRTEX is defined, the module instantiates Virtex-specific RAM modules.",
+   "new": "When OR1200_RAM_MODELS_VIRTEX is defined, the module instantiates Virtex-specific RAM modules. These are dtlb_mr_sub (instance dtlb_ram, 14-bit data) and dtlb_tr_sub (instance dtlb_tr_ram, 24-bit data). Each has ports clka, ena, wea, addra[5:0], dina, clkb, addrb[5:0] and doutb; connect clka and clkb to clk, ena and wea to the array's enable and write enable, addra and addrb to tlb_index, dina to the write entry and doutb to the read entry.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

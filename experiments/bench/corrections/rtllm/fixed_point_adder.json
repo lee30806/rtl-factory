@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "testbench.v",
+   "old": "            a = $random % (1 << N);\n            b = $random % (1 << N);",
+   "new": "            a = $random;\n            b = $random;",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "testbench.v",
+   "old": "            if ((a[N-1] == b[N-1]) || (a[N-1] == 0 && b[N-1] == 1 && a[N-2:0] >= b[N-2:0]) || (a[N-1] == 1 && b[N-1] == 0 && a[N-2:0] < b[N-2:0])) begin\n                expected_result = a + b;\n            end\n            else if (a[N-1] == 0 && b[N-1] == 1 && a[N-2:0] < b[N-2:0]) begin\n                expected_result = b - a;\n            end\n            else begin\n                expected_result = a - b;\n            end",
+   "new": "            if (a[N-1] == b[N-1]) begin\n                expected_result[N-2:0] = a[N-2:0] + b[N-2:0];\n                expected_result[N-1] = a[N-1];\n            end\n            else if (a[N-2:0] > b[N-2:0]) begin\n                expected_result[N-2:0] = a[N-2:0] - b[N-2:0];\n                expected_result[N-1] = a[N-1];\n            end\n            else begin\n                expected_result[N-2:0] = b[N-2:0] - a[N-2:0];\n                expected_result[N-1] = (a[N-2:0] == b[N-2:0]) ? 1'b0 : b[N-1];\n            end",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "    - If `a` is greater than `b`, the result is `a - b` and the MSB of the result is set to 0 (positive).\n    - If `b` is greater than `a`, the result is `b - a`. The MSB of the result is set according to whether the result is zero or negative.",
+   "new": "    - The operands are in sign-magnitude form: bit N-1 is the sign and bits N-2:0 are the magnitude; magnitude results are kept to N-1 bits (carry discarded).\n    - If the magnitude of `a` is greater than that of `b`, the result magnitude is |a| - |b| and the sign is the sign of `a`.\n    - Otherwise the result magnitude is |b| - |a| and the sign is the sign of `b`; a zero result has sign 0.",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

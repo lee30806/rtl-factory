@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "| 1110, 0001                   | 111                 |",
+   "new": "| 1110, 0001                   | 111                 |\n| 1000, 0111 (alternate form)  | 111                 |",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "and should decode them as follows.",
+   "new": "and should decode them as follows. When `control_in` is high and `decoder_in` matches none of the listed words, `decoder_out` is 8'h00 and `control_out` is 0.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

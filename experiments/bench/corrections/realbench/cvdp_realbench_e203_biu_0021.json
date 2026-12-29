@@ -1,0 +1,46 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- The IFU initiates a write operation request.",
+   "new": "- (The read/write direction of an IFU request does not affect routing: an IFU write outside the peripheral regions goes to MEM like a read.)",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- The IFU attempts to access a disabled interface.",
+   "new": "- (A disabled peripheral interface is not an error condition: its region is not decoded.)",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- When accessing a disabled interface, the error state is returned through the rsp_err signal of the corresponding interface.",
+   "new": "- When a peripheral interface is disabled its address region is not decoded, and an access to that address is routed to MEM like any other address (no error).",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- For each peripheral area, an independent strobe signal is generated.",
+   "new": "- For each peripheral area, an independent strobe signal is generated: the interface is enabled and the address bits selected by the `E203_<PPI|CLINT|PLIC|FIO>_BASE_REGION` macro equal the same bits of its region_indic.\n    - MEM is the default target: it is selected, if `mem_icb_enable` is high, for every command that selects neither a peripheral nor the IFU error channel.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- The cmd_ready signal of the ifuerr channel is always kept high to ensure that error requests can be immediately accepted.",
+   "new": "- The cmd_ready signal of the ifuerr channel equals its rsp_ready, so an error request is accepted in the cycle its zero-cycle response can be taken.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- The ifuerr_icb_cmd_ready is kept high.",
+   "new": "- The ifuerr_icb_cmd_ready follows ifuerr_icb_rsp_ready.",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

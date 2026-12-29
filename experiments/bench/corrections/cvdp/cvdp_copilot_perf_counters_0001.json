@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- Once the software reads the value, the counter resets to zero in the next cycle.",
+   "new": "- Once the software reads the value, the counter resets in the next cycle: it restarts from the value of `cpu_trig_i` in the read cycle (1 if a trigger arrives in that cycle, otherwise 0), so no event is lost.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- The counter's value should only be readable via a software request (`sw_req_i`). If there is no read request, the output should remain zero.",
+   "new": "- The counter's value should only be readable via a software request (`sw_req_i`). `p_count_o` is combinational: it equals the current counter value in the same cycle that `sw_req_i` is high and is zero whenever `sw_req_i` is low.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- The counter width should be parameterizable.",
+   "new": "- The counter width is set by the parameter `CNT_W`, with a default of 8.",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "// asserted if latency ≠ 20 cycles",
+   "new": "// asserted if latency ≠ 21 cycles (stays low in normal operation)",
+   "category": "contradiction",
+   "confidence": "medium"
+  }
+ ]
+}

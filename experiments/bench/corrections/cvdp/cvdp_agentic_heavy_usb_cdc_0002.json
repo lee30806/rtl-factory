@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "* `dp_up_o`: 1.5k&Omega; D+ pullup enable",
+   "new": "* `dp_pu_o`: 1.5k&Omega; D+ pullup enable",
+   "category": "contradiction",
+   "confidence": "low"
+  }
+ ]
+}

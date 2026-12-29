@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nThe monitor's five counters must be exposed by `cv32e40p_load_store_unit` as new 16-bit output ports with the same names: `store_count`, `load_count`, `misaligned_count`, `atomic_count` and `stall_count`, in addition to its existing ports.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nThe design is simulated with Icarus Verilog, which does not support the concurrent assertions (`property` / `assert property`) at the end of the existing module; leave them out of the modified file.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

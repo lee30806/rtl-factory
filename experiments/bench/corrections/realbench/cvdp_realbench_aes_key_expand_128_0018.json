@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "aes_key_expand_128_testbench.sv",
+   "old": "    stimulus_gen stim1 (\n        .clk(clk),",
+   "new": "    wire #1 stim_clk = clk;  // drive inputs after the active clock edge\n\n    stimulus_gen stim1 (\n        .clk(stim_clk),",
+   "category": "tb_defect",
+   "confidence": "medium"
+  },
+  {
+   "file": "aes_key_expand_128_stimulus_gen.sv",
+   "old": "kld = 1'bx;\n        key = 'x;",
+   "new": "kld = 1'b1;\n        key = '0;",
+   "category": "tb_defect",
+   "confidence": "medium"
+  }
+ ]
+}

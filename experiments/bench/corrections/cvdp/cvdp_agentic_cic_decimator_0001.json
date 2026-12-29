@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- **rate:** A control signal (bit-width derived from `RMAX`)",
+   "new": "- **rate:** A control signal (width `$clog2(RMAX+1)` bits, so that it can hold the value `RMAX` itself)",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- **Payload**: Two 16-bit integers (`num1`, `num2`), an 8-bit opcode, and an 8-bit checksum.",
+   "new": "- **Payload**: Two 16-bit integers (`num1`, `num2`), an 8-bit opcode, and an 8-bit checksum. All 16-bit fields, in both received and transmitted packets, are sent most significant byte first.",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Parallel input data for the **first row only**, one value per column.",
+   "new": "Parallel input data for the **first row only**, one value per column. Column 0 occupies the most significant `NBW_STR` bits of `i_data` and column `NS_COLS - 1` the least significant bits.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

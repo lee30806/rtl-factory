@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "  output        m0_read  ,",
+   "new": "  output        m0_ready ,",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "  output        m1_read  ,",
+   "new": "  output        m1_ready ,",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "  input         s_read   ,",
+   "new": "  input         s_ready  ,",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

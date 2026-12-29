@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "    pic_ints_i[ppic_ints-1:0]: External interrupt vector delivered to the programmable interrupt controller.",
+   "new": "    pic_ints_i[ppic_ints-1:0]: External interrupt vector delivered to the programmable interrupt controller. ppic_ints is a parameter of or1200_top equal to `OR1200_PIC_INTS.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "The following pre-verified submodule cells are available in your workspace under `rtl/cells/` and will be compiled together with your top module:",
+   "new": "The port widths in the interface listings below are placeholders; take the true widths from the cell files. The following pre-verified submodule cells are available in your workspace under `rtl/cells/` and will be compiled together with your top module:",
+   "category": "contradiction",
+   "confidence": "medium"
+  }
+ ]
+}

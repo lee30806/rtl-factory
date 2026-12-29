@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Active-High (1 to reset), Asynchronous (`always @(posedge clk or negedge rst)`)",
+   "new": "Active-High (1 to reset), Synchronous (`always @(posedge clk)`)",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "the module constructs a quiet NaN using the exponent field set to all ones and a quiet NaN pattern derived from operand A.",
+   "new": "the module constructs a NaN with the exponent field all ones, fraction bits [51:50] = 2'b01 (bit 51 is 0) and fraction bits [49:0] copied from operand A.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\nRegister stages (every name below is a register updated when enable is 1; each uses the previous-cycle value of the registers it reads): (1) operand zero/NaN/infinity flags, operation flags, rounding-mode flags and the in_except-is-zero flag; (2) NaN_input, SNaN_input, the operand-A-is-NaN flag, the divide and 0*infinity case flags, mul_inf (which also reads the registered 0*infinity flag), div_inf, add_inf, sub_inf, addsub_inf_invalid and the multiply/divide underflow flags; (3) addsub_inf (infinity add/sub and not invalid), underflow trigger, invalid trigger. Then: out_inf_trigger from addsub_inf, mul_inf, div_inf, divide-by-zero and exponent_in > 2046; positive/negative infinity flags from out_inf_trigger and in_except[63]; the round-down trigger from those flags, out_inf_trigger and the rounding flags; a registered maximum-finite magnitude; a registered infinity-or-maximum magnitude selected by the round-down trigger; overflow and inexact triggers from out_inf_trigger, underflow trigger, mantissa_in and NaN_input; the exception trigger from the four registered flag triggers; the enable trigger from the exception trigger, out_inf_trigger and NaN_input; the NaN-output trigger from NaN_input and the invalid trigger; a generated-NaN select (invalid trigger and not SNaN_input); two NaN payload registers (first the operand payload chosen from the current opa/opb, then the choice between it and the generated NaN); three result registers in series (underflow selection, then infinity selection, then NaN selection, each taking sign from the current in_except[63]). Finally ex_enable, the five flags and out are registered from the enable trigger, the triggers and the third result register.\n",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

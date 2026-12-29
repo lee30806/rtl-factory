@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "After the write address handshake, the master asserts `axi_wvalid` with valid data, and the slave responds with `axi_wready` when ready to accept the data.",
+   "new": "The master presents `axi_awvalid` and `axi_wvalid` together, and the slave asserts `axi_awready` and `axi_wready` in the same clock cycle to accept address and data at once.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "test_precision_counter_axi.py",
+   "old": "    dut.axi_rready.value = 1\n\n    while not dut.axi_arready.value:\n        await RisingEdge(dut.axi_aclk)\n\n    await RisingEdge(dut.axi_aclk)\n    await RisingEdge(dut.axi_aclk)\n\n    dut.axi_arvalid.value = 0\n\n    while not dut.axi_rvalid.value:\n        await RisingEdge(dut.axi_aclk)\n\n    await RisingEdge(dut.axi_aclk)\n    dut.axi_rready.value = 0\n",
+   "new": "    dut.axi_rready.value = 0\n\n    await RisingEdge(dut.axi_aclk)\n    while not dut.axi_arready.value:\n        await RisingEdge(dut.axi_aclk)\n\n    dut.axi_arvalid.value = 0\n    dut.axi_rready.value = 1\n\n    await RisingEdge(dut.axi_aclk)\n    while not dut.axi_rvalid.value:\n        await RisingEdge(dut.axi_aclk)\n\n    dut.axi_rready.value = 0\n",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "### Functional Description\n",
+   "new": "### Functional Description\n\nAll registers are `C_S_AXI_DATA_WIDTH` bits wide (the 32 in the register map applies to the default width).\n",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Increments by `1` every clock cycle when the counter is finished (`slv_reg_v == 0`).",
+   "new": "Increments by `1` every clock cycle while the counter is started (`slv_reg_ctl[0] == 1`) and finished (`slv_reg_v == 0`); it holds while the counter is stopped.",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

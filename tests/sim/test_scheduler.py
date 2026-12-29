@@ -454,11 +454,49 @@ def test_external_failure_judged_code_wrong_returns_to_repair(tmp_path):
     assert rep["candidates"]["axis_adapter_core/c0"]["repairs"] == 1   # the request itself is not counted
 
 
+def test_judge_sees_the_block_top_and_the_ruling_is_kept(tmp_path):
+    run, rep = _external_run(tmp_path, {"verdict": "structure_wrong", "reason": "the child lacks a port", "fix": "add the port"})
+    assert "INTERFACE_CHANGE" in [r["code"] for r in rep["review"]]
+    judge_dir = next((run / "work").glob("arbiter__judge*"))
+    assert json.loads((judge_dir / "block.json").read_text())["top"] == "axis_adapter"
+    assert json.loads((run / "judgments.json").read_text())[0]["verdict"] == "structure_wrong"
+
+
+def test_feedback_of_a_previous_round_reaches_architect_and_author(tmp_path):
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "feedback.json").write_text('{"failures": ["f"], "judgments": []}')
+    Run(run, SPEC, _roles(tmp_path, _files(tmp_path)), isolate=False).execute()
+    for name in ("architect", "author__axis_adapter_core__c0"):
+        assert (run / "work" / name / "feedback.json").exists(), name
+
+
 def test_external_failure_judged_spec_wrong_stops_for_spec_revision(tmp_path):
     _, rep = _external_run(tmp_path, {"verdict": "spec_wrong", "reqs": ["ADP-01"], "reason": "the prompt says otherwise", "prompt_quote": "little end first"})
     codes = [r["code"] for r in rep["review"]]
     assert rep["status"] == "failed" and "JUDGMENT" in codes and "INTERFACE_CHANGE" in codes
     assert _calls(tmp_path).count("Repair") == 1 and "Repair|__r1" not in _calls(tmp_path)
+
+
+def test_lint_only_failure_does_not_end_in_an_interface_change_at_once(tmp_path):
+    """No testbench ran: the first interface change request of a lint failure is sent back to Repair as a code fix."""
+    files = _files(tmp_path)
+    core = json.loads(files["Author"]["out/axis_adapter_core.ir.json"])
+    block = next(b for b in core["blocks"] if b["kind"] == "comb")
+    good = block["body"]
+    # an operand width mismatch: accepted by the Validator, reported by the Verilator lint of the fragment
+    block["body"] = good + f"\nif ({block['reads'][0]} == 40'd0) begin end"
+    files["Author"]["out/axis_adapter_core.ir.json"] = json.dumps(core)
+    files["Repair|__r1"] = {"out/patches.json": json.dumps([{"op": "set", "target": f"blocks/{block['id']}", "field": "body", "value": good}])}
+    files["Repair"] = {"out/patches.json": json.dumps([{"op": "request_interface_change", "reason": "lint"}])}
+    roles = _roles(tmp_path, files)
+    roles.counts["author"] = 1
+    run = tmp_path / "run"
+    rep = Run(run, SPEC, roles, isolate=False, external_tb=lambda *a: {"ok": True}, co_verify=False).execute()
+    assert rep["status"] == "pass", json.dumps(rep, ensure_ascii=False)[:2000]
+    assert "INTERFACE_CHANGE" not in [r["code"] for r in rep["review"]]
+    given = json.loads((run / "work" / "repair__axis_adapter_core__c0__r1" / "failure.json").read_text())
+    assert "lint-only" in given["judgment"]["fix"]
 
 
 def _files_interface_change(tmp_path, verdict):
@@ -778,3 +816,52 @@ def test_comb_block_top_python_fragment_candidate(tmp_path):
     eq = list((tmp_path / "run" / "verify").glob("*_c1_*/pyequiv_add8_core/pyequiv_result.json"))
     assert eq and json.loads(eq[0].read_text())["ok"]
     assert not any(r["code"] in ("CANDIDATE_DIFF", "PY_EQUIV") for r in rep["review"])
+
+
+def test_a_repair_that_makes_grading_worse_is_undone(tmp_path):
+    """Mismatch counts 14 → 1908 → pass: the second Repair starts from the code that had 14."""
+    files = _files(tmp_path)
+    core = json.loads(files["Author"]["out/axis_adapter_core.ir.json"])
+    block = next(b for b in core["blocks"] if b["kind"] == "comb")
+    for r, tail in (("|__r1", "// two"), ("", "// one")):   # the fake agent takes the first key that matches
+        files[f"Repair{r}"] = {"out/patches.json": json.dumps([{"op": "set", "target": f"blocks/{block['id']}", "field": "body",
+                                                                "value": block["body"] + "\n" + tail}])}
+    counts = [14, 1908, 14]
+
+    def external_tb(sv_files, top, eval_dir):
+        if not counts:
+            return {"ok": True}
+        return {"ok": False, "stage": "sim", "log_tail": "wrong outputs", "mismatches": [{"output": "q", "mismatches": counts.pop(0)}]}
+
+    roles = _roles(tmp_path, files)
+    roles.counts["author"] = 1
+    run = tmp_path / "run"
+    rep = Run(run, SPEC, roles, isolate=False, external_tb=external_tb, co_verify=False).execute()
+    assert "REVERTED" in [r["code"] for r in rep["review"]], json.dumps(rep, ensure_ascii=False)[:2000]
+    second = json.loads((run / "work" / "repair__axis_adapter_core__c0__r1" / "ir.json").read_text())
+    assert "// one" not in json.dumps(second)
+
+
+def test_the_same_grading_failure_twice_asks_for_a_ruling(tmp_path):
+    """A Repair that changes nothing at grading: the next one gets the judge's ruling."""
+    files = _files(tmp_path)
+    core = json.loads(files["Author"]["out/axis_adapter_core.ir.json"])
+    block = next(b for b in core["blocks"] if b["kind"] == "comb")
+    for r, tail in (("|__r1", "// two"), ("", "// one")):   # the fake agent takes the first key that matches
+        files[f"Repair{r}"] = {"out/patches.json": json.dumps([{"op": "set", "target": f"blocks/{block['id']}", "field": "body",
+                                                                "value": block["body"] + "\n" + tail}])}
+    files["Arbiter|judge"] = {"out/judgment.json": json.dumps({"verdict": "code_wrong", "reqs": ["ADP-01"], "reason": "r", "fix": "count beats"})}
+    seen = []
+
+    def external_tb(sv_files, top, eval_dir):
+        seen.append(top)
+        return {"ok": True} if len(seen) > 2 else {"ok": False, "stage": "sim", "log_tail": "check 1: expected 1 actual 0"}
+
+    roles = _roles(tmp_path, files)
+    roles.counts["author"] = 1
+    run = tmp_path / "run"
+    rep = Run(run, SPEC, roles, isolate=False, external_tb=external_tb, co_verify=False).execute()
+    assert rep["status"] == "pass", json.dumps(rep, ensure_ascii=False)[:2000]
+    given = json.loads((run / "work" / "repair__axis_adapter_core__c0__r1" / "failure.json").read_text())
+    assert given["judgment"]["fix"] == "count beats"
+    assert "judgment" not in json.loads((run / "work" / "repair__axis_adapter_core__c0__r0" / "failure.json").read_text())

@@ -1,0 +1,88 @@
+{
+ "edits": [
+  {
+   "file": "e203_exu_alu_dpath_stimulus_gen.sv",
+   "old": "agu_req_alu = 1;\n\t\tagu_req_alu_swap = 1;",
+   "new": "base_all_low();\n\t\tagu_req_alu = 1;\n\t\tagu_req_alu_swap = 1;",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "e203_exu_alu_dpath_stimulus_gen.sv",
+   "old": "agu_req_alu = 1;\n\t\tagu_req_alu_add = 1;",
+   "new": "base_all_low();\n\t\tagu_req_alu = 1;\n\t\tagu_req_alu_add = 1;",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "e203_exu_alu_dpath_stimulus_gen.sv",
+   "old": "agu_req_alu = 1;\n\t\tagu_req_alu_and = 1;",
+   "new": "base_all_low();\n\t\tagu_req_alu = 1;\n\t\tagu_req_alu_and = 1;",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "e203_exu_alu_dpath_stimulus_gen.sv",
+   "old": "agu_req_alu = 1;\n\t\tagu_req_alu_or = 1;",
+   "new": "base_all_low();\n\t\tagu_req_alu = 1;\n\t\tagu_req_alu_or = 1;",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "e203_exu_alu_dpath_stimulus_gen.sv",
+   "old": "agu_req_alu = 1;\n\t\tagu_req_alu_xor = 1;",
+   "new": "base_all_low();\n\t\tagu_req_alu = 1;\n\t\tagu_req_alu_xor = 1;",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "e203_exu_alu_dpath_stimulus_gen.sv",
+   "old": "agu_req_alu = 1;\n\t\tagu_req_alu_max = 1;",
+   "new": "base_all_low();\n\t\tagu_req_alu = 1;\n\t\tagu_req_alu_max = 1;",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "e203_exu_alu_dpath_stimulus_gen.sv",
+   "old": "agu_req_alu = 1;\n\t\tagu_req_alu_min = 1;",
+   "new": "base_all_low();\n\t\tagu_req_alu = 1;\n\t\tagu_req_alu_min = 1;",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "e203_exu_alu_dpath_stimulus_gen.sv",
+   "old": "agu_req_alu = 1;\n\t\tagu_req_alu_maxu = 1;",
+   "new": "base_all_low();\n\t\tagu_req_alu = 1;\n\t\tagu_req_alu_maxu = 1;",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "e203_exu_alu_dpath_stimulus_gen.sv",
+   "old": "agu_req_alu = 1;\n\t\tagu_req_alu_minu = 1;",
+   "new": "base_all_low();\n\t\tagu_req_alu = 1;\n\t\tagu_req_alu_minu = 1;",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "## Function Description\n",
+   "new": "## Function Description\n\nThe result outputs are not gated by their requester: `alu_req_alu_res`, `agu_req_alu_res` and `bjp_req_alu_add_res` always carry the same shared datapath result, and `muldiv_req_alu_res` always carries the output of the shared `E203_ALU_ADDER_WIDTH`-bit adder, whichever unit is using it. For ALU/BJP/AGU operations the adder operands are sign-extended (zero-extended for the unsigned operations); the adder is used by add, by sub, and (subtracting) by slt, sltu, the lt/gt comparisons and max/min, and its output is zero when no operation uses it.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- Other Operations: slt,sltu,lui",
+   "new": "- Other Operations: slt,sltu,lui (lui returns op2 unchanged; the immediate is already in position)",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- Two shared buffers (`sbf_0` and `sbf_1`) are used to store intermediate results for AGU and MULDIV operations.",
+   "new": "- Two shared buffers (`sbf_0` and `sbf_1`) are used to store intermediate results for AGU and MULDIV operations. When `muldiv_req_alu` is 1 the muldiv enable/next signals write them, otherwise the AGU ones do (agu_req_alu is not needed; AGU data is zero-extended to 33 bits). The `*_r` outputs always show the buffer contents (AGU: low 32 bits).",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

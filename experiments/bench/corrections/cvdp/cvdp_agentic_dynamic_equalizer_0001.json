@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "to be used in the next cycle.",
+   "new": "to be used in the next cycle. On each rising clock edge the input sample is registered into tap 0 of the delay line; `data_out_real` and `data_out_imag` are combinational functions of the delay line and the current coefficients, with no additional output register.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "effectively dividing it by two for each shift.",
+   "new": "effectively dividing it by two for each shift. The shift by `MU` is applied to the error value before it is multiplied by the data, and it rounds toward zero (a negative error gives the negated result of the positive one), so an error whose magnitude is below 2^MU LSBs leaves the coefficients unchanged.",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

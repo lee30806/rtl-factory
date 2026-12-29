@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "   - Record the currently processing request source through a state machine.\n   - When a new request intervenes, wait for the completion of the current request before switching.",
+   "new": "   - This level is purely combinational fixed priority: the first-level (LSU/external) request always wins over the IFU, with no state and no waiting.\n   - ifu2itcm_icb_cmd_ready is the SRAM controller's ready AND NOT the first-level output valid; the first-level output's ready is the SRAM controller's ready.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "1. Error detection:\n   - Capture cases of non-aligned address access.\n   - Monitor whether the access address exceeds the range.\n   - Check for violations of the handshake protocol.\n   - Record the specific cause of the error.\n\n2. Error response generation:\n   - Set the rsp_err signal according to the error type.\n   - Return the error status through the current response channel.\n   - Automatically reset the relevant control state after an error occurs.\n   - Prepare to receive the next access request.",
+   "new": "No errors are detected: the response error fed to the IFU port and to the arbiter is constant 0, so all rsp_err outputs are 0.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| itcm_active | Output | 1 | ITCM active status |",
+   "new": "| itcm_active | Output | 1 | OR of the IFU, LSU and external cmd_valid inputs and the SRAM controller's sram_ctrl_active |",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "3. Data selection process:",
+   "new": "3. Data selection process:\n   - A source is selected only while its valid is high; when neither is selected, the command address, read, wdata, wmask and the IFU flag given to the SRAM controller are all 0.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

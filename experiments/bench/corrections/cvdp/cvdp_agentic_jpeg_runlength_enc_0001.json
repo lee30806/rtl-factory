@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "test_jpeg_runlength_enc.py",
+   "old": "async def verify_output(dut, expected, test_case, cycle):\n    \"\"\"Verify DUT output against expected values\"\"\"\n    if dut.douten_out.value == 1:\n        actual = (\n            int(dut.rlen_out.value),\n            int(dut.size_out.value),\n            int(dut.amp_out.value.signed_integer),\n            bool(dut.bstart_out.value)\n        )\n        \n        print(f\"\\n[TEST {test_case}.{cycle}] OUTPUT COMPARISON:\")\n        print(\"=\"*50)\n        print(f\"[ACTUAL]   rlen={actual[0]}, size={actual[1]}, amp={actual[2]}, bstart={actual[3]}\")\n        print(f\"[EXPECTED] rlen={expected[0]}, size={expected[1]}, amp={expected[2]}, bstart={expected[3]}\")\n        print(\"=\"*50)\n        \n        assert actual == expected, f\"Test {test_case}.{cycle} failed: Expected {expected}, got {actual}\"\n        return True\n    return False\n\n",
+   "new": "expected_queue = []\n\nasync def monitor_output(dut):\n    \"\"\"Compare every valid DUT output, in order, with the next expected entry\"\"\"\n    while True:\n        await RisingEdge(dut.clk_in)\n        if dut.douten_out.value == 1:\n            actual = (\n                int(dut.rlen_out.value),\n                int(dut.size_out.value),\n                int(dut.amp_out.value.to_signed()),\n                bool(dut.bstart_out.value)\n            )\n            assert expected_queue, f\"Unexpected output {actual}\"\n            expected = expected_queue.pop(0)\n            assert actual == expected, f\"Expected {expected}, got {actual}\"\n\nasync def verify_output(dut, expected, test_case, cycle):\n    \"\"\"Queue the expected output; outputs appear after the pipeline latency\"\"\"\n    eob = expected == (0, 0, 0, False)\n    if eob:\n        # zero runs that end in EOB are not reported\n        while expected_queue and expected_queue[-1] == (15, 0, 0, False):\n            expected_queue.pop()\n    expected_queue.append(expected)\n    if eob:\n        for _ in range(10):\n            await RisingEdge(dut.clk_in)\n        assert not expected_queue, f\"Test {test_case}.{cycle}: missing outputs {expected_queue}\"\n    return False\n\n",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "test_jpeg_runlength_enc.py",
+   "old": "    print(\"\\n[TB] DUT initialized\\n\")\n",
+   "new": "    print(\"\\n[TB] DUT initialized\\n\")\n    expected_queue.clear()\n    cocotb.start_soon(monitor_output(dut))\n",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "The coefficient is also amplitude-adjusted to match JPEG encoding conventions, preserving the sign and offsetting the value as required.",
+   "new": "`amp_out` carries the coefficient unchanged as a 12-bit two's-complement value (no offset is applied to negative values), for DC and AC terms alike.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "If 15 consecutive zeros are encountered, the module emits a special run-length code and resets the count.",
+   "new": "If 16 consecutive zeros are encountered, the module emits the special code (run-length 15, size 0) and resets the count.",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

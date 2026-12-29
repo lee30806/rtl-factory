@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "The `rst_n` signal is used to reset the internal state of the OITF, including the `dis_ptr`, `ret_ptr`, and all FIFO entries.",
+   "new": "The `rst_n` signal asynchronously resets `dis_ptr`, `ret_ptr`, their wrap flags and the valid bit of every entry. The stored fields of the entries (`rdidx`, `pc`, `rdwen`, `rdfpu`) are not reset; they change only when an entry is allocated, so `ret_rdidx`, `ret_pc`, `ret_rdwen` and `ret_rdfpu` keep showing the old contents after reset.",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

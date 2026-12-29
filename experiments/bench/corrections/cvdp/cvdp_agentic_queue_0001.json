@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- **DBITS:**  \n  Configurable number of data bits per entry.",
+   "new": "- **DBITS:**  \n  Configurable number of data bits per entry.\n\n- **Default values:**  \n  `DEPTH` defaults to 4 and `DBITS` defaults to 32.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "  - `full_o` is asserted when the queue reaches its full capacity as defined by the internal threshold.",
+   "new": "  - `full_o` is asserted when the queue reaches its full capacity as defined by the internal threshold: it is asserted once `queue_wadr` is `DEPTH-1` or more. Whatever the threshold parameters are, `almost_full_o` is asserted whenever `full_o` is, and `almost_empty_o` whenever `empty_o` is.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

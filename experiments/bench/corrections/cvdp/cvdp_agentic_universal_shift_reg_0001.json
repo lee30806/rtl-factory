@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- `serial_in`  : Single-bit input used during Shift and Rotate operations as the bit entering the register.",
+   "new": "- `serial_in`  : Single-bit input used during Shift operations as the bit entering the register. Rotate operations ignore it.",
+   "category": "contradiction",
+   "confidence": "low"
+  }
+ ]
+}

@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "## Internal Architecture",
+   "new": "## Internal Architecture\n\nThe register state is held in internal signals named `count`, `match_value`, `reload_value`, `enable`, `interval_mode` and `interrupt_enable`.",
+   "category": "missing",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- In **interval mode**, counter reloads and continues counting after match.",
+   "new": "- In **interval mode**, counter reloads and continues counting after match. The reload takes the place of the increment at the next prescaler pulse, so `count` holds `match_value` for one prescaler period.\n- `count` updates on the same clock edge that completes each group of `prescaler + 1` enabled clock cycles (the prescaler pulse is not registered).",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Interrupt status; write to clear                   |",
+   "new": "Interrupt status (bit 0); stays set until any write to this address, whatever the data, clears it and `interrupt` |",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

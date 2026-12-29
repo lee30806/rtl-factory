@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nlsu_op load codes (macros in or1200_defines.v): OR1200_LSUOP_LBZ = 4'b0010, OR1200_LSUOP_LBS = 4'b0011, OR1200_LSUOP_LHZ = 4'b0100, OR1200_LSUOP_LHS = 4'b0101, OR1200_LSUOP_LWZ = 4'b0110, OR1200_LSUOP_LWS = 4'b0111.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\nThe output is defined for every input combination: memdata is first shifted left by 8*addr bits with zero fill, a byte load uses bits [31:24] and a halfword load bits [31:16] of that shifted word (also at offsets 1 and 3), and every other lsu_op code, including word loads at any offset, outputs the shifted word unchanged.\n",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

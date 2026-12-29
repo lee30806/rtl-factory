@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- **`s_axis_ready`** (1-bit): Indicates that the slave can accept a transfer in the current cycle.",
+   "new": "- **`s_axis_ready`** (1-bit): Indicates that the slave can accept a transfer in the current cycle. It is combinationally equal to `m_axis_ready`. The single output register stage loads `s_axis_valid` and the formatted `s_axis_data` on every rising clock edge out of reset, whether or not `s_axis_ready` is high.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "After each counter wraps to 0, its corresponding divider output starts a new high interval on that clock edge sequence.",
+   "new": "Each divider output is a register updated on its own clock edge from the counter value held before that edge (high when that value is less than NUM_DIV/2), so a new high interval starts on the edge after its counter wraps to 0.",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

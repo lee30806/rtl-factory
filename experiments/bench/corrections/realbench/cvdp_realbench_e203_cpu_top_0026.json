@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- Through dedicated signals (such as `enable` and `region_indic`), specify whether each peripheral is enabled and its address range.",
+   "new": "- Through dedicated signals (such as `enable` and `region_indic`), specify whether each peripheral is enabled and its address range.\n- These signals are not ports of e203_cpu_top; they are tied off inside it. Each interface whose `E203_HAS_<PPI|PLIC|CLINT|FIO|MEM_ITF>` macro is defined has its enable tied to 1 (otherwise 0); each peripheral region_indic is tied to its `E203_<PPI|PLIC|CLINT|FIO>_ADDR_BASE` macro; all *_icb_rsp_excl_ok inputs of the core are tied to 0.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

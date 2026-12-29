@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "1. **`axi_rdata`** (32 bits): Data bus for AXI-Lite read operations.",
+   "new": "1. **`axi_rdata`** (32 bits): Data bus for AXI-Lite read operations. It is combinational: it always shows the current value of the register selected by `axi_addr`, without a clock of delay and independent of `axi_read_en`.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

@@ -1,0 +1,102 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "“01” Start Read block, “10” Start Write block",
+   "new": "“01” enter WRITE_DAT (drive a data block onto DAT), “10” enter READ_WAIT (receive a data block from DAT)",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `IDLE`            | `start_dat` asserted                               | `WRITE_DAT`    | Start writing data to the SD bus.                                               |",
+   "new": "| `IDLE`            | `start_dat == 2'b01`                               | `WRITE_DAT`    | Start writing data to the SD bus.                                               |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `IDLE`            | `cmd_mode` asserted                               | `READ_WAIT`    | Enter read wait state to receive data from the SD bus.                          |",
+   "new": "| `IDLE`            | `start_dat == 2'b10`                              | `READ_WAIT`    | Enter read wait state to receive data from the SD bus.                          |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `WRITE_DAT`       | `transf_cnt == SD_BUS_W`                           | `WRITE_CRC`    | All data transferred, transition to CRC generation.                             |",
+   "new": "| `WRITE_DAT`       | `transf_cnt >= BIT_BLOCK` (else `start_dat == 2'b11`: to `IDLE`) | `WRITE_CRC` | All data transferred, transition to CRC response; `start_dat == 2'b11` aborts to `IDLE`. |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `WRITE_BUSY`      | `busy_int == 0`                                    | `IDLE`         | Data transmission complete, return to idle.                                     |",
+   "new": "| `WRITE_BUSY`      | `busy_int == 1` and `ack_transfer_int == 1`        | `IDLE`         | Data transmission complete and acknowledged, return to idle.                    |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `READ_DAT`        | `transf_cnt == SD_BUS_W`                           | `IDLE`         | All data read, return to idle.                                                  |",
+   "new": "| `READ_DAT`        | `ack_transfer_int == 1` or `start_dat == 2'b11`    | `IDLE`         | Acknowledged or stopped, return to idle.                                        |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `READ_WAIT`       | `DAT_dat_i[0] == 1` (No start bit detected)        | `IDLE`         | No start bit detected within timeout, return to idle.                           |",
+   "new": "| `READ_WAIT`       | (no timeout)                                       | `READ_WAIT`    | READ_WAIT is left only when `q_start_bit == 0` (or by reset); `start_dat` and `DAT_dat_i[0] == 1` do not return it to `IDLE`. |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Waits for start bit (`DAT_dat_i == 4'b0000`, `q_start_bit == 0`).",
+   "new": "Waits for start bit (`DAT_dat_i[0] == 0`, giving `q_start_bit == 0`).",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- This block contains the logic that generates output signals (`DAT_oe_o`, `DAT_dat_o`, `rd`, `we`, etc.) and controls data transfer to and from the SD bus.",
+   "new": "- This block contains the logic that generates output signals (`DAT_oe_o`, `DAT_dat_o`, `rd`, `we`, etc.) and controls data transfer to and from the SD bus. All FSM_OUT registers are updated on the falling edge of `sd_clk` (with asynchronous reset); FSM_SEQ, ACK_SYNC and START_SYNC use the rising edge.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "    Reset the CRC and pause it. Reset counters that been used previously.",
+   "new": "    Reset the CRC and pause it. Reset counters that been used previously. In IDLE: DAT_oe_o=0, DAT_dat_o=4'b1111, rd=0, we=0, busy_n=1, transf_cnt=0, crc_c=16, crc_status=7, crc_s=0 and the buffer pointers are 0; transm_complete, crc_ok and data_out keep their values.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "     9. End with stop bit",
+   "new": "     9. End with stop bit\n\n     Timing by the value of transf_cnt at the clock edge (transf_cnt increments every WRITE_DAT cycle): when it is 0, or whenever in_buff_ptr differs from out_buff_ptr, rd is pulsed, data_in is stored into write_buf_<in_buff_ptr> and in_buff_ptr toggles; at 1 the start bit is driven and the first nibble is loaded into last_din/crc_in; from 2 to BIT_BLOCK-CRC_OFF inclusive DAT_dat_o outputs last_din (crc_en is dropped at the last of these); the next 16 cycles output the CRC bits, MSB first; at BIT_BLOCK-2 DAT_dat_o=4'b1111 (stop bit) with DAT_oe_o=1; afterwards DAT_oe_o=0. busy_n=0, transm_complete=0 and crc_ok=0 throughout WRITE_DAT.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "    Prepare for data reception, enable crc units, disable output enable, and set up internal control register.",
+   "new": "    Prepare for data reception, enable crc units, disable output enable, and set up internal control register: crc_rst=0, crc_en=1, crc_in=0, crc_c=15, busy_n=0, transm_complete=0.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "     3. Repeat 1-2 until 512 bytes been received",
+   "new": "     3. Repeat 1-2 until 512 bytes been received (while transf_cnt < BIT_BLOCK_REC: we=1 and crc_ok=1). we is not cleared in the cycle where transf_cnt == BIT_BLOCK_REC; it is cleared from the following cycle, so it is high one cycle longer than the data.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "(note: in simulation mode, CRC checking is bypassed)",
+   "new": "(note: in simulation mode, selected by the `SIM` macro of sd_defines.v which is defined for this design, CRC checking is bypassed: crc_ok stays 1 during the CRC bits)",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

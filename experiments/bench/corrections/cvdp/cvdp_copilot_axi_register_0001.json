@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Returns the status of **`done_i`** (e.g., `1` if the hardware task is done, `0` otherwise).",
+   "new": "Returns the done status bit: it is set when `done_i` is sampled high on a clock edge and stays set after `done_i` returns low, until a write of 1 to the Done register clears it (`1` if the hardware task is done, `0` otherwise).",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nWrite timing: when the module is idle and `awvalid_i` and `wvalid_i` are asserted together, the address is accepted on the first rising edge and the data is accepted and the register updated no later than the second rising edge; the master may drop both valids after that second edge.\n",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

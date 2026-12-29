@@ -1,0 +1,116 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "| `NBW_DATA_SYMB`   | Bit width of each I/Q data sample                         | 8       | Minimum 3                                                               |",
+   "new": "| `NBW_DATA_IN`   | Bit width of each I/Q data sample                         | 8       | Minimum 3                                                               |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `NBI_DATA_SYMB`   | Number of integer bits within each sample                 | 2       | Must be `NBW_DATA_SYMB - 2`                                             |",
+   "new": "| `NBI_DATA_IN`   | Number of integer bits within each sample                 | 2       | Must be `NBW_DATA_IN - 2`                                             |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `NBW_TH_FAW`      | Bit width of static threshold                             | 10      | Must be equal to `NBW_DATA_SYMB + 2`                                    |",
+   "new": "| `NBW_TH_PROC`      | Bit width of static threshold                             | 10      | Must be equal to `NBW_DATA_IN + 2`                                    |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `NBW_ENERGY`      | Bit width of energy output from correlation               | 10      | Must be equal to `NBW_TH_FAW`                                           |",
+   "new": "| `NBW_ENERGY`      | Bit width of energy output from correlation               | 10      | Must be equal to `NBW_TH_PROC`                                           |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `NS_FAW`          | Number of samples used in FAW correlation                 | 23      | Fixed value                                                             |",
+   "new": "| `NS_PROC`          | Number of samples used in FAW correlation                 | 23      | Fixed value                                                             |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `NS_FAW_OVERLAP`  | Overlap used in FAW correlation                           | 22      | Must be equal to `NS_FAW - 1`                                           |",
+   "new": "| `NS_PROC_OVERLAP`  | Overlap used in FAW correlation                           | 22      | Must be equal to `NS_PROC - 1`                                           |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `i_static_threshold` | `NBW_TH_FAW`                            | Threshold to compare with the computed energy    |",
+   "new": "| `i_static_threshold` | `NBW_TH_PROC`                            | Threshold to compare with the computed energy    |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `i_data_i`           | `NBW_DATA_SYMB * (NS + NS_FAW_OVERLAP)` | Flattened I input samples for full window        |",
+   "new": "| `i_data_i`           | `NBW_DATA_IN * (NS + NS_PROC_OVERLAP)` | Flattened I input samples for full window        |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| `i_data_q`           | `NBW_DATA_SYMB * (NS + NS_FAW_OVERLAP)` | Flattened Q input samples for full window        |",
+   "new": "| `i_data_q`           | `NBW_DATA_IN * (NS + NS_PROC_OVERLAP)` | Flattened Q input samples for full window        |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "The number of stages in the pipeline must match the internal latency of the `cross_correlation` module.",
+   "new": "The pipeline has 3 stages.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "### `conj_proc_h` — Horizontal Conjugate Sequence\n\n| Index | Real Part                    | Imag Part                    |\n|-------|------------------------------|------------------------------|\n| 0     | +1                           | -1                           |\n| 1     | -1                           | -1                           |\n| 2     | +1                           | +1                           |\n| 3     | -1                           | -1                           |\n| 4     | +1                           | +1                           |\n| 5     | +1                           | -1                           |\n| 6     | -1                           | -1                           |\n| 7     | -1                           | +1                           |\n| 8     | +1                           | -1                           |\n| 9     | +1                           | +1                           |\n| 10    | +1                           | -1                           |\n| 11    | -1                           | -1                           |\n| 12    | +1                           | -1                           |\n| 13    | -1                           | +1                           |\n| 14    | +1                           | -1                           |\n| 15    | +1                           | +1                           |\n| 16    | -1                           | -1                           |\n| 17    | +1                           | +1                           |\n| 18    | +1                           | -1                           |\n| 19    | -1                           | +1                           |\n| 20    | -1                           | +1                           |\n| 21    | +1                           | +1                           |\n| 22    | +1                           | +1                           |",
+   "new": "### `conj_proc_h` — Horizontal Conjugate Sequence\n\n| Index | Real Part                    | Imag Part                    |\n|-------|------------------------------|------------------------------|\n| 0     | +1                          | +1                          |\n| 1     | +1                          | -1                          |\n| 2     | +1                          | -1                          |\n| 3     | +1                          | -1                          |\n| 4     | +1                          | +1                          |\n| 5     | +1                          | +1                          |\n| 6     | -1                          | +1                          |\n| 7     | +1                          | -1                          |\n| 8     | -1                          | +1                          |\n| 9     | -1                          | -1                          |\n| 10    | -1                          | -1                          |\n| 11    | +1                          | +1                          |\n| 12    | -1                          | +1                          |\n| 13    | -1                          | +1                          |\n| 14    | -1                          | -1                          |\n| 15    | +1                          | -1                          |\n| 16    | -1                          | +1                          |\n| 17    | +1                          | +1                          |\n| 18    | -1                          | -1                          |\n| 19    | +1                          | -1                          |\n| 20    | -1                          | +1                          |\n| 21    | +1                          | -1                          |\n| 22    | -1                          | -1                          |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "### `conj_proc_v` — Vertical Conjugate Sequence\n\n| Index | Real Part                    | Imag Part                    |\n|-------|------------------------------|------------------------------|\n| 0     | -1                           | +1                           |\n| 1     | -1                           | -1                           |\n| 2     | +1                           | +1                           |\n| 3     | -1                           | +1                           |\n| 4     | +1                           | -1                           |\n| 5     | -1                           | -1                           |\n| 6     | -1                           | +1                           |\n| 7     | +1                           | -1                           |\n| 8     | -1                           | -1                           |\n| 9     | +1                           | +1                           |\n| 10    | +1                           | -1                           |\n| 11    | -1                           | +1                           |\n| 12    | +1                           | +1                           |\n| 13    | -1                           | -1                           |\n| 14    | +1                           | -1                           |\n| 15    | +1                           | +1                           |\n| 16    | +1                           | -1                           |\n| 17    | +1                           | +1                           |\n| 18    | -1                           | -1                           |\n| 19    | -1                           | +1                           |\n| 20    | +1                           | -1                           |\n| 21    | +1                           | +1                           |\n| 22    | -1                           | +1                           |",
+   "new": "### `conj_proc_v` — Vertical Conjugate Sequence\n\n| Index | Real Part                    | Imag Part                    |\n|-------|------------------------------|------------------------------|\n| 0     | +1                          | -1                          |\n| 1     | -1                          | -1                          |\n| 2     | -1                          | +1                          |\n| 3     | -1                          | -1                          |\n| 4     | +1                          | +1                          |\n| 5     | +1                          | -1                          |\n| 6     | +1                          | +1                          |\n| 7     | +1                          | +1                          |\n| 8     | -1                          | +1                          |\n| 9     | +1                          | +1                          |\n| 10    | +1                          | -1                          |\n| 11    | -1                          | -1                          |\n| 12    | -1                          | -1                          |\n| 13    | +1                          | -1                          |\n| 14    | -1                          | +1                          |\n| 15    | +1                          | -1                          |\n| 16    | -1                          | +1                          |\n| 17    | -1                          | -1                          |\n| 18    | +1                          | +1                          |\n| 19    | -1                          | +1                          |\n| 20    | +1                          | +1                          |\n| 21    | -1                          | +1                          |\n| 22    | -1                          | -1                          |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Each row below corresponds to one of the 23 complex samples in the sequence.",
+   "new": "Each row below corresponds to one of the 23 complex samples in the sequence; sample `Index` is stored in bit `Index` of the vector.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Sequence polarity selector (horizontal/vertical)",
+   "new": "Sequence polarity selector: 0 = horizontal, 1 = vertical",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "The conjugate sequence to be used must be selected based on the **registered value** of `i_proc_pol`.",
+   "new": "The conjugate sequence to be used must be selected based on the **registered value** of `i_proc_pol`. `i_proc_pol` is registered on the same condition as the input window: only when the global enable before the pipeline is active.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n## Required internal names in `detect_sequence`\n\n- The `cross_correlation` instance is named `uu_cross_correlation`.\n- `proc_buffer_i_dff` and `proc_buffer_q_dff`: the registered input windows, unpacked arrays of `NS_PROC` elements (indices 0 to `NS_PROC-1`), each `NBW_DATA_IN` bits.\n- `proc_pol_dff`: the registered `i_proc_pol`.\n- `conj_proc_seq`: the selected conjugate sequence, an unpacked array of two `NS_PROC`-bit vectors; index 0 is the real part and index 1 the imaginary part.\n- `proc_calc_energy`: the `NBW_ENERGY`-bit signal connected to the energy output of `cross_correlation`.\n",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

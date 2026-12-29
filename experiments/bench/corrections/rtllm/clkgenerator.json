@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "testbench.v",
+   "old": "            #5; // Time delay between clock cycles\n            error = (res == clk_tb) ? error :error+1;\n            res = res + 1;",
+   "new": "            #2; // Sample between clock edges\n            error = (res == clk_tb) ? error :error+1;\n            res = res + 1;\n            #3;",
+   "category": "tb_defect",
+   "confidence": "high"
+  }
+ ]
+}

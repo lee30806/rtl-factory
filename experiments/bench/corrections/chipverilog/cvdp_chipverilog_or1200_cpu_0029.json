@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\nName every submodule instance exactly like its module (for example `or1200_genpc or1200_genpc (...)`, `or1200_rf or1200_rf (...)`).\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\nConnections not implied by the port names: or1200_except.datain = operand_b (not spr_dat_cpu), or1200_except.lsu_addr = dcpu_adr_o, or1200_except.sig_range = 1'b0, or1200_genpc.genpc_stop_prefetch = 1'b0, or1200_genpc.lr_restor = operand_b, or1200_genpc.binsn_addr = lr_sav, or1200_genpc.spr_dat_i = spr_dat_cpu, or1200_operandmuxes.ex_forw = rf_dataw, or1200_sprs.addrbase = operand_a, or1200_sprs.dat_i = operand_b, or1200_lsu.addrbase = operand_a, or1200_lsu.lsu_datain = operand_b, the link input of or1200_wbmux (muxin_d) = {lr_sav, 2'b00}.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\nNote: the [1:0] ranges in the submodule header listings above are placeholders and wrong; use the real widths from the files in rtl/cells/ and or1200_defines.v (data and address ports are 32 bits, etc.).\n",
+   "category": "contradiction",
+   "confidence": "medium"
+  }
+ ]
+}

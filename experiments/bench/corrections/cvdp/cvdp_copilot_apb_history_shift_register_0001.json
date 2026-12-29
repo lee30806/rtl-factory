@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "If `paddr` does not correspond to a valid register, assert `pslverr` (`1'b1`).",
+   "new": "If `paddr` does not correspond to a valid register, assert `pslverr` (`1'b1`) and `error_flag`. Both are registered and hold their value through idle cycles until the next APB transfer, which clears them if its address is valid.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

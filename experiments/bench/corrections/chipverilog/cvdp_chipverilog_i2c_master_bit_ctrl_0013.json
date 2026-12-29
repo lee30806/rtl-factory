@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "    input      [ 3:0] cmd,      \n           cmd_ack,  \n           busy,     \n           al,       \n\n    input             din,\n           dout,\n\n    input             scl_i,    \n    output            scl_o,    \n           scl_oen,  \n    input             sda_i,    \n    output            sda_o,    \n           sda_oen\n",
+   "new": "    input      [ 3:0] cmd,\n    output reg        cmd_ack,\n    output reg        busy,\n    output reg        al,\n\n    input             din,\n    output reg        dout,\n\n    input             scl_i,\n    output            scl_o,\n    output reg        scl_oen,\n    input             sda_i,\n    output            sda_o,\n    output reg        sda_oen\n",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "On synchronous reset `rst = 1`, the same logical reset behavior is applied on the next rising edge of `clk`.",
+   "new": "On synchronous reset `rst = 1`, the same logical reset behavior is applied on the next rising edge of `clk`, with these exceptions and details: the clock-stretch flag `slave_wait` is cleared only by `nReset`, not by `rst`; the delayed copy of `scl_oen` and `dout` have no reset; under `nReset` the divider counter is 0 and `clk_en` is 1, while under `rst` the counter is loaded from `clk_cnt` with `clk_en` 1; the two-stage capture registers `cSCL` and `cSDA` reset to 0 (the three-sample histories, filtered and delayed signals reset to 1); the START and STOP detect flags reset to 0.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Processing Flow:\n\nThe processing flow of `i2c_master_bit_ctrl`",
+   "new": "Register stages (every one updates on the rising edge of `clk`): a one-cycle-delayed copy of `scl_oen`; `slave_wait`, set when `scl_oen` is high, its delayed copy is low and `sSCL` is low, and held while `sSCL` stays low; `sSCL` and `sSDA` (registered majority of the histories) and `dSCL`, `dSDA` (registered copies of them); `sta_condition` and `sto_condition`, which are registers loaded with the expressions given above; `busy`, updated from those registered flags; `dout`; and a flag that records, only on cycles with `clk_en` high, whether `cmd` is STOP. `scl_sync` is combinational: `dSCL` high, `sSCL` low and `scl_oen` high. `al` is a register reloaded every cycle (not sticky): it is (arbitration checking enabled and `sSDA` low and `sda_oen` high) or (FSM not idle and `sto_condition` and the recorded STOP flag low). A set `al` returns the FSM to idle on the following edge, like `rst`.\n\nProcessing Flow:\n\nThe processing flow of `i2c_master_bit_ctrl`",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Processing Flow:\n\nThe processing flow of `i2c_master_bit_ctrl`",
+   "new": "Command phases. Each phase takes one `clk_en` tick, and its outputs are registered on that tick; the idle tick only decodes `cmd`, keeps `scl_oen` and `sda_oen`, and disables arbitration checking. Values are (scl_oen, sda_oen), where \"keep\" means unchanged. START has five phases: (keep, 1), (1, 1), (1, 0), (1, 0), (0, 0). STOP has four: (0, 0), (1, 0), (1, 0), (1, 1). READ has four: (0, 1), (1, 1), (1, 1), (0, 1). WRITE has four: (0, din), (1, din), (1, din), (0, din), with din taken live at each tick and arbitration checking enabled only by the third phase (disabled again by the fourth). The tick of the last phase returns to idle and sets `cmd_ack`; `cmd_ack` is cleared on every other clock cycle.\n\nProcessing Flow:\n\nThe processing flow of `i2c_master_bit_ctrl`",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

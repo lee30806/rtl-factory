@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "The module maintains delayed interrupt-enable state in delayed_iee.",
+   "new": "The module maintains delayed interrupt-enable state in delayed_iee. It is a 3-bit shift register on clk, reset to 0: while sr[2] is 0 it is cleared, otherwise it shifts in a 1 (delayed_iee <= {delayed_iee[1:0], 1}).",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "They are then propagated into the EX stage when ex_freeze is not asserted.",
+   "new": "They are then propagated into the EX stage when ex_freeze is not asserted. On such an edge ex_pc takes id_pc, delayed1_ex_dslot takes ex_dslot and delayed2_ex_dslot takes delayed1_ex_dslot; if id_freeze is also not asserted, ex_dslot takes branch_taken and ex_exceptflags takes id_exceptflags, but if id_freeze is asserted, ex_dslot and ex_exceptflags are cleared to 0. flushpipe also clears ex_dslot and both delayed copies.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "**Exception Vectors & Priorities (Highest to Lowest)**",
+   "new": "**Exception Vector Addresses (listed by address; this list is NOT the priority order, use the priority order given in the description above)**",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "`always @(posedge clk or negedge rst)`",
+   "new": "`always @(posedge clk or posedge rst)`",
+   "category": "contradiction",
+   "confidence": "medium"
+  }
+ ]
+}

@@ -12,11 +12,11 @@ Written 2026-12-27 against commit a8a2c6d. Sections 1-2 record the plan and the 
 | 4 | Prompts, messages and reports in English; test that fails on Hangul. Korean *input* stays supported | Done |
 | + | Latch check read a freed parse tree (crashes and wrong names) | Done |
 | 5 | Compare a few problems before and after the conversion | Not done |
-| 6 | Show the test code shipped *inside the problem context* to all stages as examples | Open |
-| 6-1 | Keep that test code out of reusable cells and submissions | Open |
-| 6-2 | Policy text: provided examples are used, grading files are not (see C1) | Open |
+| 6 | Show the test code shipped *inside the problem context* to all stages as examples | Done |
+| 6-1 | Keep that test code out of reusable cells and submissions | Done |
+| 6-2 | Policy text: provided examples are used, grading files are not (see C1) | Done |
 | 6-3 | Agents never receive grading test files; they receive which part failed (see below) | Done |
-| 7 | A design rejected before grading gets a revision round from the rejection messages | Open |
+| 7 | A design rejected before grading gets a revision round from the rejection messages | Done |
 | 7-1 | On an external TB failure, judge "SPEC wrong / code wrong / undetermined" before revising the SPEC | Done |
 | 8 | Do not show or submit the dataset's broken stand-in part (`_support_stubs.v`) | Open |
 | 9 | Provide standard latch and clock gate cells | Open |
@@ -117,3 +117,31 @@ Decision (user, 2026-12-27) for G3: allowed. Showing the stimulus values through
 Implementation: G1 is the port field `forward` (`schema/ir.schema.json`, validator V5, emitter). G2 and G4 are prompt rules (`repair.py`, `arbiter.py`, `to_spec.py`). G3 is `experiments/bench/common/dut_trace.py`: a second simulation of the failed design with a recorder in a copy of its top module.
 
 Limits: G3 gives no trace for ChipVerilog problems graded only by equivalence. G2 and G4 change agent instructions, so only a benchmark run can show their effect. Reports state that the trace exposes testbench stimulus.
+
+## 6. Plan from the harness analysis (approved 2026-12-29)
+
+Sources: an analysis of the valid results of the 2026-12-27 run, and the differences between this repository and an independently changed copy (`../rtl-factory-review`).
+
+| Step | Work | Source | Status |
+|---|---|---|---|
+| 0 | Pause the run when the API cannot be reached | analysis | Done |
+| 1a | A passing structural top counts as passing on the first attempt | copy | Done |
+| 1b | A lint-only failure cannot end in an interface change request at once | copy | Done |
+| 1c | A grading failure with a stub part does not revise the SPEC | copy | Done |
+| 1d | Prompt lines: fix lint in the code; never edit `spec.md` in place | copy | Done |
+| 1e | The judge accepts question and scenario IDs | analysis | Done |
+| 1f | CVDP exceptions and build errors reach the agents | analysis | Done |
+| 1g | The port trace is recorded in the design, not in its wrapper | analysis | Done |
+| 1h | A timed-out simulation is stopped with all its processes | analysis | Done |
+| 2 | Tool defects (generator, grading tool) stop SPEC revision and are counted apart | analysis | Done |
+| 3 | Judge and Repair see the module structure; a "structure wrong" verdict; `code_wrong` keeps the SPEC | analysis | Done |
+| 4 | Provided files to be modified are authored; continue from the best result; break identical repeats; a design rejected before grading gets a round | analysis, step 7 | Done |
+| 5 | Context test code shown (step 6); port trace to SPEC revision; memory initial values; grader front end in lint | analysis | Done |
+
+Not taken from the copy: "accept a passing grade despite lint warnings". The grading test is not run when a fragment has lint errors, so the branch is unreachable for SystemVerilog-only runs, and with Python designs it would override a translator check mismatch.
+
+Decisions: the port trace also goes to SPEC revision (same principle as G3). Rewriting the module header after an interface failure is on hold until the effect of step 5 is measured.
+
+Verification: a failing test before each change, then the full suite. One benchmark rerun after all steps.
+
+How the steps were done: a ruling of `code_wrong` or `structure_wrong` rebuilds from the same SPEC with the failure as feedback, not twice in a row. A grading failure that does not move after a Repair asks for a ruling. A Repair that raises the mismatch count is undone, and a candidate that never passes is graded at its best revision. Test files shipped inside a CVDP problem context are examples in the prompt. Lint also compiles with Icarus Verilog; Yosys is not added.

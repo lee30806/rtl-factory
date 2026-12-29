@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "## **Functional Description**",
+   "new": "## **Functional Description**\n\nThere is no reset port: every register, including `left_sig` and `right_sig`, has an initial value of 0. Samples are signed two's complement values. A channel output becomes 1 only after its accumulated signed value, including dither, reaches positive full scale (+2^14); until then it stays 0, so small or negative samples keep the output at 0 over short runs.",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

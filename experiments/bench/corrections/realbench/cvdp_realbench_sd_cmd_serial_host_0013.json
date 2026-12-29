@@ -1,0 +1,53 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "| `RST_IN`     | 1         | Synchronous reset signal (active high).        |",
+   "new": "| `RST_IN`     | 1         | Asynchronous reset signal (active high).       |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- **Description**: A synchronous reset signal that,",
+   "new": "- **Description**: An asynchronous reset signal that,",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- Resets all internal registers and flags: `Delay_Cycler`, `Response_Size`, `DECODER_ACK`, `Write_Read`, `Write_Only`, `CRC_Check_On`, `In_Buff`, `block_write`, `block_read`, `word_select` are all set to `0`.",
+   "new": "- Resets all internal registers and flags: `Delay_Cycler`, `Response_Size`, `Write_Read`, `Write_Only`, `CRC_Check_On`, `In_Buff`, `block_write`, `block_read`, `word_select` are all set to `0`; `DECODER_ACK` is set to `1`.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "**Detailed Operations by State**",
+   "new": "`ACK_OUT` is the combinational AND of `FSM_ACK` and `DECODER_ACK`.\n\n**Detailed Operations by State**",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "**Detailed Operations by State**",
+   "new": "Definitions for the write states: `Vector_Index = CONTENT_SIZE - 1 - Cmd_Cnt`, `Bit_Nr = SEND_SIZE - Cmd_Cnt`. Command bits are `In_Buff[Vector_Index]`; `CRC_OUT` is loaded one bit ahead (`In_Buff[Vector_Index-1]`) while `Bit_Nr > 9`, and `CRC_Enable` is 0 when `Bit_Nr <= 9`. CRC bits are sent as `CRC_VAL[Bit_Nr-2]` (MSB first). During the CRC bits, `WRITE_WR` sets `st_dat_t` to `2'b11` if `block_read` and `block_write`, else `2'b10` if `block_read`; `WRITE_WO` sets `2'b10` if `block_read`; otherwise it is unchanged.\n\n**Detailed Operations by State**",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- Response Reception:\n",
+   "new": "- Bit positions: for `Cmd_Cnt < 8` store into `Out_Buff[39-Cmd_Cnt]`. For `Cmd_Cnt >= 8` store into `Out_Buff[31-word_select_counter]` and increment `word_select_counter`, only inside the window of `word_select`: 0 -> Cmd_Cnt 8..39, 1 -> 40..71, 2 -> 72..103, 3 -> 104..127. The received CRC is stored MSB first: `CRC_IN[Response_Size+6-Cmd_Cnt]`.\n- Response Reception:\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "    - Increment `Cmd_Cnt` by 1.\n\n**DLY_READ State**",
+   "new": "- In every `READ_WR` cycle, whichever branch above applies, increment `Cmd_Cnt` by 1.\n\n**DLY_READ State**",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

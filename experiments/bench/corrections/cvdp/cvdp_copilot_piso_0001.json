@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "This input is a control signal that resets the internal register value to zero and the shift register operation.",
+   "new": "This input is a control signal that resets the internal register `tmp` to 0000_0001 and restarts the shift register operation.",
+   "category": "contradiction",
+   "confidence": "low"
+  }
+ ]
+}

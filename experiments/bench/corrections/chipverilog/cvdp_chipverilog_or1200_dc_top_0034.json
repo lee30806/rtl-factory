@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "The cache invalidation path is controlled by SPR writes.",
+   "new": "The Tag RAM is enabled when dc_en or dc_inv is high. The DCRAM is enabled by dc_en alone and addressed by dc_addr[12:2]. The Tag RAM write data is {dc_addr[31:13], dctag_v}, also during invalidation. dcsb_cab_o is 0 when the cache is disabled.\n\nThe cache invalidation path is controlled by SPR writes.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "The following pre-verified submodule cells are available in your workspace under `rtl/cells/` and will be compiled together with your top module:",
+   "new": "The port widths in the interface listings below are placeholders; take the true widths from the cell files. The following pre-verified submodule cells are available in your workspace under `rtl/cells/` and will be compiled together with your top module:",
+   "category": "contradiction",
+   "confidence": "medium"
+  }
+ ]
+}

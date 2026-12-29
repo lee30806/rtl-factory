@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- `sram_valid`: At positive edge of this signal,",
+   "new": "- `sram_valid` (input, 1 bit, driven from outside): At positive edge of this signal,",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

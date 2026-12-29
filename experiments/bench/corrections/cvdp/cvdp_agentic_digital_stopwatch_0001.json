@@ -1,0 +1,39 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nInterface of `dig_stopwatch_top` (and `dig_stopwatch`): parameter `CLK_FREQ` (default 50000000, clock cycles per second); inputs `clk`, `reset`, `start_stop` (1 = run, 0 = pause); outputs `seconds` [5:0], `minutes` [5:0], `hour` (1 bit), `second_pulse`, `minute_pulse`, `hour_pulse`, `beep`. Files: `rtl/dig_stopwatch.sv` and `rtl/dig_stopwatch_top.sv`.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n`reset` is active high and asynchronous; it clears all counters, pulses and `beep`.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nOn reaching 1 hour (hour=1, minutes=0, seconds=0) the stopwatch saturates and stops counting until reset.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n`seconds` advances on every CLK_FREQ-th rising edge that samples `start_stop` high, counted from reset release. While `start_stop` is low the clock divider holds its count, so the partial second is kept.\n",
+   "category": "missing",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n`second_pulse`, `minute_pulse` and `hour_pulse` are one-cycle pulses high in the clock cycle after the cycle in which the corresponding counter first shows its new value. `beep` is registered from these pulses: it goes high the cycle after `hour_pulse` and goes low the cycle after the next `second_pulse`.\n",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

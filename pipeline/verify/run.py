@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -91,7 +92,25 @@ def lint(files: list[Path], top: str, extra_args: list[str] | None = None) -> St
     findings = parse_verilator(p.stderr + p.stdout)
     if p.returncode != 0 and not findings:
         findings = [Finding("verilator", "TOOL", None, None, (p.stderr or p.stdout).strip()[-2000:])]
-    return StageResult("E1", p.returncode == 0 and not findings, findings, (p.stderr + p.stdout)[-20000:])
+    ok = p.returncode == 0 and not findings
+    if ok:
+        findings = icarus_errors(files, top, extra_args)
+        ok = not findings
+    return StageResult("E1", ok, findings, (p.stderr + p.stdout)[-20000:])
+
+
+_IVL = re.compile(r"^(.+?):(\d+): (?:syntax )?(error|sorry)\b:? ?(.*)$", re.M)
+
+
+def icarus_errors(files: list[Path], top: str, extra_args: list[str] | None = None) -> list[Finding]:
+    """Compile errors of Icarus Verilog, which several grading environments use and which accepts less than Verilator. Empty without iverilog."""
+    if not shutil.which("iverilog"):
+        return []
+    incs = [a for a in extra_args or [] if a.startswith("-I")]
+    p = subprocess.run(["iverilog", "-g2012", "-DSYNTHESIS", "-tnull", "-s", top, *incs, *map(str, files)], capture_output=True, text=True, timeout=120)
+    if p.returncode == 0:
+        return []
+    return [Finding("iverilog", "ERROR", f, int(line), msg.strip() or kind, "error") for f, line, kind, msg in _IVL.findall(p.stderr + p.stdout)]
 
 
 def parse_cocotb_results(path: Path) -> tuple[int, list[Finding]]:

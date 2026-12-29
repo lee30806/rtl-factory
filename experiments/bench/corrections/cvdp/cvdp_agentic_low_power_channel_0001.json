@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "// FIFO has DEPTH=6 in the DUT. Let's write more than 6 without reads.",
+   "new": "// The FIFO in the DUT is 8 entries deep. Write 8 items without reads.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "and handle **read/write transactions** efficiently.",
+   "new": "and handle **read/write transactions** efficiently. The FIFO is 8 entries deep and 8 bits wide, so 8 writes with no intervening reads are all stored and read back in order.",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

@@ -1,0 +1,39 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "* `clk`: Input. System clock for all synchronous logic.\n* `rst`: Input. Active-high synchronous system reset.",
+   "new": "* `clock`: Input. System clock for all synchronous logic.\n* `reset`: Input. Active-high synchronous system reset.\n* `halt`: Input. Active-high halt signal, connected to the core.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "* Ensure system-wide synchronous behavior using `clk` and `rst`.",
+   "new": "* Ensure system-wide synchronous behavior using `clock` and `reset`.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "system clock (`clk`) and reset (`rst`) inputs",
+   "new": "system clock (`clock`) and reset (`reset`) inputs",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "* `spi_sck`: Output. Serial clock for SPI communication.\n* `spi_mosi`: Output. SPI data output to slave devices.\n* `spi_miso`: Input. SPI data input from slave devices.\n* `spi_cs`: Output \\[4-bit]. Chip-select lines for up to 4 SPI slaves.\n* `gpio_io`: Inout \\[16-bit]. Bidirectional general-purpose I/O lines.",
+   "new": "* `sclk`: Output. Serial clock for SPI communication.\n* `pico`: Output. SPI data output to slave devices.\n* `poci`: Input. SPI data input from slave devices.\n* `cs`: Output \\[`SPI_NUM_CHIP_SELECT`]. SPI chip-select lines.\n* `gpio_input`: Input \\[`GPIO_WIDTH`]. General-purpose input signals.\n* `gpio_oe`: Output \\[`GPIO_WIDTH`]. General-purpose output enables.\n* `gpio_output`: Output \\[`GPIO_WIDTH`]. General-purpose output signals.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "* Map the **external I/O ports** to their respective submodule connections (UART, SPI, GPIO, interrupt).",
+   "new": "* Map the **external I/O ports** to their respective submodule connections (UART, SPI, GPIO, interrupt).\n* Name the nets in `rvx` that carry the core's bus requests to `rvx_bus` after the bus manager ports: `manager_rw_address`, `manager_read_data`, `manager_read_request`, `manager_read_response`, `manager_write_data`, `manager_write_strobe`, `manager_write_request`, `manager_write_response`.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

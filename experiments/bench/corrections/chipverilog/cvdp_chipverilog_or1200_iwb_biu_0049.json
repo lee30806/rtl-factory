@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "`always @(posedge clk or negedge rst)`",
+   "new": "`always @(posedge clk or posedge rst)` (the Wishbone registers use `always @(posedge wb_clk_i or posedge wb_rst_i)`)",
+   "category": "contradiction",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "When repeated_access & biu_cyc_i & biu_stb_i is detected in the RISC clock domain, repeated_access_ack is asserted for one RISC clock cycle to complete the internal request quickly.",
+   "new": "repeated_access_ack is a register on clk (reset 0) that in every cycle takes the value of repeated_access & biu_cyc_i & biu_stb_i, so it stays high as long as the condition holds.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "In registered-output mode, the Wishbone address, data, select, write-enable, cycle, strobe, and optional burst-related outputs are updated on wb_clk_i.",
+   "new": "In registered-output mode, the Wishbone address, data, select, write-enable, cycle, strobe, and optional burst-related outputs are updated on wb_clk_i. The exact conditions are: wb_adr_o loads biu_adr_i when (biu_cyc_i and biu_stb_i and no wb_ack_i and not aborted and wb_stb_o is low), or when biu_cab_i and (previous_complete or biu_ack_o); otherwise it holds. wb_dat_o loads biu_dat_i when biu_cyc_i, biu_stb_i, no wb_ack_i and not aborted; otherwise it holds. wb_sel_o loads biu_sel_i and wb_cab_o loads biu_cab_i every cycle. wb_cyc_o is loaded every cycle with: (biu_cyc_i and no wb_ack_i and no retry and no repeated_access), or biu_cab_i (unless OR1200_NO_BURSTS), or (aborted and no wb_ack_i); the first term does not use biu_stb_i. wb_stb_o is loaded every cycle with: (biu_cyc_i and biu_stb_i and no wb_ack_i and no retry and no repeated_access) or (aborted and no wb_ack_i). wb_we_o is loaded every cycle with: (biu_cyc_i and biu_stb_i and biu_we_i) or (aborted and wb_we_o). All of these reset to zero.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "It is used to make the internal BIU observe completion or error responses only on the appropriate RISC cycles when Wishbone runs slower than RISC.",
+   "new": "It is used to make the internal BIU observe completion or error responses only on the appropriate RISC cycles when Wishbone runs slower than RISC. valid_div resets to 0 and increments by one on every clk; with OR1200_CLKDIV_2_SUPPORTED, biu_ack_o and biu_err_o are additionally ANDed with (valid_div[0] or not clmode[0]), and with OR1200_CLKDIV_4_SUPPORTED also with (valid_div[1] or not clmode[1]).",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

@@ -1,0 +1,46 @@
+{
+ "edits": [
+  {
+   "file": "aes_inv_cipher_top_testbench.sv",
+   "old": "    stimulus_gen stim1 (\n        .clk(clk),",
+   "new": "    wire #1 stim_clk = clk;  // drive inputs after the active clock edge\n\n    stimulus_gen stim1 (\n        .clk(stim_clk),",
+   "category": "tb_defect",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "| rst | input | 1 | Reset signal |",
+   "new": "| rst | input | 1 | Synchronous reset, active low. It affects only dcnt, the run flag, kcnt (to 0xA) and the key storage flag kb_ld; the data registers are not reset |",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Holds the output until the next load",
+   "new": "Is not held: text_out is registered from sa_ark on every clock edge, idle or not, and the state matrix likewise updates on every edge (initial key addition when ld_r is 1, otherwise the standard round), so text_out is the plaintext only while done is high. The round key register w3..w0 is loaded with kb[dcnt] on every edge; dcnt reaches 12 during the done cycle and is then cleared to 0. kb is indexed by dcnt without clamping or wrapping, and the reads at dcnt 11 and 12 yield all zeros",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "XORs `text_in` with last round key (`kmem[10]`).",
+   "new": "XORs `text_in` with last round key (`kmem[0]`).",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "sa22-\\>sa20, sa20-\\>sa21,\n    sa21-\\>sa22, sa23-\\>sa21",
+   "new": "sa22-\\>sa20, sa23-\\>sa21,\n    sa20-\\>sa22, sa21-\\>sa23",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nNote: the inputs `s0`, `s1`, `s2`, `s3` and `b` in the module header are not connected and must not be used.\n",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

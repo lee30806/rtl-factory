@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- It supports read and write operations for source and destination registers.",
+   "new": "- It supports read and write operations for source and destination registers.\n- The source register indices used for the register file read ports and for the dispatch unit's `disp_i_rs1idx`/`disp_i_rs2idx` are the module inputs `i_rs1idx` and `i_rs2idx`, not the decoder outputs `dec_rs1idx`/`dec_rs2idx`.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

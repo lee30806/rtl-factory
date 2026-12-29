@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- `rst`: An active-high reset signal. When asserted,",
+   "new": "- `rst`: An active-high asynchronous reset signal (it acts immediately, without a clock edge). When asserted,",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

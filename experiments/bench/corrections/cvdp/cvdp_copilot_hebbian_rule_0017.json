@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Design a SystemVerilog RTL module `hebbian_rule` that implements",
+   "new": "Design a SystemVerilog RTL module `hebb_gates` (file `rtl/hebb_gates.sv`, which also contains its `gate_target` submodule) that implements",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "## Functional Requirements:\n",
+   "new": "## FSM Sequence:\n- State_0: when `start` is high, clear `w1`, `w2`, `bias` and the iteration counter on leaving this state and go to State_1. Until then the results of the previous run are held.\n- Each iteration takes six clock cycles: State_1 (capture `a`, `b`), State_2 (decode `gate_select`), one of State_3/4/5/6 (target for AND/OR/NAND/NOR, +1 or -1), State_7, State_8, State_9.\n- State_9 returns to State_1 until four iterations (one input pattern each) are done, then goes to State_10, which goes to State_0.\n\n## Functional Requirements:\n",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

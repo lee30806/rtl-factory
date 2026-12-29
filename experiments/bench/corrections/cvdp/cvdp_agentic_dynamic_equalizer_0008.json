@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "The noise values are stored in a lookup table (LUT), then the selected AWGN value is multiplied by a scale factor, truncated, and added to the original input signal.",
+   "new": "The noise values are stored in a lookup table (LUT), then the selected AWGN value is multiplied by a scale factor, truncated, and added to the original input signal. The LUT entries, as signed Q2.13 integers for `noise_index` 0 through 15, are: 2048, -1024, 128, -3072, 1024, -2048, 3072, -128, 0, 512, -512, 256, -256, 768, -768, 0.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "connects the resulting noisy signals to the `dynamic_equalizer` module.",
+   "new": "connects the resulting noisy signals to the `dynamic_equalizer` module. The two `awgn` instances are named `uu_awgn_real` (real part) and `uu_awgn_imag` (imaginary part).",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

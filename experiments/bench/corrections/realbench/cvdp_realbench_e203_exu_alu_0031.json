@@ -1,0 +1,39 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "### 5.2 Functional Units",
+   "new": "- The operand inputs of each unit (rs1, rs2, imm, info, pc, itag, rdwen) are forced to zero when the instruction does not belong to that unit's group (`i_info[E203_DECINFO_GRP]`).\n\n### 5.2 Functional Units",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "## 6. Clock and Reset",
+   "new": "- When any of `i_ilegl`, `i_buserr`, `i_misalgn` is set, no functional unit is selected (all group selects are false). The instruction goes to an internal exception path: `i_ready` and the output valid follow the output ready and `i_valid`, write-back data is zero and the write-back error is set.\n\n## 6. Clock and Reset",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "### 5.4 Exception Handling",
+   "new": "- Every instruction needs commit. Write-back is needed only if `i_rdwen` is set, `i_longpipe` is low and there is no write-back error.\n- The selected unit's output ready is `cmt_o_ready`, and additionally `wbck_o_ready` when write-back is needed. `wbck_o_valid` is raised only when write-back is needed and `cmt_o_ready` is high; `cmt_o_valid` requires `wbck_o_ready` only when write-back is needed.\n- `wbck_o_rdidx` is `i_rdidx`.\n\n### 5.4 Exception Handling",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- Shared datapath supports operations such as addition, subtraction, comparison, shifting, and logic operations.",
+   "new": "- Shared datapath supports operations such as addition, subtraction, comparison, shifting, and logic operations.\n- Datapath request: the regular ALU requests it only for an ALU-group instruction with `i_rdwen` set; BJP, AGU and MUL/DIV request it for any instruction of their group.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- The module ensures proper exception signaling to the commit stage.",
+   "new": "- The module ensures proper exception signaling to the commit stage.\n- `cmt_o_ifu_ilegl` is also set when a CSR instruction gets `csr_access_ilgl`.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

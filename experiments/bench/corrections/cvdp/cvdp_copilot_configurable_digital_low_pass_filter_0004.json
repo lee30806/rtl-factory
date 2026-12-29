@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- `data_out = {16'd10, 16'd50}`\n- `peak_value = 16'd50`",
+   "new": "- `data_out = {16'd40, 16'd80}`\n- `peak_value = 16'd80`\n\nSample k occupies bits `[k*DATA_WIDTH +: DATA_WIDTH]` (sample 0 is in the least significant bits). Output sample i is input sample `i*DEC_FACTOR`, placed at output position i.",
+   "category": "contradiction",
+   "confidence": "high"
+  }
+ ]
+}

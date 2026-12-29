@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "- `reset_n`: Asynchronous active LOW reset. Keeps the `dice_value` at 000 when LOW.",
+   "new": "- `reset`: Asynchronous active LOW reset. Keeps the `dice_value` at 001 (decimal 1) when LOW.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "{ \"name\": \"reset_n\", \"wave\": \"0..1.........\" },",
+   "new": "{ \"name\": \"reset\", \"wave\": \"0..1.........\" },",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "{ \"name\": \"dice_value\", \"wave\": \"0........5..\",\"data\":[5] }",
+   "new": "{ \"name\": \"dice_value\", \"wave\": \"=........=..\",\"data\":[1,5] }",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "### Project Specifications\n",
+   "new": "### Project Specifications\n\n**Parameters:**\n\n- `DICE_MAX` (default 6): highest die value; the counter cycles from 1 to `DICE_MAX`.\n",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

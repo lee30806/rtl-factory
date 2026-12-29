@@ -1,0 +1,25 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nReset does not clear `dat_out_s`: it keeps the last value read, both during and after reset, until the next read. `ack_o_s` is cleared by reset.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nThe `free_bd` decrement for a completed BD write has priority over release. In that clock cycle `free_bd` only decrements, and the stored previous value of `a_cmp` is left unchanged, so an `a_cmp` that is still high in the next cycle is detected as a rising edge then.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n`new_bw` is a register set by the clock edge that accepts the last write of a BD and high for one cycle; `free_bd` decrements on the following clock edge.\n",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

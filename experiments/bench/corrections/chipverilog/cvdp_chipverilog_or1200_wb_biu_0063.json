@@ -1,0 +1,32 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "In registered-output mode with bursts allowed, biu_cab_i can also participate in holding the cycle.",
+   "new": "In registered-output mode with bursts allowed, wb_cyc_o is loaded with (biu_cyc_i and not wb_ack_i and not retry) or biu_cab_i or (aborted and not wb_ack_i); biu_cab_i therefore raises the cycle on its own, even without biu_cyc_i and even during wb_ack_i.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "clk and rst belong to the RISC-side clock and reset domain and are used to drive RISC-clock-domain state such as valid_div.",
+   "new": "clk and rst belong to the RISC-side clock and reset domain and are used to drive RISC-clock-domain state such as valid_div. wb_rst_i is an active-high asynchronous reset for every Wishbone-domain register (they all clear to 0 as soon as it rises).",
+   "category": "missing",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- **Reset Signal**: `rst` (Active-High (1 to reset), Asynchronous (`always @(posedge clk or negedge rst)`)).",
+   "new": "- **Reset Signal**: `rst` (Active-High (1 to reset), Asynchronous (`always @(posedge clk or posedge rst)`)).",
+   "category": "contradiction",
+   "confidence": "low"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "biu_ack_o is generated from long_ack_o.",
+   "new": "With OR1200_CLKDIV_2_SUPPORTED, biu_ack_o and biu_err_o pass long_ack_o and long_err_o only when clmode[0] is 0 or valid_div[0] is 1; with OR1200_CLKDIV_4_SUPPORTED as well, additionally only when clmode[1] is 0 or valid_div[1] is 1. biu_ack_o is generated from long_ack_o.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

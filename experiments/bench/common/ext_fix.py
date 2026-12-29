@@ -114,7 +114,8 @@ With the fixed SPEC, the pipeline rebuilds the RTL and internal tests from scrat
 - `prompt.txt`: the original natural-language specification. `header.sv`: the module header. `tables.md`: the section 2–4 tables
 - `template.md`: the SPEC authoring template (format rules)
 - `candidates/c<k>/rtl/`: candidate RTL
-- `candidates/c<k>/result.json`: the grading result. `failure` names what failed: failing tests or checks, output signals, cycles, and expected and actual values where grading reports them
+- `candidates/c<k>/result.json`: the grading result. `failure` names what failed: failing tests or checks, output signals, cycles, and expected and actual values where grading reports them.
+  `trace`, if present, lists the values at the design's own ports around the failure
 - `internal.json`: the pipeline result status, the review items (`review`: codes and messages), and the candidates that passed the external testbench
 
 ## What to do
@@ -137,7 +138,7 @@ With the fixed SPEC, the pipeline rebuilds the RTL and internal tests from scrat
 
 ## Rules
 - Write the SPEC text in English, even when the inputs are in another language (section names, requirement levels and markers are parsed literally).
-- Do not create or modify files other than `{out}` and `{changes}`.
+- Do not create or modify files other than `{out}` and `{changes}`. Never modify `spec.md` in place; write the complete revised SPEC only to `{out}` and the change log only to `{changes}`.
 - Keep the section 3 ports (name, direction, type) and section 4 parameters exactly as in `tables.md`. However, if the failure reports or `prompt.txt` show a different reset synchronicity (`synchronous`/`asynchronous`) or reset polarity (`high`/`low`) than section 2, fix the reset synchronicity/polarity in the section 2 table as well.
 - Write requirements as values and cycles observed at the ports. Do not copy the candidate RTL's code structure. Write internal structure only where `prompt.txt` states it explicitly.
 - Fine timing (edge detection, pulses, flag valid windows): describe a pulse that grading checks right after a particular clock edge (e.g. the falling edge) as a synchronous registered output held for 1 cycle from the clock edge that sampled the input transition, and do not put unnecessary 2-stage shift register delays or glitch-prone combinational outputs into the requirements.
@@ -164,6 +165,8 @@ def make_task(item: BenchItem, trigger: str, spec_path: Path, tables: str, heade
         report = {k: r[k] for k in ("pipeline_ok", "ok", "stage", "status") if r.get(k) is not None}
         if not r.get("ok"):
             report["failure"] = failure_summary(r)
+        if r.get("trace"):
+            report["trace"] = r["trace"]
         inputs[f"candidates/{ck}/result.json"] = sanitize_log_text(json.dumps(report, ensure_ascii=False, indent=1), item)
     text = TASK.format(top=item.top, situation=SITUATION[trigger], out=OUT, changes=CHANGES, alarm=ALARM)
     return Task("spec_writer", f"bench_extfix/{item.id}", text, inputs=inputs, outputs=[OUT, CHANGES], write_scope=["out/"])

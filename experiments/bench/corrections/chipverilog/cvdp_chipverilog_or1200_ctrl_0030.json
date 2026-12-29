@@ -1,0 +1,74 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Reset and flush force the instruction registers to the special OR1200 NOP encoding whose bit 16 is set, allowing `id_void` and `ex_void` to detect void/NOP instructions.",
+   "new": "Reset and flush force the instruction registers to the special OR1200 NOP encoding whose bit 16 is set, allowing `id_void` and `ex_void` to detect void/NOP instructions. The full word is {`OR1200_OR32_NOP, 26'h041_0000} (bits 22 and 16 set in the low 26 bits).",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "It identifies branch, jump, jump-register, branch-if-flag, branch-if-no-flag, and RFE operations.",
+   "new": "It identifies branch, jump, jump-register, branch-if-flag, branch-if-no-flag, and RFE operations. l.j and l.jal both give OR1200_BRANCHOP_BAL, l.jr and l.jalr both give OR1200_BRANCHOP_JR, and every non-branch opcode gives OR1200_BRANCHOP_NOP.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "`alu_op` selects ALU behavior such as immediate handling, MOVHI, SPR access, arithmetic, logic, shift/rotate, comparison, custom operation, or NOP.",
+   "new": "`alu_op` selects ALU behavior such as immediate handling, MOVHI, SPR access, arithmetic, logic, shift/rotate, comparison, custom operation, or NOP. l.j and l.jal give OR1200_ALUOP_IMM; l.bf, l.bnf, loads, stores and opcodes without an ALU meaning give OR1200_ALUOP_NOP; register-form ALU instructions give id_insn[3:0].",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "When MAC support is enabled, `mac_op` decodes MAC-related instructions such as `l.maci` and `l.mac/l.msb`; otherwise `mac_op` is tied to NOP.",
+   "new": "When MAC support is enabled, `mac_op` decodes MAC-related instructions such as `l.maci` and `l.mac/l.msb`; otherwise `mac_op` is tied to NOP. Unlike the other EX-stage control registers, mac_op does not hold while ex_freeze is high: it is cleared to OR1200_MACOP_NOP on every such clock.",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "`sel_imm` is decoded using an exclusion-style rule: explicitly listed register-type, branch-return, SPR, store, ALU, SFXX, custom, and NOP instructions clear `sel_imm`; all other opcodes default to immediate selection.",
+   "new": "`sel_imm` is decoded using an exclusion-style rule: explicitly listed register-type, branch-return, SPR, store, ALU, SFXX, custom, and NOP instructions clear `sel_imm`; all other opcodes default to immediate selection. The opcodes that clear it are exactly l.jalr, l.jr, l.rfe, l.mfspr, l.mtspr, the OR1200_OR32_XSYNC group, l.mac/l.msb, l.sw, l.sb, l.sh, register-form ALU, register-form set-flag, l.cust5 (only when OR1200_OR32_CUST5 is defined) and l.nop.",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "Similarly, `id_macrc_op` detects the MAC-result-read operation in the ID stage when MAC support is enabled, and `ex_macrc_op` is its EX-stage registered version.",
+   "new": "Similarly, `id_macrc_op` detects the MAC-result-read operation in the ID stage when MAC support is enabled, and `ex_macrc_op` is its EX-stage registered version. l.macrc is recognised as opcode OR1200_OR32_MOVHI with id_insn[16] set.",
+   "category": "missing",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "For `l.mfspr`, it uses `id_insn[15:0]`; for other SPR-related cases, especially `l.mtspr`, it uses the concatenation `{id_insn[25:21], id_insn[10:0]}`.",
+   "new": "For `l.mfspr`, it uses `id_insn[15:0]`; for other SPR-related cases, especially `l.mtspr`, it uses the concatenation `{id_insn[25:21], id_insn[10:0]}`. Every opcode other than l.mfspr, including non-SPR instructions, loads this concatenation when EX advances.",
+   "category": "missing",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "`sig_syscall` is asserted when the instruction encoding matches `l.sys`.",
+   "new": "`sig_syscall` is asserted when the instruction encoding matches `l.sys`. l.sys is id_insn[31:23] == {OR1200_OR32_XSYNC, 3'b000} and l.trap is id_insn[31:23] == {OR1200_OR32_XSYNC, 3'b010}.",
+   "category": "missing",
+   "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "while load and default cases use the immediate field involving `ex_insn[15:11]` and `ex_insn[10:0]`.",
+   "new": "while load and default cases use the immediate field involving `ex_insn[15:11]` and `ex_insn[10:0]`. Both forms are sign-extended to 32 bits from their most significant immediate bit.",
+   "category": "missing",
+   "confidence": "low"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- **Reset Signal**: `rst` (Active-High (1 to reset), Asynchronous (`always @(posedge clk or negedge rst)`)).",
+   "new": "- **Reset Signal**: `rst` (Active-High (1 to reset), Asynchronous (`always @(posedge clk or posedge rst)`)).",
+   "category": "contradiction",
+   "confidence": "low"
+  }
+ ]
+}

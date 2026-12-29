@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "module i2c_master_byte_ctrl (\n    output enable\n);",
+   "new": "module i2c_master_byte_ctrl (\n    input clk,\n    input rst,\n    input nReset,\n    input ena,\n    input [15:0] clk_cnt,\n    input start,\n    input stop,\n    input read,\n    input write,\n    input ack_in,\n    input [7:0] din,\n    output reg cmd_ack,\n    output reg ack_out,\n    output [7:0] dout,\n    output i2c_busy,\n    output i2c_al,\n    input scl_i,\n    output scl_o,\n    output scl_oen,\n    input sda_i,\n    output sda_o,\n    output sda_oen\n);",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "When leaving idle to start a command, ld is asserted to load din and initialize the bit counter.",
+   "new": "When leaving idle to start a command, ld is asserted to load din and initialize the bit counter. ld is asserted a second time when the START command is acknowledged in ST_START, reloading din into sr and reloading the counter. core_cmd, core_txd, shift, ld, cmd_ack and ack_out are all registers: shift, ld and cmd_ack are one-cycle pulses, so sr and dcnt change one clock after the decision that asserts them. rst and i2c_al also clear ack_out. In the cycle the ACK bit is acknowledged in ST_ACK, core_txd is set to 1 instead of ack_in.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

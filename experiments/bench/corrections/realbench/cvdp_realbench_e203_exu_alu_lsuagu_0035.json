@@ -1,0 +1,46 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "| **Output**| `agu_o_wbck_wdat`    | `E203_XLEN`            | Write-back data for load or AMO operations.                                 |",
+   "new": "| **Output**| `agu_o_wbck_wdat`    | `E203_XLEN`            | `agu_sbf_0_r` for an aligned AMO instruction, otherwise 0 (load data is not returned through the AGU). |",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n## Handshake outputs\nIn the following, 'aligned' is judged as described in the alignment rule, and load/store/AMO are the flags after flush blocking.\n- `agu_i_ready`: for an aligned AMO it is the cycle in which the state machine leaves WBCK; otherwise `agu_icb_cmd_ready` and `agu_o_ready`.\n- `agu_o_valid`: high in state WBCK, or when `agu_i_valid` and `agu_icb_cmd_ready` are high and the instruction is an aligned load/store or any misaligned load/store/AMO. It does not depend on `agu_o_ready`.\n- `agu_icb_cmd_valid`: for an aligned load/store, `agu_i_valid` and `agu_o_ready`; for an aligned AMO, (IDLE and `agu_i_valid` and `agu_o_ready`) or state WAIT2ND (it does not depend on `oitf_empty`); low otherwise.\n- `agu_i_longpipe` is high for an aligned load or store (not for AMO).\n- `agu_icb_rsp_ready` is always 1.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n## ICB command fields\n- `agu_icb_cmd_addr` and `agu_o_cmt_badaddr` are the low E203_ADDR_SIZE bits of `agu_req_alu_res` in every cycle.\n- `agu_icb_cmd_read`: high for an aligned load, or for an aligned AMO in IDLE.\n- `agu_icb_cmd_wdata`: whenever the AMO flag is set, `agu_sbf_1_r`; otherwise `agu_i_rs2` replicated to 32 bits according to size (byte x4, halfword x2, word), and 0 for size 11.\n- `agu_icb_cmd_wmask`: whenever the AMO flag is set, 4'b0000 if the stored AMO bus-error flag is set and 4'b1111 otherwise; else the byte lanes selected by size and address bits [1:0] (byte: one lane; halfword: the pair selected by bit 1; word: all four; size 11: none).\n- `agu_icb_cmd_back2agu` is high for an aligned AMO; `agu_icb_cmd_lock` is high for an aligned AMO in IDLE.\n- `agu_icb_cmd_excl` is the info-bus EXCL bit, not affected by flush blocking; `agu_icb_cmd_size`, `agu_icb_cmd_usign` and `agu_icb_cmd_itag` pass through the info-bus size, unsigned bit and `agu_i_itag`.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n## Commit flags\n- `agu_o_cmt_ld`: load and not exclusive. `agu_o_cmt_stamo`: store, AMO, or exclusive.\n- `agu_o_cmt_misalgn`: a misaligned load, store or AMO. `agu_o_cmt_buserr`: aligned AMO and the stored AMO bus-error flag (`agu_icb_rsp_err` is not reported directly). `agu_o_wbck_err` is `agu_o_cmt_misalgn` or `agu_o_cmt_buserr`.\n- Alignment rule: in IDLE, a halfword is misaligned if address bit 0 is 1 and a word if address bits [1:0] are not 00. In every other state the access is treated as aligned (only aligned AMOs leave IDLE).\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n## Shared ALU requests\n- IDLE: `agu_req_alu_add` = 1 (even without `agu_i_valid`), op1 = `agu_i_rs1`, op2 = offset.\n- AMOALU: op1 = `agu_sbf_0_r`, op2 = `agu_i_rs2`, and the single request output matching the AMO flag (swap, add, and, or, xor, max, min, maxu, minu) is high.\n- WAIT2ND, 2ND, WBCK with the AMO flag set: add = 1, op1 = `agu_i_rs1`, op2 = offset.\n- Otherwise op1, op2 and all requests are 0. swap/and/or/xor/max/min/maxu/minu are high only in AMOALU.\n- The offset is 0 for AMO and for exclusive load/store, otherwise `agu_i_imm`.\n",
+   "category": "missing",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\n## Shared buffers and AMO error flag\nLet 'first' mean state 1ST with an aligned AMO flag and 'second' mean state 2ND with an aligned AMO flag.\n- `agu_sbf_0_ena`: response handshake while first or second. `agu_sbf_0_nxt`: `agu_icb_rsp_rdata` when first, `agu_sbf_0_r` when second, otherwise 0.\n- A one-bit error flag (reset 0) is loaded when `agu_sbf_0_ena` is high: with `agu_icb_rsp_err` when first, and with `agu_icb_rsp_err` OR its old value when second.\n- `agu_sbf_1_ena`: high in state AMOALU. `agu_sbf_1_nxt`: always equal to `agu_req_alu_res`.\n",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "with a frequency that is 1/(DIVIDER + 1) of the input frequency",
+   "new": "by toggling SD_CLK once every (DIVIDER + 1) rising edges of CLK, so its frequency is 1/(2 * (DIVIDER + 1)) of the input frequency",
+   "category": "contradiction",
+   "confidence": "high"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "The DIVIDER signal is used to control the division ratio.",
+   "new": "The DIVIDER signal is used to control the division ratio. An 8-bit counter, cleared by RST and on each toggle, is compared with DIVIDER for equality only; if DIVIDER is changed to a value below the current count, the counter keeps counting, wraps from 255 to 0, and toggles when it next equals DIVIDER.",
+   "category": "missing",
+   "confidence": "medium"
+  }
+ ]
+}

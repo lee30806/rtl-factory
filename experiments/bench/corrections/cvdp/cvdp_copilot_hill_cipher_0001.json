@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "test_hill_cipher.py",
+   "old": "temp = mod64(temp)",
+   "new": "temp = temp",
+   "category": "tb_defect",
+   "confidence": "high"
+  }
+ ]
+}

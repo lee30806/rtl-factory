@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Dispatch operations are stalled if a WFI request is pending or if other special conditions (like AMO or Fence) are active.",
+   "new": "Dispatch operations are stalled if a WFI request is pending or by the other conditions listed under Dispatch Condition (such as Fence). `amo_wait` affects only `wfi_halt_exu_ack`, not dispatch.",
+   "category": "contradiction",
+   "confidence": "medium"
+  }
+ ]
+}

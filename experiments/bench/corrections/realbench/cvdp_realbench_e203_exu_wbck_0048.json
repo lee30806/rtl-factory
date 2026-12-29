@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "",
+   "new": "\n\nThe ALU source is selected only when `alu_wbck_i_valid` is high and `longp_wbck_i_valid` is low. In every other case, including when neither request is valid, `rf_wbck_o_wdat` and `rf_wbck_o_rdidx` carry the long-pipeline data and index (they are not zeroed).\n",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}
