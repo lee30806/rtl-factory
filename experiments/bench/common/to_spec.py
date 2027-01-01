@@ -969,7 +969,7 @@ def clock_table_errors(spec_text: str) -> list[str]:
     return errs
 
 
-def header_check(top: str, prompt_text: str = ""):
+def header_check(top: str, prompt_text: str = "", required: list[str] = ()):
     def _check(work: Path) -> list[str]:
         text = (work / HEADER_OUT).read_text(encoding="utf-8", errors="replace")
         errs: list[str] = []
@@ -987,6 +987,7 @@ def header_check(top: str, prompt_text: str = ""):
         elif not [p for p in tops[0].body.portList if p.kind == pyslang.SymbolKind.Port]:
             errs.append("there are no ports")
         if tops:
+            errs += [f"port {n} is required by the specification and is missing" for n in required if not _named(n, text)]
             defaults = {m.group(1): m.group(2) for m in re.finditer(r"\bparameter\b[^=,;()]*?\b(\w+)\s*=\s*([^,;)\n]+?)\s*(?=[,;)\n])", text)}
             errs += [f"parameter {n}: the specification defines it from other parameters, so write the default as `{e}`, not as a number"
                      for n, e in flattened_parameters(prompt_text, defaults)]
@@ -1014,7 +1015,8 @@ def attachment_inputs(attachments: list[str]) -> dict[str, Path]:
     return out
 
 
-def ensure_header(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isolate: bool = True) -> TaskResult | None:
+def ensure_header(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isolate: bool = True,
+                  missing: list[dict] = ()) -> TaskResult | None:
     """For problems without a header (CVDP), the HeaderWriter agent writes one from the prompt alone. A written header is kept in work_dir and not rewritten.
     The testbench (grading criterion) is not used for header writing, following the official setup."""
     if item.header_sv.strip():
@@ -1028,7 +1030,12 @@ def ensure_header(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
         if Path(c).exists():
             inputs[f"cells/{Path(c).name}"] = Path(c)
     inputs.update(attachment_inputs(item.attachments))
-    task = Task("spec_writer", f"bench_header/{item.id}", HEADER_TASK.format(top=item.top, out=HEADER_OUT), inputs=inputs,
+    text = HEADER_TASK.format(top=item.top, out=HEADER_OUT)
+    if missing:
+        inputs["missing_ports.json"] = json.dumps(list(missing), ensure_ascii=False, indent=1)
+        text += ("\n## Revision\nAn earlier header lacked the ports listed in `missing_ports.json`. Declare them in addition to the others, "
+                 "with the direction and width the specification gives.\n")
+    task = Task("spec_writer", f"bench_header/{item.id}", text, inputs=inputs,
                 outputs=[HEADER_OUT], write_scope=["out/"], tools=False)
     task.isolate = isolate
     cfg = roles.agents.get("spec_writer") or roles.agents.get("verifier")
@@ -1039,7 +1046,7 @@ def ensure_header(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
         agent_work, run_root = RUNS / f"bench-header-{item.id}-{key}", RUNS
     else:
         agent_work, run_root = out.parent / "agent_work", None
-    res = run_task(cfg, task, agent_work, check=header_check(item.top, item.prompt_text), retries=roles.limits.get("agent_retries", 2), run_root=run_root)
+    res = run_task(cfg, task, agent_work, check=header_check(item.top, item.prompt_text, [f["port"] for f in missing]), retries=roles.limits.get("agent_retries", 2), run_root=run_root)
     if not res.ok:
         raise RuntimeError(f"header writing failed: {res.errors[:3]}")
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -1264,18 +1271,30 @@ REVIEW_TASK = """\
 # Task: compare a SPEC with the original specification, statement by statement
 
 `prompt.txt` is the original specification of a hardware block. `spec.md` is a SPEC written from it; an RTL designer implements sections 1-9 of the SPEC.
+`header.sv` is the fixed module header; its ports cannot be added by the designer.
 Go through `prompt.txt` one statement at a time (sentences, list items, table rows, code comments, waveform notes) and check that the SPEC says the same.
 
 Report only:
 - `missing`: behaviour, a condition, a timing or clock edge, a value, a name or a case that the original states and sections 1-9 do not carry.
 - `contradiction`: sections 1-9 say something different from the original, or two places of the SPEC disagree about something the original states
   (for example the requirements use both clock edges and the section 2 table lists one).
+- `port`: a port of the top module that `prompt.txt` requires (also by asking to add an output to an existing design) and `header.sv` does not declare.
+  Add `"port": "<port name exactly as prompt.txt writes it>"` to such a finding.
 
 Do not report style, wording, or things the original does not state. Do not read anything outside the current directory and do not use web search.
 
-Write `{out}`: {{"findings": [{{"kind": "missing|contradiction", "original": "<text copied verbatim from prompt.txt>", "problem": "<what the SPEC says instead or omits>"}}]}}
+Write `{out}`: {{"findings": [{{"kind": "missing|contradiction|port", "original": "<text copied verbatim from prompt.txt>", "problem": "<what the SPEC says instead or omits>"}}]}}
 Write {{"findings": []}} when there is nothing to report. Write at most 15 findings, most important first.
 """
+
+
+def _named(name: str, text: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z_]\w*", name) and re.search(rf"\b{name}\b", text))
+
+
+def missing_ports(findings: list[dict], header_text: str) -> list[dict]:
+    """Port findings whose port the header really lacks."""
+    return [f for f in findings if f["kind"] == "port" and not _named(f["port"], header_text)]
 
 
 def review_check(prompt_text: str):
@@ -1285,18 +1304,20 @@ def review_check(prompt_text: str):
     def _check(work: Path) -> list[str]:
         try:
             items = json.loads((work / REVIEW_OUT).read_text(encoding="utf-8"))["findings"]
-            bad = [n for n, it in enumerate(items) if it["kind"] not in ("missing", "contradiction") or not str(it["problem"]).strip()
+            bad = [n for n, it in enumerate(items) if it["kind"] not in ("missing", "contradiction", "port") or not str(it["problem"]).strip()
+                   or it["kind"] == "port" and not _named(str(it.get("port", "")), prompt_text)
                    or not str(it["original"]).strip() or squash(str(it["original"])) not in original]
         except (OSError, json.JSONDecodeError, KeyError, TypeError) as e:
             return [f"cannot read the findings: {e}"]
-        return [f"finding {n}: kind is missing|contradiction, and original must be copied verbatim from prompt.txt" for n in bad]
+        return [f"finding {n}: kind is missing|contradiction|port (a port finding names a `port` that prompt.txt writes), and original must be copied verbatim from prompt.txt"
+                for n in bad]
     return _check
 
 
-def review_spec(item: BenchItem, draft: str, cfg, agent_work: Path, run_root: Path | None, isolate: bool) -> list[dict]:
+def review_spec(item: BenchItem, draft: str, header_text: str, cfg, agent_work: Path, run_root: Path | None, isolate: bool) -> list[dict]:
     """Statements of the original that the draft omits or contradicts. An unusable review is treated as no findings."""
     task = Task("spec_writer", f"bench_spec_review/{item.id}", REVIEW_TASK.format(out=REVIEW_OUT),
-                inputs={"prompt.txt": item.prompt_text, "spec.md": strip_prompt_appendix(draft)}, outputs=[REVIEW_OUT], write_scope=["out/"], tools=False)
+                inputs={"prompt.txt": item.prompt_text, "spec.md": strip_prompt_appendix(draft), "header.sv": header_text}, outputs=[REVIEW_OUT], write_scope=["out/"], tools=False)
     task.isolate = isolate
     res = run_task(cfg, task, agent_work, check=review_check(item.prompt_text), retries=1, run_root=run_root)
     if not res.ok:
@@ -1333,20 +1354,35 @@ def generate_spec(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
         return None, res.errors, res
 
     draft = Path(res.outputs[OUT]).read_text(encoding="utf-8")
-    if res.ok and roles.limits.get("spec_review", 1):
-        findings = review_spec(item, draft, cfg, agent_work.with_name(agent_work.name + "-review"), run_root, isolate)
-        (work_dir / "spec_review.json").write_text(json.dumps({"findings": findings}, ensure_ascii=False, indent=1), encoding="utf-8")
-        if findings:
-            fix = make_bench_spec_task(item, tables, header_text, notes)
-            fix.isolate = isolate
-            fix.inputs["previous_spec.md"] = draft
-            fix.inputs["review.json"] = json.dumps({"findings": findings}, ensure_ascii=False, indent=1)
-            fix.text += ("\n## Revision\n`previous_spec.md` is your earlier draft and `review.json` lists statements of `prompt.txt` that it omits or "
-                         "contradicts. Start from the draft, fix each finding that `prompt.txt` really supports, and keep the rest unchanged.\n")
-            fixed = run_task(cfg, fix, agent_work.with_name(agent_work.name + "-revise"), check=bench_spec_check(top_l1, item.prompt_text, item.top),
-                             retries=1, run_root=run_root)
-            if fixed.ok:   # a revision that does not pass the checks is dropped and the checked draft is used
-                draft, res = Path(fixed.outputs[OUT]).read_text(encoding="utf-8"), fixed
+    rounds: list[list[dict]] = []
+    # review, revise, and review the revision once more: a finding can survive the first revision
+    for n in range(roles.limits.get("spec_review", 2) if res.ok else 0):
+        findings = review_spec(item, draft, header_text, cfg, agent_work.with_name(f"{agent_work.name}-review{n}"), run_root, isolate)
+        rounds.append(findings)
+        (work_dir / "spec_review.json").write_text(json.dumps({"findings": rounds[0], "after_revision": rounds[1:]}, ensure_ascii=False, indent=1),
+                                                   encoding="utf-8")
+        if not findings:
+            break
+        ports = missing_ports(findings, header_text)
+        written = work_dir / "header_writer" / "header.sv"   # only a header written here can be changed; a benchmark's header is the interface
+        if ports and written.exists() and not (work_dir / "header_writer" / "header.first.sv").exists():
+            written.rename(written.with_name("header.first.sv"))
+            item.header_sv = ""
+            extra = ensure_header(item, work_dir, roles, isolate=isolate, missing=ports)
+            spec_out, errs, again = generate_spec(item, work_dir, roles, isolate=isolate)
+            again.attempts += res.attempts + (extra.attempts if extra else [])
+            return spec_out, errs, again
+        fix = make_bench_spec_task(item, tables, header_text, notes)
+        fix.isolate = isolate
+        fix.inputs["previous_spec.md"] = draft
+        fix.inputs["review.json"] = json.dumps({"findings": findings}, ensure_ascii=False, indent=1)
+        fix.text += ("\n## Revision\n`previous_spec.md` is your earlier draft and `review.json` lists statements of `prompt.txt` that it omits or "
+                     "contradicts. Start from the draft, fix each finding that `prompt.txt` really supports, and keep the rest unchanged.\n")
+        fixed = run_task(cfg, fix, agent_work.with_name(f"{agent_work.name}-revise{n}"), check=bench_spec_check(top_l1, item.prompt_text, item.top),
+                         retries=1, run_root=run_root)
+        if not fixed.ok:   # a revision that does not pass the checks is dropped and the checked draft is used
+            break
+        draft, res = Path(fixed.outputs[OUT]).read_text(encoding="utf-8"), fixed
 
     spec_out = work_dir / "spec.md"
     # append the full original text as an appendix so Architect, Author, Verifier and Repair can find in the original the details missing from the SPEC

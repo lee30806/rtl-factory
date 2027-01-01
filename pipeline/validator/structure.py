@@ -323,10 +323,15 @@ def v8_domain(m: Module, library: dict[str, Module]) -> list[Issue]:
     Reset ports are read only by comb and create no domain (used to decide outputs while reset is asserted)."""
     dom, out = signal_domains(m, library)
     storage = m.storage()
+    stated = {b["id"] for b in m.blocks if any(c.get("method") == "stated" for c in b.get("crossing", []))}
     for name, ds in sorted(dom.items()):
         s = storage.get(name)
         if s and s.kind != "reg" and len(ds - {None}) > 1 and not _one_group(m, ds):
-            out.append(Issue("V8", f"signals/{name}", f"a wire mixes domains of different clock groups: {sorted(ds)}"))
+            writers = [b["id"] for b in m.blocks if name in b.get("writes", [])]
+            if writers and all(w in stated for w in writers):
+                out.append(Issue("V8", f"signals/{name}", f"mixes clock groups {sorted(ds)} as the specification states", severity="warning"))
+            else:
+                out.append(Issue("V8", f"signals/{name}", f"a wire mixes domains of different clock groups: {sorted(ds)}"))
     mems = m.memories()
     resets = m.all_reset_ports()
     wired = {n for i in m.instances if i["module"] in library for n in _inst_nets(m, i["name"], library).values()}

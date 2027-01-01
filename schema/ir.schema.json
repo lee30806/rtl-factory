@@ -730,6 +730,9 @@
         "body": {
           "type": "string",
           "minLength": 1
+        },
+        "crossing": {
+          "$ref": "#/$defs/block_seq/properties/crossing"
         }
       }
     },
@@ -788,11 +791,15 @@
               "method": {
                 "enum": [
                   "gray",
-                  "qualified"
+                  "qualified",
+                  "stated"
                 ]
               },
               "enable": {
                 "$ref": "#/$defs/ident"
+              },
+              "quote": {
+                "type": "string"
               }
             }
           }

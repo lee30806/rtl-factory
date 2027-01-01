@@ -652,7 +652,8 @@ class Run:
                        "source": "external check report. The tests inside the pipeline passed but an external tool flagged this line"}
             cells = self.externals(tree)
             res = self.agent("repair", with_lib(repair.make_task(f"repair/{m}/c0/external", st["ir"], self.spec_path, failure, []), cells),
-                             repair.check(st["ir"], {n: Module(c) for n, c in cells.items()}))
+                             repair.check(st["ir"], {n: Module(c) for n, c in cells.items()},
+                                          spec_text=self.spec_path.read_text(encoding="utf-8")))
             st["repairs"] += 1
             if not res.ok:
                 st.update(status="failed", reason=f"Repair for the external report failed: {res.errors[:3]}")
@@ -853,7 +854,7 @@ class Run:
         cells = self.externals(tree)
         res = self.agent("author", self.add_feedback(author.make_task(f"author/{mod}/c{c}{self.arch_tag()}", l1, self.spec_path, children=cells,
                                                                       lang=lang, contracts=contracts)),
-                         author.check(l1, cells, lang=lang))
+                         author.check(l1, cells, lang=lang, spec_text=self.spec_path.read_text(encoding="utf-8")))
         if not res.ok:
             st.update(status="failed", reason=f"Author failed: {res.errors[:3]}")
         else:
@@ -1193,7 +1194,8 @@ class Run:
                 rres = self.agent("repair", with_lib(repair.make_task(f"repair/{mod}/c{c}/r{n}{self.arch_tag()}", st["ir"],
                                                                       self.spec_path, mod_failure, st["history"], block, lead=pin), cells),
                                   repair.check(st["ir"], {n: Module(c) for n, c in cells.items()},
-                                               siblings=set(block["siblings"]) if block else None, pinned=bool(pin)))
+                                               siblings=set(block["siblings"]) if block else None, pinned=bool(pin),
+                                               spec_text=self.spec_path.read_text(encoding="utf-8")))
                 st[used] = st.get(used, 0) + 1
                 st["repair_seq"] = n + 1
                 if failed:

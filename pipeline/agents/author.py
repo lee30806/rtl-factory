@@ -12,6 +12,7 @@ from pathlib import Path
 
 from pipeline.agents.task import ROOT, SPEC_GUIDE, Task
 from pipeline.ir.model import Module, frozen_l1
+from pipeline.validator.cdc import stated_quote_errors
 from pipeline.validator.checks import errors, validate
 
 GUIDE = ROOT / "pipeline" / "agents" / "prompts" / "ir_guide.md"
@@ -110,7 +111,7 @@ def make_task(name: str, l1: dict, spec: str | Path, children: dict[str, dict] |
     return Task("author", name, text, inputs=inputs, outputs=[out_rel(module)], write_scope=["out/"])
 
 
-def check(l1: dict, children: dict[str, dict] | None = None, lang: str = "sv"):
+def check(l1: dict, children: dict[str, dict] | None = None, lang: str = "sv", spec_text: str = ""):
     """Exit gate: judged by the repository's Validator (not the copy in the work directory) and the original L1."""
     def _check(work: Path) -> list[str]:
         try:
@@ -118,7 +119,7 @@ def check(l1: dict, children: dict[str, dict] | None = None, lang: str = "sv"):
         except (OSError, json.JSONDecodeError) as e:
             return [f"cannot read the IR: {e}"]
         lib = {n: Module(c) for n, c in (children or {}).items()}
-        errs = [str(i) for i in errors(validate(Module(raw), lib))]
+        errs = [str(i) for i in errors(validate(Module(raw), lib))] + stated_quote_errors(raw, spec_text)
         mine, frozen = frozen_l1(raw), frozen_l1(l1)
         errs += [f"[frozen] {k}: differs from the frozen L1" for k in frozen if mine.get(k) != frozen.get(k)]
         if raw.get("lang", "sv") != lang:

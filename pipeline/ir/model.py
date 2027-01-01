@@ -169,7 +169,13 @@ class Module:
 
     def readable(self) -> set[str]:
         """Signal names readable in fragments (excluding constants). Only comb reads reset ports (V8)."""
-        return {p.name for p in self.ports if not p.derived and p.dir != "inout"} | set(self.storage()) | self.all_reset_ports()
+        return {p.name for p in self.ports if not p.derived and p.dir != "inout"} | set(self.storage()) | self.all_reset_ports() | self.stated_clock_reads()
+
+    def stated_clock_reads(self) -> set[str]:
+        """Clock ports that a comb block reads as data because the specification says so (crossing mark `stated`)."""
+        clocks = {d["clock"] for d in self.domains.values()}
+        return {c.get("signal") for b in self.blocks if b["kind"] == "comb" for c in b.get("crossing", [])
+                if c.get("method") == "stated" and c.get("signal") in clocks}
 
     def constants(self) -> set[str]:
         """Parameters and enum members. Fragments need not list them in reads."""

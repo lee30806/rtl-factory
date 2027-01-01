@@ -26,6 +26,23 @@ class _Assign:
     nonblocking: bool = True
 
 
+APPENDIX_HEAD = "## Appendix A. Original specification"
+
+
+def stated_quote_errors(ir: dict, spec_text: str) -> list[str]:
+    """A `stated` mark lifts a clock domain rule, so it must quote the original specification (the appendix of the SPEC if it has one)."""
+    squash = lambda s: " ".join(re.sub(r"[`*_]", "", s).split()).lower()
+    original = squash(spec_text.split(APPENDIX_HEAD, 1)[-1])
+    errs = []
+    for b in ir.get("blocks", []):
+        for c in b.get("crossing", []):
+            quote = squash(str(c.get("quote", "")))
+            if c.get("method") == "stated" and (len(quote) < 20 or quote not in original):
+                errs.append(f'[V8] blocks/{b.get("id")}: the "quote" of a stated crossing ({c.get("signal")}) must be a sentence copied verbatim '
+                            "from the original specification that asks for this structure")
+    return errs
+
+
 def _names(node) -> list[str]:
     out: list[str] = []
 
@@ -173,7 +190,10 @@ def safe_crossings(m: Module, dom: dict[str, set], wired: set[str]) -> tuple[set
         mark = next((c for c in seqs[bid].get("crossing", []) if c.get("signal") == r), None)
         if mark is None:
             continue
-        if mark.get("method") == "gray":
+        if mark.get("method") == "stated":
+            allowed.add((bid, r))
+            warnings.append((bid, f"{r} is read without synchronization because the specification states it"))
+        elif mark.get("method") == "gray":
             if two_stage(bid, r):
                 allowed.add((bid, r))
                 warnings.append((bid, f"Gray code crossing: check that {r} changes only one bit at a time"))

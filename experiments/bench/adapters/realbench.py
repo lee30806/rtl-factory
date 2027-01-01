@@ -256,6 +256,13 @@ def trace_mismatch(item: BenchItem, cmd: list[str], files: list[str], eval_dir: 
     ins = [n for n in ins if n not in clocks]   # the clock of the sampling edge always has the same value, so it is left out of the table
     fmt = " ".join(["%0t", *["%b"] * len(ins), "|", *["%b"] * (2 * len(outs))])
     args = ", ".join(["$time", *ins, *[f"{o}_ref, {o}_dut" for o in outs]])
+    # registers and wires of the candidate's top module: our own values, which show where inside the design the first mismatch comes from
+    cand = next((Path(f) for f in files if Path(f).name == f"{item.top}.sv"), None)
+    inst = re.search(rf"^\s*{re.escape(item.top)}\b\s*(?:#\s*\((?:[^()]|\([^()]*\))*\)\s*)?([A-Za-z_]\w*)\s*\(", text, re.M)
+    inner = internal_names(cand.read_text(encoding="utf-8", errors="replace"), item.top, {n for n, _, _ in ports}) if cand and inst else []
+    if inner:
+        fmt += " | " + " ".join(["%b"] * len(inner))
+        args += "".join(f", {inst.group(1)}.{n}" for n in inner)
     mon = (f"\n    // rtl-factory mismatch recorder (unrelated to the official verdict)\n    integer rtlf_fd = $fopen(\"trace.txt\", \"w\");\n"
            f"    always @({event}) $fdisplay(rtlf_fd, \"{fmt}\", {args});\n")
     start = re.search(rf"^\s*module\s+{re.escape(tb_top)}\b", text, re.M).start()
@@ -271,12 +278,30 @@ def trace_mismatch(item: BenchItem, cmd: list[str], files: list[str], eval_dir: 
     if comp.returncode != 0 or not (tdir / "obj_dir" / f"V{tb_top}").exists():
         return ""
     subprocess.run([str(tdir / "obj_dir" / f"V{tb_top}")], cwd=tdir, capture_output=True, text=True, timeout=timeout)
-    rows = []
+    rows, internal = [], []
     for i, ln in enumerate((tdir / "trace.txt").read_text(encoding="utf-8", errors="replace").splitlines()):
         left, _, right = ln.partition("|")
+        right, _, deep = right.partition("|")
         lv, rv = left.split(), right.split()
         if len(lv) != 1 + len(ins) or len(rv) != 2 * len(outs):
             continue
         rows.append({"cyc": i, "time": lv[0], "ins": dict(zip(ins, lv[1:])),
                      "exp": {o: rv[2 * k] for k, o in enumerate(outs)}, "act": {o: rv[2 * k + 1] for k, o in enumerate(outs)}})
-    return mismatch_trace.summarize(rows, clock, "official TB stimulus, expected = output of the TB's answer model")
+        internal.append(deep.split())
+    out = mismatch_trace.summarize(rows, clock, "official TB stimulus, expected = output of the TB's answer model")
+    first = next((k for k, r in enumerate(rows) if any(mismatch_trace.differs(r["exp"][o], r["act"][o]) for o in outs)), None)
+    if out and inner and first is not None:
+        out += "\ninternal signals of your design before the first mismatch (cycle: name=value):" + "".join(
+            f"\n{rows[k]['cyc']}: " + " ".join(f"{n}={mismatch_trace.show(v)}" for n, v in zip(inner, internal[k]))
+            for k in range(max(0, first - 3), first + 1))
+    return out
+
+
+def internal_names(code: str, top: str, ports: set, limit: int = 24) -> list[str]:
+    """Packed signals declared in the body of module `top` (arrays and ports are left out)."""
+    m = re.search(rf"^\s*module\s+{re.escape(top)}\b.*?\)\s*;(.*?)^\s*endmodule", code, re.M | re.S)
+    if not m:
+        return []
+    body = re.sub(r"\b(function|task)\b.*?\bend\1\b", "", m.group(1), flags=re.S)
+    names = re.findall(r"^\s*(?:reg|logic|wire)\b(?:\s+(?:signed|unsigned))?(?:\s*\[[^\]]*\])*\s+([A-Za-z_]\w*)\s*(?:;|=)", body, re.M)
+    return [n for n in dict.fromkeys(names) if n not in ports][:limit]

@@ -679,7 +679,7 @@ def v5_drivers(m: Module, library: dict[str, Module]) -> list[Issue]:
             out.append(Issue("V5", node, f"a forwarding output is a wire: {p.name}"))
         add(p.name, node)
         for b in m.blocks:
-            if p.name in b.get("reads", []):
+            if p.name in b.get("reads", []) and p.name not in m.stated_clock_reads():
                 out.append(Issue("V5", f'blocks/{b["id"]}', f"a forwarded clock or reset is not read in logic: {p.name}"))
     for p in m.ports:
         if p.dir == "input" and p.name in writers:

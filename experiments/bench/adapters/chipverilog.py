@@ -245,6 +245,20 @@ def grader_defect(r: dict) -> str:
     return f'{r.get("status")}: {why}. {str(r.get("reason", ""))[:300]}' if why else ""
 
 
+def refute(item: BenchItem, text: str, eval_dir: Path, verdict: dict) -> dict:
+    """An equivalence check that timed out says nothing. A random-input comparison can still show the candidate is wrong: then it is an ordinary
+    function failure that Repair can work on. Finding no mismatch proves nothing, so the verdict stays a timeout (never a pass)."""
+    try:
+        cex = counterexample(item, text, Path(eval_dir) / "cex")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        cex = ""
+    if not cex:
+        return verdict
+    (Path(eval_dir) / "counterexample.log").write_text(cex + "\n", encoding="utf-8")
+    return {**verdict, "status": "function_fail", "stage": "sim", "grader_defect": "", "diagnosis": cex,
+            "log_tail": f"function_fail: {cex} (the official equivalence check timed out; this mismatch comes from a random-input comparison)"}
+
+
 def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int = 1800) -> dict[str, Any]:
     """Merge the candidate SV files into one, put it in the official result tree (`<root>/rtlf/<module>/<module>_t1.v`) and run the official verify.
     If two modules have the same name only the first (provided cell) is kept."""
@@ -257,9 +271,9 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
     try:
         r, adir, log = _verify(text, name, eval_dir, timeout)
     except subprocess.TimeoutExpired:   # the official tool overran its own --timeout: no verdict, and one problem must not stop the suite
-        return {"ok": False, "kind": "chipverilog", "status": "equivalence_timeout", "stage": "tool_error",
-                "log_tail": "the official tool did not finish in time",
-                "grader_defect": grader_defect({"status": "equivalence_timeout"})}
+        return refute(item, text, eval_dir, {"ok": False, "kind": "chipverilog", "status": "equivalence_timeout", "stage": "tool_error",
+                                             "log_tail": "the official tool did not finish in time",
+                                             "grader_defect": grader_defect({"status": "equivalence_timeout"})})
     if not r:
         return {"ok": False, "kind": "chipverilog", "stage": "tool_error", "log_tail": log[-1000:],
                 "grader_defect": "the official tool left no result (grading tool error)"}
@@ -292,13 +306,14 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
     gd = grader_defect(r)
     if not ok and stubs and not gd:
         gd = f"missing_submodules: official tool graded with stub(s) {stubs} missing from dataset"
-    return {"ok": ok, "kind": "chipverilog", "status": r.get("status"), "flow": r.get("flow"), "proof_type": r.get("proof_type"),
+    verdict = {"ok": ok, "kind": "chipverilog", "status": r.get("status"), "flow": r.get("flow"), "proof_type": r.get("proof_type"),
             "stage": stage, "unproven_outputs": unproven, "deduped_modules": dropped, "diagnosis": diag, "stub_modules": stubs,
             "grader_defect": gd,
             "log_tail": "" if ok else (f'{r.get("status")}: ' + (diag + " " if diag else "")
                                        + (f"submodule {stubs} of the answer is not in the dataset, so graded with the official tool's stub (grading defect). " if stubs else "")
                                        + (f"outputs not proven equivalent to the answer {unproven[:20]} (cycle-by-cycle comparison). " if unproven else "")
                                        + f'{r.get("reason", "")} {r.get("counterexample_summary", "")}')[:1500 + len(diag)]}
+    return refute(item, text, eval_dir, verdict) if r.get("status") == "equivalence_timeout" and not stubs else verdict
 
 
 CEX_CYCLES = 300

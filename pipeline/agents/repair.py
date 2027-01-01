@@ -14,6 +14,7 @@ from pathlib import Path
 from pipeline.agents.task import ROOT, SPEC_GUIDE, Task
 from pipeline.ir.model import Module
 from pipeline.patch.apply import apply
+from pipeline.validator.cdc import stated_quote_errors
 from pipeline.validator.checks import errors, validate
 
 GUIDE = ROOT / "pipeline" / "agents" / "prompts" / "ir_guide.md"
@@ -149,7 +150,8 @@ def suspect(patches: object) -> tuple[str, str] | None:
     return None
 
 
-def check(ir: dict, library: dict[str, Module] | None = None, siblings: set[str] | None = None, pinned: bool = False):
+def check(ir: dict, library: dict[str, Module] | None = None, siblings: set[str] | None = None, pinned: bool = False,
+          spec_text: str = ""):
     """pinned: the lead designated this module as the place to fix. Naming sibling modules is not accepted."""
     def _check(work: Path) -> list[str]:
         try:
@@ -167,5 +169,5 @@ def check(ir: dict, library: dict[str, Module] | None = None, siblings: set[str]
         res = apply(ir, patches)
         if not res.ok:
             return [f"patch rejected: {r['reason']}" for r in res.rejected]
-        return [str(i) for i in errors(validate(Module(res.ir), library or {}))]
+        return [str(i) for i in errors(validate(Module(res.ir), library or {}))] + stated_quote_errors(res.ir, spec_text)
     return _check

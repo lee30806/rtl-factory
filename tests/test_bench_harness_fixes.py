@@ -956,3 +956,31 @@ def test_review_findings_must_quote_the_original(tmp_path):
     assert check(tmp_path) == []
     f.write_text(json.dumps({"findings": [{"kind": "missing", "original": "wraps at 9", "problem": "no wrap"}]}))
     assert check(tmp_path)
+
+
+def test_review_reports_a_required_port_the_header_lacks(tmp_path):
+    prompt = "Add the output `store_count` to the module."
+    (tmp_path / "out").mkdir()
+    finding = {"kind": "port", "port": "store_count", "original": "Add the output `store_count` to the module.", "problem": "not in header"}
+    (tmp_path / ts.REVIEW_OUT).write_text(json.dumps({"findings": [finding]}), encoding="utf-8")
+    assert not ts.review_check(prompt)(tmp_path)
+    assert ts.missing_ports([finding], "module m(input logic a);") and not ts.missing_ports([finding], "module m(output store_count);")
+    (tmp_path / ts.REVIEW_OUT).write_text(json.dumps({"findings": [dict(finding, port="made_up")]}), encoding="utf-8")
+    assert ts.review_check(prompt)(tmp_path)
+    (tmp_path / "out" / "header.sv").write_text("module m(input logic a); endmodule\n", encoding="utf-8")
+    assert any("store_count" in e for e in ts.header_check("m", prompt, ["store_count"])(tmp_path))
+
+
+def test_equivalence_timeout_is_refuted_only_by_a_real_mismatch(tmp_path, monkeypatch):
+    verdict = {"ok": False, "kind": "chipverilog", "status": "equivalence_timeout", "stage": "tool_error", "grader_defect": "timeout"}
+    monkeypatch.setattr(cv, "counterexample", lambda *a: "")
+    assert cv.refute(None, "", tmp_path, verdict) == verdict
+    monkeypatch.setattr(cv, "counterexample", lambda *a: "y: cycle 3, expected 1 actual 0")
+    out = cv.refute(None, "", tmp_path, verdict)
+    assert out["status"] == "function_fail" and not out["ok"] and not out["grader_defect"] and "cycle 3" in out["diagnosis"]
+
+
+def test_internal_signals_of_the_candidate_top():
+    code = ("module other;\n  logic x;\nendmodule\nmodule m (\n  input logic clk,\n  output logic y\n);\n  logic [3:0] cnt;\n  logic [7:0] mem [4];\n"
+            "  wire full = cnt[3];\n  function automatic logic f(input logic a);\n    logic t;\n    t = a;\n  endfunction\n  logic y_q;\nendmodule\n")
+    assert rb_adapter.internal_names(code, "m", {"clk", "y"}) == ["cnt", "full", "y_q"]

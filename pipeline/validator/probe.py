@@ -56,7 +56,7 @@ def build(m: Module, library: dict[str, Module] | None = None) -> Probe:
     for port in m.ports:
         if not port.derived:
             p.add(f"  {port.type} {port.name};", "V3", f"ports/{port.name}")
-    for name in sorted(m.all_reset_ports()):   # comb fragments may read reset ports
+    for name in sorted(m.all_reset_ports() | m.stated_clock_reads()):   # comb fragments may read reset ports and stated clock ports
         p.add(f"  logic {name};", "V3", f"domains/{name}")
     for s in m.signals:
         p.add(f"  {s.type} {s.name};", "V3", f"signals/{s.name}")

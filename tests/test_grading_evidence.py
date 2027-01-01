@@ -70,6 +70,6 @@ def test_a_grading_tool_that_overruns_gives_no_verdict_instead_of_crashing(tmp_p
 
     monkeypatch.setattr(chipverilog, "_verify", overrun)
     (tmp_path / "a.sv").write_text("module a; endmodule\n")
-    item = SimpleNamespace(reference_rtl=[str(tmp_path / "a" / "a.v")])
+    item = SimpleNamespace(reference_rtl=[str(tmp_path / "a" / "a.v")], header_sv="", top="a", prompt_text="")
     r = chipverilog.evaluate(item, [tmp_path / "a.sv"], tmp_path / "eval")
     assert not r["ok"] and r["grader_defect"].startswith("equivalence_timeout")
