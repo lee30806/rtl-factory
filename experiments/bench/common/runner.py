@@ -601,8 +601,10 @@ def run_bench_item(
     # and if that fails, the SPEC is corrected from the external TB results and rerun (ext1..).
     rounds: list[dict[str, Any]] = []
     status = first["rep"].get("status", "failed")
-    last, cur_spec, last_round = first, spec_path, None
+    last, last_round = first, None
     prev: dict[str, Any] | None = None
+    # the next revision starts from the closest round so far, not from a later one that did worse
+    base, base_spec, regressed = first, spec_path, []
     if ext_fix_rounds > 0 and not skip_verifier and (k := repair_trigger(item, first)) is not None:
         rdir = out_dir / "ext_repair"
         seed = {"parent": str(out_dir / "run"), "kind": "external_repair", "candidate": k, "failures": {}}
@@ -613,10 +615,12 @@ def run_bench_item(
                        "spec": str(spec_path), "changes": [], "spec_errors": [], **_round_fields(last)})
         if last["rep"].get("status") == "paused_quota":
             status = "paused_quota"
+        elif round_badness(last) <= round_badness(base):
+            base = last
     for n in range(1, ext_fix_rounds + 1):
         if status == "paused_quota":
             break
-        trigger = ext_fix_trigger(item, last)
+        trigger = ext_fix_trigger(item, base)
         if trigger is None or (prev is not None and sim_timed_out(prev) and sim_timed_out(last)):
             break   # stop fixing after two simulation timeouts in a row
         prev = last
@@ -626,16 +630,17 @@ def run_bench_item(
         if trigger == "rejected":
             if kept:
                 break   # rejected again after being told why
-            feedback = rejection_feedback(last)
+            feedback = rejection_feedback(base)
         else:
-            feedback = None if kept else code_fault_feedback(last)
+            feedback = None if kept else code_fault_feedback(base)
         try:
             if feedback:
                 (rdir / "run").mkdir(parents=True, exist_ok=True)
                 (rdir / "run" / "feedback.json").write_text(json.dumps(feedback, ensure_ascii=False, indent=1), encoding="utf-8")
-                new_spec, changes, errs, runs = cur_spec, [], [], 0
+                new_spec, changes, errs, runs = base_spec, [], [], 0
             else:
-                new_spec, changes, errs, runs = _ext_fix_spec(item, rdir, trigger, cur_spec, out_dir, last, roles, isolate)
+                new_spec, changes, errs, runs = _ext_fix_spec(item, rdir, trigger, base_spec, out_dir, base, roles, isolate,
+                                                          *([regressed] if regressed else []))
         except QuotaExceeded as exc:
             status = "paused_quota"
             rounds.append({"round": n, "trigger": trigger, "spec_errors": [str(exc)], "pipeline_status": "paused_quota"})
@@ -655,7 +660,10 @@ def run_bench_item(
         if last["rep"].get("status") == "paused_quota":
             status = "paused_quota"
             break
-        cur_spec = new_spec
+        if round_badness(last) <= round_badness(base):
+            base, base_spec, regressed = last, new_spec, []
+        else:
+            regressed = [*regressed, *changes]
 
     rep = first["rep"]
     result = BenchResult(
@@ -908,6 +916,21 @@ def sim_timed_out(scored: dict[str, Any]) -> bool:
     return bool(evals) and all(e.get("stage") == "sim_timeout" or e.get("status") == "sim_timeout" for e in evals)
 
 
+def round_badness(scored: dict[str, Any]) -> tuple[int, int]:
+    """How far the best candidate of a round is from passing the external TB, smaller is closer: (how far grading got, number of
+    failing tests, outputs or mismatches). Rounds are compared so that a revision that made things worse is not built on."""
+    def one(e: dict) -> tuple[int, int]:
+        if e.get("ok"):
+            return 0, 0
+        if e.get("stage") not in ("sim", "equivalence"):
+            return (2 if e.get("stage") else 3), 0   # stopped before comparing behaviour, or never graded
+        count = e.get("mismatches")
+        if not isinstance(count, int):
+            count = len(e.get("failed_tests") or e.get("unproven_outputs") or [])
+        return 1, count or 10**9   # failed without a count: as bad as any graded failure
+    return min((one(c["bench_eval"]) for c in scored["candidates"].values()), default=(3, 0))
+
+
 def ext_fix_trigger(item: BenchItem, scored: dict[str, Any]) -> str | None:
     """When external TB correction is needed: no candidate passed the external TB (external_fail), or the pipeline failed to choose a passing candidate (internal_mismatch).
     Not done if grading has no external TB (equivalence only, LEC), no candidate reached grading (no evidence), or the run stopped on quota."""
@@ -938,6 +961,7 @@ def ext_fix_trigger(item: BenchItem, scored: dict[str, Any]) -> str | None:
 def rejection_feedback(scored: dict[str, Any]) -> dict | None:
     """Feedback from the checks that rejected the design before grading. None if no reason was recorded."""
     reasons = [f"{k}: {v['reason']}" for k, v in scored["rep"].get("candidates", {}).items() if v.get("reason")]
+    reasons += [r["message"] for r in scored["rep"].get("review", []) if r.get("code") == "ARCHITECT_FAILED"]
     return {"judgments": [], "failures": reasons} if reasons else None
 
 
@@ -954,7 +978,7 @@ def code_fault_feedback(scored: dict[str, Any]) -> dict | None:
 
 
 def _ext_fix_spec(item: BenchItem, rdir: Path, trigger: str, spec_path: Path, out_dir: Path, scored: dict[str, Any],
-                  roles: roles_mod.Roles, isolate: bool) -> tuple[Path | None, list[dict], list[str], int]:
+                  roles: roles_mod.Roles, isolate: bool, regressed: list[dict] | None = None) -> tuple[Path | None, list[dict], list[str], int]:
     """Correct the SPEC from external TB results. A SPEC already corrected (resume) is not regenerated."""
     done = rdir / "spec" / "spec.md"
     if done.exists():
@@ -982,6 +1006,8 @@ def _ext_fix_spec(item: BenchItem, rdir: Path, trigger: str, spec_path: Path, ou
     internal = {"pipeline_status": rep.get("status"), "chosen": rep.get("chosen"),
                 "passing_candidates": [ck for ck, c in scored["candidates"].items() if c["bench_eval"].get("ok")],
                 "review": [{"code": r["code"], "message": r["message"]} for r in rep.get("review", [])]}
+    if regressed:
+        internal["changes_that_made_grading_worse"] = regressed
     new_spec, changes, errs, res = ext_fix.revise_spec(item, rdir / "spec", trigger, spec_path, top_l1, tables, header_text,
                                                        cands, internal, roles, isolate=isolate)
     return new_spec, changes, errs, res.attempts

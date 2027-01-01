@@ -10,7 +10,7 @@
   {
    "file": "prompt.txt",
    "old": "      - Four reads to populate `sys_adr` and `cmd_arg` (16 bits at a time)\n        - After last read, start TX FIFO",
-   "new": "      - Four reads to populate `sys_adr` and `cmd_arg` (16 bits at a time), one per cycle with ack_i_s_xx high, in the order sys_adr[15:0], sys_adr[31:16], cmd_arg[15:0], cmd_arg[31:16] (same order for Tx and Rx). re_s_xx is deasserted when the third word (cmd_arg[15:0]) is taken and stays low (for 32-bit RAM: when the second word is taken).\n        - After last read, start TX FIFO",
+   "new": "      - Four reads to populate `sys_adr` and `cmd_arg` (16 bits at a time), one per cycle with ack_i_s_xx high, in the order sys_adr[15:0], sys_adr[31:16], cmd_arg[15:0], cmd_arg[31:16] (same order for Tx and Rx). re_s_xx is a register that is set to 1 in every cycle of the GET_BD state and cleared instead in a cycle where the third or the fourth word is taken (for 32-bit RAM: the second word), so it is high again while waiting for the fourth ack. For Tx it is also cleared once bd_cnt has reached the number of reads (4, or 2 for 32-bit RAM).\n        - After last read, start TX FIFO",
    "category": "missing",
    "confidence": "high"
   },

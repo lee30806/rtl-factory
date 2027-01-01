@@ -6,6 +6,13 @@
    "new": "- `sram_valid` (input, 1 bit, driven from outside): At positive edge of this signal,",
    "category": "missing",
    "confidence": "medium"
+  },
+  {
+   "file": "prompt.txt",
+   "old": "- If a read or write operation is attempted on an address outside the defined registers, **`PSLVERR`** is driven high (`1'b1`).",
+   "new": "- If a read or write operation is attempted on an address outside the defined registers, **`PSLVERR`** is driven high (`1'b1`). Addresses above `0x05` are the SRAM locations: such an access still drives `PSLVERR` high, but a read returns the SRAM byte at `paddr` in `PRDATA`.",
+   "category": "contradiction",
+   "confidence": "high"
   }
  ]
 }

@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from experiments.bench.common.modules import dedupe_modules  # noqa: F401  (the tests and the pymtl comparison script import it from here)
+from experiments.bench.common.modules import dedupe_modules, modules_in_files  # noqa: F401  (the tests and the pymtl comparison script import dedupe_modules from here)
 from experiments.bench.common.proc import run_group
 from experiments.bench.common.schema import BenchItem, EvalSpec
 
@@ -254,7 +254,12 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
     # SVA of the emitted RTL is inside `ifndef SYNTHESIS. iverilog cannot read concurrent assertions, so turn it off as in RTLLM grading (-DSYNTHESIS)
     body, dropped = dedupe_modules("\n\n".join(Path(p).read_text(encoding="utf-8") for p in sv_files))
     text = "`define SYNTHESIS\n" + body
-    r, adir, log = _verify(text, name, eval_dir, timeout)
+    try:
+        r, adir, log = _verify(text, name, eval_dir, timeout)
+    except subprocess.TimeoutExpired:   # the official tool overran its own --timeout: no verdict, and one problem must not stop the suite
+        return {"ok": False, "kind": "chipverilog", "status": "equivalence_timeout", "stage": "tool_error",
+                "log_tail": "the official tool did not finish in time",
+                "grader_defect": grader_defect({"status": "equivalence_timeout"})}
     if not r:
         return {"ok": False, "kind": "chipverilog", "stage": "tool_error", "log_tail": log[-1000:],
                 "grader_defect": "the official tool left no result (grading tool error)"}
@@ -352,9 +357,12 @@ def counterexample(item: BenchItem, cand_text: str, work: Path) -> str:
         (work / "tb.v").write_text(tb, encoding="utf-8")
         res = {}
         for side, src in (("ref", item.reference_rtl[0]), ("cand", str(work / "cand.v"))):
+            # provided submodules the source instantiates but does not define itself
+            own = modules_in_files([Path(src)])
+            extra = [c for c in item.cells if Path(c).is_file() and not own & modules_in_files([Path(c)])]
             d = work / f"s{seed}_{side}"
             d.mkdir(exist_ok=True)
-            comp = subprocess.run(["iverilog", "-g2012", *incs, "-o", str(d / "sim"), "-s", "rtlf_cex_tb", str(work / "tb.v"), src],
+            comp = subprocess.run(["iverilog", "-g2012", *incs, "-o", str(d / "sim"), "-s", "rtlf_cex_tb", str(work / "tb.v"), src, *extra],
                                   capture_output=True, text=True, timeout=300)
             if comp.returncode != 0:
                 return ""

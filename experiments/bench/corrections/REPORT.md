@@ -2516,3 +2516,9 @@ See `README.md` for how corrections are applied and what was checked. Corrected 
    - Was: - Handle data and address phases for AHB transactions with proper synchronization using `hready`.
    - Now: - Handle data and address phases for AHB transactions with proper synchronization using `hready`. `haddr`, `hwrite` and `hwdata` are all valid no later than one `hclk` cycle after the Wishbone request is first sampled (`hwdata` is driven together with the address, without waiting for the data phase) and are held during wait states. `data_o` follows `hrdata` combinationally.
 
+
+## Later additions (2027-01-01), each passed with a hand-written reference design
+
+- `cvdp_copilot_wb2ahb_0001`: the earlier timing sentence ("no later than one `hclk` cycle") was looser than the testbench; a registered reference fails, a combinational one passes. Now states the address phase is combinational.
+- `cvdp_copilot_apb_dsp_unit_0001`: "outside the defined registers drives PSLVERR" did not say that the testbench reads SRAM bytes over APB.
+- `serial2parallel`: names the edge meant by "on the following clock cycle".

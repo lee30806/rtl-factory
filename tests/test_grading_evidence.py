@@ -8,10 +8,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from experiments.bench.adapters import cvdp
+from experiments.bench.adapters import chipverilog, cvdp
 from experiments.bench.common import proc, runner
 from pipeline.agents import arbiter
 
@@ -61,3 +62,14 @@ def test_timeout_stops_child_processes(tmp_path):
         time.sleep(0.1)
     os.kill(child, 9)
     pytest.fail("the child process survived the timeout")
+
+
+def test_a_grading_tool_that_overruns_gives_no_verdict_instead_of_crashing(tmp_path, monkeypatch):
+    def overrun(*_args):
+        raise subprocess.TimeoutExpired("verify", 1)
+
+    monkeypatch.setattr(chipverilog, "_verify", overrun)
+    (tmp_path / "a.sv").write_text("module a; endmodule\n")
+    item = SimpleNamespace(reference_rtl=[str(tmp_path / "a" / "a.v")])
+    r = chipverilog.evaluate(item, [tmp_path / "a.sv"], tmp_path / "eval")
+    assert not r["ok"] and r["grader_defect"].startswith("equivalence_timeout")

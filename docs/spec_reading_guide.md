@@ -41,7 +41,7 @@ One line `- ID (required) sentence` is one requirement. `(recommended)` and `(al
 
 ## 6. Timing and performance — Contract (stage counts and latencies are grading expectations)
 
-Latency from the input sampling edge to the output update edge, throughput, and backpressure behavior.
+Latency, throughput, and backpressure behavior. Count latency as a testbench does: latency N means the result is first read at the Nth rising edge after the edge that takes the input, so the output register loads N-1 edges after that edge (N registers from input to output, counting the one that takes the input). A SPEC sentence that names the loading edge itself takes precedence.
 - **If a latency cycle count or register stage count is written, that number is the grading expectation.** The benchmark TB and equivalence grading compare cycle by cycle,
   so changing to standard practice (one fewer pipeline stage, a flag pulled earlier by precomputation, an extra register on a flag) fails even correct functionality.
   Latencies that feel "non-standard" are mostly recorded in section 10 under `[SPEC review alarm]` as "differs from standard but explicitly specified by the original".

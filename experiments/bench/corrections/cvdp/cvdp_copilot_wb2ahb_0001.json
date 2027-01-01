@@ -17,7 +17,7 @@
   {
    "file": "prompt.txt",
    "old": "- Handle data and address phases for AHB transactions with proper synchronization using `hready`.",
-   "new": "- Handle data and address phases for AHB transactions with proper synchronization using `hready`. `haddr`, `hwrite` and `hwdata` are all valid no later than one `hclk` cycle after the Wishbone request is first sampled (`hwdata` is driven together with the address, without waiting for the data phase) and are held during wait states. `data_o` follows `hrdata` combinationally.",
+   "new": "- Handle data and address phases for AHB transactions with proper synchronization using `hready`. `htrans`, `hsize`, `haddr`, `hwrite` and `hwdata` are combinational functions of the Wishbone request: they are valid in the same cycle as `cyc_i`/`stb_i`, with no register stage in either clock domain (`hwdata` is driven together with the address, without waiting for the data phase), and stay while the request is held. `data_o` follows `hrdata` combinationally.",
    "category": "missing",
    "confidence": "high"
   }

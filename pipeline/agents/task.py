@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -93,6 +94,35 @@ class TaskResult:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+STUB_DIR = ROOT / "pipeline" / "emitter" / "stubs"
+_INCLUDE = re.compile(r'^\s*`include\s+"([^"]+)"', re.M)
+PROVIDED_NOTE = """
+## Provided RTL and headers (cells/)
+`cells/` holds the RTL and header files the design is built with (read only). Take macro values, port widths, and the behavior and latency of
+provided modules from these files rather than estimating them. Do not rewrite a provided module.
+"""
+
+
+def provided_files(cells, incdirs=()) -> dict[str, Path]:
+    """Work-directory inputs for the provided RTL: the problem's cells, and the header files (no module in them) that the cells
+    include or whose macros the cells use. The pipeline's own stub cells are not part of a problem."""
+    own = [Path(c).resolve() for c in cells or [] if Path(c).is_file() and Path(c).resolve().parent != STUB_DIR.resolve()]
+    if not own:
+        return {}
+    texts = [c.read_text(encoding="utf-8", errors="replace") for c in own]
+    used = {m for t in texts for m in re.findall(r"`([A-Za-z_]\w*)", t)}
+    wanted = {Path(n).name for t in texts for n in _INCLUDE.findall(t)}
+    headers: dict[str, Path] = {}
+    dirs = dict.fromkeys(Path(d).resolve() for d in [*(c.parent for c in own), *(incdirs or ())])
+    for f in (f for d in dirs if d.is_dir() for f in sorted(d.iterdir()) if f.suffix in (".v", ".vh", ".sv", ".svh") and f.is_file()):
+        text = f.read_text(encoding="utf-8", errors="replace")
+        if re.search(r"^\s*module\b", text, re.M):
+            continue
+        if f.name in wanted or used & set(re.findall(r"^\s*`define\s+(\w+)", text, re.M)):
+            headers.setdefault(f.name, f)
+    return {f"cells/{f.name}": f for f in [*headers.values(), *own]}
 
 
 def install_tools(work: Path) -> None:

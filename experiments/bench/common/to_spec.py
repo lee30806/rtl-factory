@@ -11,7 +11,7 @@ import pyslang
 from experiments.bench.common.schema import BenchItem
 from pipeline.spec import ko_input
 from pipeline.agents import roles as roles_mod, spec_writer
-from pipeline.agents.task import ROOT, Task, TaskResult, run_task
+from pipeline.agents.task import PROVIDED_NOTE, ROOT, Task, TaskResult, provided_files, run_task
 from pipeline.importer import r1 as r1_mod, r2 as r2_mod, spec_tables
 from pipeline.importer.sources import Design, Inputs
 
@@ -20,6 +20,8 @@ OUT = "out/spec.md"
 
 # a bus clock with one leading letter (pclk, hclk, aclk) also counts as a clock name. Used only for 1-bit input ports
 CLK_RE = re.compile(r"(?:^[a-z]?|_|w|r)(clk|clock)(?:$|_|\d|[a-z])", re.I)
+# a name ending like this is a control signal even with "clk" in it (clk_gate_en, baud_clk_tick): a clock only with usage evidence
+CTRL_SUFFIX_RE = re.compile(r"_(en|enable|tick|strobe|sel|valid|gate|req|ack|done)(_[nio])?$", re.I)
 # a bus reset with one leading letter (presetn, hresetn) counts only when it ends in n (to tell it apart from value load signals such as preset)
 RST_RE = re.compile(r"(?:^|_|w|r|a|b|n)(a?rst_?n?|a?reset_?n?|clr|clear)(?:$|_|\d)|^[a-z](?:rst|reset)_?n$", re.I)
 
@@ -82,6 +84,11 @@ def clock_reset_evidence(ports: list[str], prompt_text: str, code_texts: list[st
                     and re.search(r"rst|reset|clr|clear", cond.group(2), re.I) and cond.group(2) not in resets:
                 resets[cond.group(2)] = {"active": "low" if cond.group(1) else "high", "async": False}
                 why[cond.group(2)] = "clock block first condition: synchronous reset"
+    for n in ports:   # "every rising edge of the `X` clock" says X clocks something, whatever its name
+        m = re.search(rf"\b(rising|positive|falling|negative)\s+edge\s+of\s+(?:the\s+)?[`*]*{re.escape(n)}\b[`*]*\s+clock\b", prompt_text, re.I)
+        if m and n not in clocks and n not in resets:
+            clocks[n] = "neg" if m.group(1).lower() in ("falling", "negative") else "pos"
+            why[n] = "edge of the clock named in the text"
     for n in ports:
         ln = port_line(prompt_text, n).lower()
         if not ln or n in clocks or n in resets:
@@ -198,7 +205,7 @@ The Architect, Author and Verifier agents implement and verify the design from s
 
 ## What to do
 Write the 10-section SPEC to `{out}`. Write the SPEC text in English, even when the inputs are in another language (section names, requirement levels and markers are parsed literally).
-- **Full isolation; external exploration and web search are absolutely forbidden (Zero-Leakage Isolation / NO WebSearch / NO WebFetch):** apart from the local files provided inside the current working directory (`.`) (`template.md`, `tables.md`, `prompt.txt`, `header.sv`, `notes.json`, `figures/`), exploring or reading the parent directory (`..`) or the host file system (e.g. `/Users/...`, `build/datasets/...`, original reference RTL files) is strictly forbidden, and never call web search tools (`search_web`, `WebSearch`, `WebFetch`).
+- **Full isolation; external exploration and web search are absolutely forbidden (Zero-Leakage Isolation / NO WebSearch / NO WebFetch):** apart from the local files provided inside the current working directory (`.`) (`template.md`, `tables.md`, `prompt.txt`, `header.sv`, `notes.json`, `figures/`, `cells/`), exploring or reading the parent directory (`..`) or the host file system (e.g. `/Users/...`, `build/datasets/...`, original reference RTL files) is strictly forbidden, and never call web search tools (`search_web`, `WebSearch`, `WebFetch`).
 - **Strictly keep the write scope and clean up temporary files:** write all needed final outputs only to `{out}` (or inside the `out/` directory). Do not create temporary files (e.g. `.sv`, `.py`, `.txt`) in the working directory root (`.`); if you need to run scripts or do temporary processing, use `/tmp` or under `out/`, or always delete them before finishing.
 - **The original is the basis of the contract, not a summary:** external grading compares all outputs, cycle by cycle or by formal equivalence, against a reference built from `prompt.txt`. Transcribe
   the original's register bit maps, address/command decodes, status bits, internal register names and stage organization, and default values into sections 5, 7 and 9
@@ -260,6 +267,7 @@ Write the 10-section SPEC to `{out}`. Write the SPEC text in English, even when 
     ("the flag rises immediately when N items are full and inputs are ignored then") in section 7. If two sentences are inconsistent, follow the structure, fix the numbers, and record it in section 10 as
     `- Q-xx [SPEC review alarm] ...`. The external reference TB uses the cycle behavior of the stated structure as its expectation.
 - Section 6 (`## 6. Timing and performance`): in the form `- TIM-01 (required) ...`, state the output update latency relative to clock edges and the throughput, one sentence per line.
+  Count latency as a testbench does: latency N means the result is first read at the Nth rising edge after the edge that takes the input, so the output register loads N-1 edges after that edge (N registers from input to output, counting the one that takes the input). Follow prompt.txt when it states another reference point.
   - **Do not invent latencies, and preserve pipeline stage counts:** do not set exact latency cycle counts, handshake response cycles or cycle numbers not in `prompt.txt`. However, when `prompt.txt` states a concrete pipeline/pointer register organization that determines the latency cycle count, reflect that organization as-is, and do not arbitrarily introduce precomputation (lookahead next-state) that pulls the pipeline latency 1 cycle earlier.
     Benchmark testbenches strictly check against expected-value vectors cycle-accurately, so when the prompt states a concrete register organization, do not liberally add non-verification disclaimers such as "propagation latency is implementation dependent (not verified)".
     If there is an output flag announcing results (e.g. `o_en`, `valid`, `done`, `rdy`) and `prompt.txt` does not force a stage count, write it relative to the flag, as in "the result in cycles where o_en=1 delivers the results of the inputs
@@ -267,7 +275,7 @@ Write the 10-section SPEC to `{out}`. Write the SPEC text in English, even when 
     into a specific cycle count: an invented value makes correct designs with a different latency fail.
   - **Designs said to have fixed latency get a defined latency (template section 6 rule):** if `prompt.txt` says fixed latency (fixed-latency pipeline),
     do not leave it as "implementation dependent". If a latency number is written, use it; otherwise use as the latency cycle count the largest stage number in a list of stage-numbered registers (`<name>_1` to `<name>_N`) or
-    in "N-stage pipeline" (this value is `stage_depth_hint` in `notes.json`). A value read from the structure is
+    in "N-stage pipeline" (this value is `stage_depth_hint` in `notes.json`). Per-stage timing prompt.txt states, and the latency of provided modules, override a number guessed from names. A value read from the structure is
     an estimate, so record it in section 10 as `- Q-xx [LESSON] ...` with its rationale.
   - **Fine timing and edge-detect/pulse output specification (mandatory):** when the original requires an edge detector or "a pulse output asserted for one clock cycle" under some condition, and it is a single-clock-domain design that does not require an explicit multi-stage CDC synchronizer (e.g. 2FF):
     - The standard behavior is a **1-cycle registered pulse**: at the clock edge (Tn) that samples the input signal's transition, the output pulse is asserted to 1 and held for exactly 1 clock cycle until the next clock edge (Tn+1).
@@ -397,7 +405,7 @@ def infer_reset_and_clock_traits(prompt_text: str, clk_port: str, rst_port: str 
     has_pos_hint = bool(re.search(rf"posedge\s+{ck_l}", hint_low))
     has_neg_hint = bool(re.search(rf"negedge\s+{ck_l}", hint_low))
     dual_in_prompt = bool(re.search(r"(both\s+(the\s+)?(rising|positive)\s+and\s+(falling|negative)\s+edges|(rising|positive)\s+and\s+(falling|negative)\s+edges\s+of\s+(the\s+)?clock)", text_low))
-    if (has_pos_hint and has_neg_hint) or dual_in_prompt:
+    if (has_pos_hint and has_neg_hint) or dual_in_prompt or edges_named(text_low, ck_l) == {"pos", "neg"}:
         clk_edge = "both"
     elif (has_neg_hint and not has_pos_hint) or re.search(rf"negedge\s+{ck_l}|(falling|negative)\s+edge\s+of\s+.*{ck_l}|{ko_input.FALLING_EDGE}", text_low):
         clk_edge = "neg"
@@ -512,7 +520,7 @@ def _inject_dummy_seq_if_empty(sv_text: str, top: str, prompt_text: str, incdirs
     # usage evidence (header comments, sensitivity lists, port descriptions) comes first; name patterns are used only for ports without evidence
     one_bit = [p for p in in_ports if width.get(p, 1) == 1]
     ev = clock_reset_evidence(one_bit, prompt_text, list(code_texts), header_raw)
-    clks = [p for p in one_bit if p in ev["clocks"] or (CLK_RE.search(p) and p not in ev["resets"])]
+    clks = [p for p in one_bit if p in ev["clocks"] or (CLK_RE.search(p) and not CTRL_SUFFIX_RE.search(p) and p not in ev["resets"])]
     rsts = [p for p in one_bit if p not in clks and (p in ev["resets"] or RST_RE.search(p))]
     if lessons is not None:
         named = {p for p in one_bit if CLK_RE.search(p)} | {p for p in one_bit if RST_RE.search(p)}
@@ -669,16 +677,17 @@ def latency_hint_errors(spec_text: str, prompt_text: str) -> list[str]:
     """If the original states a stage count but SPEC section 6 leaves the latency "implementation defined" or does not use that number, ask for a rewrite (once, after the first draft).
     The value is not forced: if the writer re-reads the original and decides otherwise, leaving the reason in a section 10 LESSON is enough."""
     depth, why = latency_hint(prompt_text)
-    if not depth:
-        return []
+    if not depth or (why.startswith("stage-numbered registers") and not _STAGE_ANNOT_RE.search(prompt_text)):
+        return []   # numbers in register names alone are too weak to send the SPEC back
     from pipeline.spec.parse import cycle_counts, parse
     tim = [r for r in parse(spec_text).requirements if r.section == 6 and r.level == "required"]
     stated = [v for r in tim if "implementation dependent" not in r.text.lower() for v in cycle_counts(r.text)]
     if stated and max(stated) >= depth:
         return []
     now = f"states {max(stated)} cycles" if stated else "states no latency"
-    return [f"[bench check] LATENCY_HINT: {why} implies at least {depth} stages from input to output, but section 6 {now}. Re-read the stage description of the original, "
-            f"count the stages from the input register to the output register and write the latency cycle count in section 6 as (required) (this value is a lower bound). "
+    return [f"[bench check] LATENCY_HINT: {why} suggests {depth} stages from input to output, but section 6 {now}. Re-read the stage description of the original, "
+            f"count the stages from the input register to the output register and write the latency cycle count in section 6 as (required). "
+            f"The per-stage text of the original and the latency of provided modules override this number. "
             f"If you decide otherwise, leave the reason in section 10 as `- Q-xx [LESSON]`"]
 
 
@@ -867,6 +876,7 @@ def bench_spec_check(top_l1: dict, prompt_text: str, top: str):
             return errs
         text = p.read_text(encoding="utf-8")
         errs += undefined_output_errors(text, top_l1, prompt_text)
+        errs += clock_table_errors(text)
         if calls[0] == 1:
             errs += coverage_errors(prompt_text, text, top)
             errs += latency_hint_errors(text, prompt_text)
@@ -890,6 +900,8 @@ You are the HeaderWriter agent of an RTL generation pipeline. Looking only at th
 - Port names, directions, widths and order, and parameter names and defaults, follow the specification's interface tables, port lists and signal descriptions exactly.
   Do not rename, drop or add. Do not add ports the specification does not mention (debug, optional).
 - If a width is given by a parameter, write it as a parameter expression like `[WIDTH-1:0]`. Write 1-bit signals whose width the specification does not state without a width.
+- A parameter the specification defines from other parameters (`NBW_SUM = NBW_A + NBW_B`) has that expression as its default, not the
+  number it gives with the default values: the testbench changes the other parameters.
 - Use Verilog-2001 syntax such as `input [7:0] a`, `output reg [7:0] b` (the grader is Icarus Verilog). Do not use `logic`.
 - Record parts that can be read two ways as comments `// Q: ...` after `endmodule`.
 - Mark clock and reset ports after `endmodule`, one line each: `// @clock <port> posedge|negedge`,
@@ -900,7 +912,64 @@ You are the HeaderWriter agent of an RTL generation pipeline. Looking only at th
 - Do not create or modify files other than `{out}`.
 """
 
-def header_check(top: str):
+_TERM = r"(?:\$clog2\s*\(\s*\w+\s*\)|[A-Za-z_]\w*|\d+)"
+
+
+def flattened_parameters(prompt_text: str, defaults: dict[str, str]) -> list[tuple[str, str]]:
+    """(name, expression) of parameters written as a number although the prompt defines them from other parameters (`NAME = A + B`).
+    Reported only when the expression gives that number with the header defaults, so a prompt that only shows another configuration is not followed."""
+    values = {k: int(v) for k, v in defaults.items() if re.fullmatch(r"\d+", v)}
+    out = []
+    for name, value in values.items():
+        for m in re.finditer(rf"\b{re.escape(name)}\b[`*]*\s*=\s*[`*]*({_TERM}(?:[ \t]*[-+*/][ \t]*{_TERM})*)", prompt_text):
+            expr = m.group(1)
+            ids = set(re.findall(r"(?<!\$)\b[A-Za-z_]\w*", expr))
+            if not ids or not ids <= set(values) - {name}:
+                continue
+            py = re.sub(r"\b[A-Za-z_]\w*", lambda w: str(values.get(w.group(0), w.group(0))), expr.replace("$clog2", "_c")).replace("/", "//")
+            try:
+                got = eval(py, {"__builtins__": {}}, {"_c": lambda x: (x - 1).bit_length()})
+            except (SyntaxError, NameError, ZeroDivisionError):
+                continue
+            if got == value:
+                out.append((name, expr))
+                break
+    return out
+
+
+def edges_named(text: str, clock_re: str) -> set[str]:
+    """Edges ("pos", "neg") of one clock that the text names: "positive edge of clk", "negedge clk", "both edges of clk"."""
+    t = _strip_md(text).lower()
+    out = set()
+    for kind, words, kw in (("pos", "rising|positive", "posedge"), ("neg", "falling|negative", "negedge")):
+        if re.search(rf"(?:{words})[- ]edges?\s+of\s+(?:the\s+)?(?:input\s+|source\s+)?(?:clock\s+)?{clock_re}\b|\b{kw}\s+{clock_re}\b", t):
+            out.add(kind)
+    if re.search(rf"(?:both|double)[- ](?:the\s+)?(?:clock\s+)?edges?\s+of\s+(?:the\s+)?(?:clock\s+)?{clock_re}\b", t):
+        out |= {"pos", "neg"}
+    return out
+
+
+def clock_table_errors(spec_text: str) -> list[str]:
+    """Sections 5-7 use both edges of a clock but the section 2 table declares a domain for only one of them."""
+    body = strip_prompt_appendix(spec_text)
+    sec = lambda n: (re.search(rf"^## {n}\..*?(?=^## |\Z)", body, re.M | re.S) or [""])[0]
+    table: dict[str, set[str]] = {}
+    for row in sec(2).splitlines():
+        cells = [c.strip(" `") for c in row.strip().strip("|").split("|")]
+        if len(cells) > 2 and cells[2].lower() in ("rising", "falling"):
+            table.setdefault(cells[1], set()).add("pos" if cells[2].lower() == "rising" else "neg")
+    used = sec(5) + sec(6) + sec(7)
+    errs = []
+    for clock, declared in table.items():
+        named = edges_named(used, re.escape(clock.lower()))
+        if named == {"pos", "neg"} and declared != named:
+            errs.append(f"[bench check] CLOCK_EDGES: sections 5-7 use both edges of {clock}, but section 2 declares only the "
+                        f"{'rising' if 'pos' in declared else 'falling'} edge. Add the other domain (`<name>_neg` for the falling edge) "
+                        "to section 2, or correct the requirements")
+    return errs
+
+
+def header_check(top: str, prompt_text: str = ""):
     def _check(work: Path) -> list[str]:
         text = (work / HEADER_OUT).read_text(encoding="utf-8", errors="replace")
         errs: list[str] = []
@@ -917,6 +986,10 @@ def header_check(top: str):
             errs.append(f"the module name is not {top!r}")
         elif not [p for p in tops[0].body.portList if p.kind == pyslang.SymbolKind.Port]:
             errs.append("there are no ports")
+        if tops:
+            defaults = {m.group(1): m.group(2) for m in re.finditer(r"\bparameter\b[^=,;()]*?\b(\w+)\s*=\s*([^,;)\n]+?)\s*(?=[,;)\n])", text)}
+            errs += [f"parameter {n}: the specification defines it from other parameters, so write the default as `{e}`, not as a number"
+                     for n, e in flattened_parameters(prompt_text, defaults)]
         return errs
     return _check
 
@@ -966,7 +1039,7 @@ def ensure_header(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
         agent_work, run_root = RUNS / f"bench-header-{item.id}-{key}", RUNS
     else:
         agent_work, run_root = out.parent / "agent_work", None
-    res = run_task(cfg, task, agent_work, check=header_check(item.top), retries=roles.limits.get("agent_retries", 2), run_root=run_root)
+    res = run_task(cfg, task, agent_work, check=header_check(item.top, item.prompt_text), retries=roles.limits.get("agent_retries", 2), run_root=run_root)
     if not res.ok:
         raise RuntimeError(f"header writing failed: {res.errors[:3]}")
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -1139,8 +1212,8 @@ def extract_header_l1(item: BenchItem, work_dir: Path) -> tuple[dict, str, dict]
     lessons.extend(conflicts)
     depth, depth_why = latency_hint(item.prompt_text)
     if depth:
-        lessons.append(f"latency estimate: prompt.txt has no latency number, so the pipeline depth was taken as at least {depth} stages from {depth_why}. "
-                       f"Write the section 6 latency from this value; the user should confirm it.")
+        lessons.append(f"latency estimate: {depth_why} suggests {depth} stages. This is a guess: a latency or per-stage timing prompt.txt states, and the "
+                       f"latency of provided modules, override it. The user should confirm it.")
     edge_hint = edge_detection_hint(item.prompt_text)
     if edge_hint:
         lessons.append(edge_hint)
@@ -1181,8 +1254,54 @@ def make_bench_spec_task(item: BenchItem, tables: str, header_text: str, notes: 
         "notes.json": json.dumps(notes, ensure_ascii=False, indent=2),
     }
     inputs.update(attachment_inputs(item.attachments))
-    text = BENCH_SPEC_TASK.format(top=item.top, out=OUT)
+    inputs.update(provided := provided_files(item.cells, item.incdirs))
+    text = BENCH_SPEC_TASK.format(top=item.top, out=OUT) + (PROVIDED_NOTE if provided else "")
     return Task("spec_writer", f"bench_spec/{item.id}", text, inputs=inputs, outputs=[OUT], write_scope=["out/"])
+
+
+REVIEW_OUT = "out/findings.json"
+REVIEW_TASK = """\
+# Task: compare a SPEC with the original specification, statement by statement
+
+`prompt.txt` is the original specification of a hardware block. `spec.md` is a SPEC written from it; an RTL designer implements sections 1-9 of the SPEC.
+Go through `prompt.txt` one statement at a time (sentences, list items, table rows, code comments, waveform notes) and check that the SPEC says the same.
+
+Report only:
+- `missing`: behaviour, a condition, a timing or clock edge, a value, a name or a case that the original states and sections 1-9 do not carry.
+- `contradiction`: sections 1-9 say something different from the original, or two places of the SPEC disagree about something the original states
+  (for example the requirements use both clock edges and the section 2 table lists one).
+
+Do not report style, wording, or things the original does not state. Do not read anything outside the current directory and do not use web search.
+
+Write `{out}`: {{"findings": [{{"kind": "missing|contradiction", "original": "<text copied verbatim from prompt.txt>", "problem": "<what the SPEC says instead or omits>"}}]}}
+Write {{"findings": []}} when there is nothing to report. Write at most 15 findings, most important first.
+"""
+
+
+def review_check(prompt_text: str):
+    squash = lambda s: " ".join(_strip_md(s).split()).lower()
+    original = squash(prompt_text)
+
+    def _check(work: Path) -> list[str]:
+        try:
+            items = json.loads((work / REVIEW_OUT).read_text(encoding="utf-8"))["findings"]
+            bad = [n for n, it in enumerate(items) if it["kind"] not in ("missing", "contradiction") or not str(it["problem"]).strip()
+                   or not str(it["original"]).strip() or squash(str(it["original"])) not in original]
+        except (OSError, json.JSONDecodeError, KeyError, TypeError) as e:
+            return [f"cannot read the findings: {e}"]
+        return [f"finding {n}: kind is missing|contradiction, and original must be copied verbatim from prompt.txt" for n in bad]
+    return _check
+
+
+def review_spec(item: BenchItem, draft: str, cfg, agent_work: Path, run_root: Path | None, isolate: bool) -> list[dict]:
+    """Statements of the original that the draft omits or contradicts. An unusable review is treated as no findings."""
+    task = Task("spec_writer", f"bench_spec_review/{item.id}", REVIEW_TASK.format(out=REVIEW_OUT),
+                inputs={"prompt.txt": item.prompt_text, "spec.md": strip_prompt_appendix(draft)}, outputs=[REVIEW_OUT], write_scope=["out/"], tools=False)
+    task.isolate = isolate
+    res = run_task(cfg, task, agent_work, check=review_check(item.prompt_text), retries=1, run_root=run_root)
+    if not res.ok:
+        return []
+    return json.loads(Path(res.outputs[REVIEW_OUT]).read_text(encoding="utf-8"))["findings"]
 
 
 def generate_spec(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isolate: bool = True) -> tuple[Path | None, list[str], TaskResult]:
@@ -1213,9 +1332,25 @@ def generate_spec(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
     if not res.ok and not (res.errors and all(e.startswith(UNDEFINED_TAG) for e in res.errors)):
         return None, res.errors, res
 
+    draft = Path(res.outputs[OUT]).read_text(encoding="utf-8")
+    if res.ok and roles.limits.get("spec_review", 1):
+        findings = review_spec(item, draft, cfg, agent_work.with_name(agent_work.name + "-review"), run_root, isolate)
+        (work_dir / "spec_review.json").write_text(json.dumps({"findings": findings}, ensure_ascii=False, indent=1), encoding="utf-8")
+        if findings:
+            fix = make_bench_spec_task(item, tables, header_text, notes)
+            fix.isolate = isolate
+            fix.inputs["previous_spec.md"] = draft
+            fix.inputs["review.json"] = json.dumps({"findings": findings}, ensure_ascii=False, indent=1)
+            fix.text += ("\n## Revision\n`previous_spec.md` is your earlier draft and `review.json` lists statements of `prompt.txt` that it omits or "
+                         "contradicts. Start from the draft, fix each finding that `prompt.txt` really supports, and keep the rest unchanged.\n")
+            fixed = run_task(cfg, fix, agent_work.with_name(agent_work.name + "-revise"), check=bench_spec_check(top_l1, item.prompt_text, item.top),
+                             retries=1, run_root=run_root)
+            if fixed.ok:   # a revision that does not pass the checks is dropped and the checked draft is used
+                draft, res = Path(fixed.outputs[OUT]).read_text(encoding="utf-8"), fixed
+
     spec_out = work_dir / "spec.md"
     # append the full original text as an appendix so Architect, Author, Verifier and Repair can find in the original the details missing from the SPEC
-    spec_out.write_text(with_prompt_appendix(Path(res.outputs[OUT]).read_text(encoding="utf-8"), item.prompt_text), encoding="utf-8")
+    spec_out.write_text(with_prompt_appendix(draft, item.prompt_text), encoding="utf-8")
     gate_errs = spec_writer.gate(spec_out, top_l1, allow_domain_refine=True)
     warns = undefined_output_errors(spec_out.read_text(encoding="utf-8"), top_l1, item.prompt_text)
     if warns:

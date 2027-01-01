@@ -62,6 +62,9 @@ You do not write behavior (L2, L3). The Author writes that for each module.
    instances to create, or when you must instantiate a provided cell. A design being large or having several functions is not a request.
    The rest of these steps about submodules applies only to that case. A Block Top that has instances cannot have behavior blocks (only the synchronizer cells
    `cdc_sync` and `cdc_fifo`), so then all behavior goes into submodules (role `module`), split neither too large nor too fine.
+   Connections join whole ports only. Whatever the top needs between them, such as selecting or concatenating bits, tying an input to a constant, combining
+   signals, holding state or building a clock enable, goes into a glue submodule of its own: it takes the whole outputs as inputs and produces each
+   whole input as an output. Never leave such logic unexpressed, and never connect ports of different meaning or width to work around it.
    There is only one level: every submodule is instantiated by the Block Top itself. If the SPEC asks for a module inside a submodule, do not declare
    the inner one; its behavior is written inside the enclosing submodule.
 2. For each submodule, write an IR containing only L1 (module, role, params, domains, ports) to `out/ir/<module>.ir.json`.

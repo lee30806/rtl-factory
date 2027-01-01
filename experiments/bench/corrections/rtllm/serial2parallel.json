@@ -1,0 +1,11 @@
+{
+ "edits": [
+  {
+   "file": "prompt.txt",
+   "old": "Every eight valid din_serial input, dout_parallel will output on the following clock cycle.",
+   "new": "Every eight valid din_serial input, dout_parallel will output on the following clock cycle. `dout_parallel` and `dout_valid` are registered one clock edge after the edge that takes the 8th bit (the ninth edge), not on the same edge as the 8th bit.",
+   "category": "missing",
+   "confidence": "high"
+  }
+ ]
+}

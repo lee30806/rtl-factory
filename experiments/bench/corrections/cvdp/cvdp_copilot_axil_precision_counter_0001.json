@@ -10,7 +10,7 @@
   {
    "file": "test_precision_counter_axi.py",
    "old": "    dut.axi_rready.value = 1\n\n    while not dut.axi_arready.value:\n        await RisingEdge(dut.axi_aclk)\n\n    await RisingEdge(dut.axi_aclk)\n    await RisingEdge(dut.axi_aclk)\n\n    dut.axi_arvalid.value = 0\n\n    while not dut.axi_rvalid.value:\n        await RisingEdge(dut.axi_aclk)\n\n    await RisingEdge(dut.axi_aclk)\n    dut.axi_rready.value = 0\n",
-   "new": "    dut.axi_rready.value = 0\n\n    await RisingEdge(dut.axi_aclk)\n    while not dut.axi_arready.value:\n        await RisingEdge(dut.axi_aclk)\n\n    dut.axi_arvalid.value = 0\n    dut.axi_rready.value = 1\n\n    await RisingEdge(dut.axi_aclk)\n    while not dut.axi_rvalid.value:\n        await RisingEdge(dut.axi_aclk)\n\n    dut.axi_rready.value = 0\n",
+   "new": "    dut.axi_rready.value = 0\n\n    await RisingEdge(dut.axi_aclk)\n    while not (dut.axi_arready.value or dut.axi_rvalid.value):\n        await RisingEdge(dut.axi_aclk)\n\n    dut.axi_arvalid.value = 0\n    dut.axi_rready.value = 1\n\n    await RisingEdge(dut.axi_aclk)\n    while not dut.axi_rvalid.value:\n        await RisingEdge(dut.axi_aclk)\n\n    dut.axi_rready.value = 0\n",
    "category": "tb_defect",
    "confidence": "high"
   },

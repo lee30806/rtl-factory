@@ -182,6 +182,34 @@ def parse_env(text: str) -> dict[str, str]:
     return env
 
 
+_HDL = (".v", ".sv")
+_CONTAINER_PATH = re.compile(r"""(?<=["'])/(code|src)/""")
+
+
+def rtl_targets(targets: list[str]) -> list[str]:
+    """The files to produce that hold RTL. A problem may also ask for documents, which are not where the design goes."""
+    return [t for t in targets if t.endswith(_HDL)]
+
+
+def design_top(toplevel: str, targets: list[str], sources: list[str]) -> str:
+    """The module to design. TOPLEVEL names what the test runs; when that is a provided wrapper and the one file to write is
+    another compiled source, the design is the module of that file."""
+    rtl = rtl_targets(targets)
+    if len(rtl) != 1 or Path(rtl[0]).stem == toplevel or rtl[0] not in sources:
+        return toplevel
+    wrapper = any(Path(s).stem == toplevel and s not in rtl and s.endswith(_HDL) for s in sources)
+    return Path(rtl[0]).stem if wrapper else toplevel
+
+
+def localize_paths(files: list[Path], root: Path) -> None:
+    """Point the absolute container paths written inside provided files (/code/..., /src/...) at the grading directory."""
+    for f in files:
+        text = f.read_text(encoding="utf-8", errors="surrogateescape")
+        new = _CONTAINER_PATH.sub(lambda m: f"{root}/" if m[1] == "code" else f"{root}/src/", text)
+        if new != text:
+            f.write_text(new, encoding="utf-8", errors="surrogateescape")
+
+
 def dataset_files(raw_dir: Path) -> list[Path]:
     """Use only the code_generation JSONL of the newest version (cvdp_v1.0.3_*) (older versions duplicate the same problems)."""
     files = sorted(Path(raw_dir).glob("cvdp_v*code_generation*.jsonl"))
@@ -241,10 +269,15 @@ def to_item(rec: dict, src_root: Path) -> BenchItem:
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text, encoding="utf-8")
 
+    sources = [v.replace("/code/", "") for v in env.get("VERILOG_SOURCES", "").split()]
+    toplevel, top = top, design_top(top, n["targets"], sources)
+
     # testbenches shipped inside the problem context are examples for the agents, not reusable cells and not part of a submission
     examples = [rel for rel in ctx_files if rel.endswith((".v", ".sv")) and rel not in n["targets"] and _TESTBENCH.search(rel)]
     rtl_ctx = [rel for rel in ctx_files
                if rel.endswith((".v", ".sv", ".svh", ".vh")) and rel not in n["targets"] and rel not in examples]
+    # a wrapper around the module to design cannot be a reusable cell: it instantiates what does not exist yet
+    wrappers = [rel for rel in rtl_ctx if top != toplevel and re.search(rf"^\s*{top}\s*(?:#\s*\(|\w+\s*\()", str(ctx_files[rel]), re.M)]
     target_rtl_ctx = [
         rel for rel in ctx_files
         if rel.endswith((".v", ".sv", ".svh", ".vh")) and rel in n["targets"] and str(ctx_files[rel]).strip()
@@ -265,7 +298,7 @@ def to_item(rec: dict, src_root: Path) -> BenchItem:
     if attachments or "![" in prompt:
         from experiments.bench.common.figure_to_nl import inject_figure_descriptions
         prompt, _ = inject_figure_descriptions(prompt, fig_paths=attachments, module_name=top)
-    cells = [str(d / rel) for rel in rtl_ctx if rel.endswith((".v", ".sv"))]
+    cells = [str(d / rel) for rel in rtl_ctx if rel.endswith((".v", ".sv")) and rel not in wrappers]
     incs = sorted({str((d / rel).parent) for rel in ctx_files if rel.endswith((".svh", ".vh", ".v", ".sv"))})
     tests = sorted(rel for rel in n["files"] if rel.startswith("src/") and rel.endswith(".py"))
     hdr = header_from_prompt(prompt, top)
@@ -362,7 +395,7 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
         dst = eval_dir / p.relative_to(hdir)
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(p, dst)
-    targets = x.get("targets") or [f"rtl/{item.top}.sv"]
+    targets = rtl_targets(x.get("targets") or []) or [f"rtl/{item.top}.sv"]
     cand = eval_dir / targets[0]
     cand.parent.mkdir(parents=True, exist_ok=True)
     # replace the container paths of .env with the grading directory. The files to produce are replaced by the one merged candidate
@@ -390,6 +423,8 @@ def evaluate(item: BenchItem, sv_files: list[Path], eval_dir: Path, timeout: int
                 cand_mods |= set(module_names(kept))
     text = bundle_used(text, ctx_rtl, compiled)
     cand.write_text(text, encoding="utf-8")
+    localize_paths([p for p in {*map(Path, srcs), *(eval_dir / "src").rglob("*.py"), *eval_dir.rglob("*.vh"), *eval_dir.rglob("*.svh")}
+                    if p.is_file()], eval_dir)
     env["VERILOG_SOURCES"] = " ".join(srcs)
     env["PYTHONPATH"] = str(eval_dir / "src")
     env = {k: v.replace("/code/", f"{eval_dir}/").replace("/src", str(eval_dir / "src")) if k not in ("VERILOG_SOURCES", "PYTHONPATH") else v

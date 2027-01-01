@@ -53,7 +53,7 @@ def test_scheduler_stops_repair_on_grader_defect():
     """grader_defect of an external grading result is carried on E2 items, and there is a branch stopping before Repair when every failure is a grading defect."""
     src = (PIPELINE_ROOT / "scheduler" / "run.py").read_text(encoding="utf-8")
     assert '"grader_defect": "" if ext_ok else str(ext_r.get("grader_defect") or "")' in src
-    i_stop, i_repair = src.index('self.review("GRADER_DEFECT"'), src.index('if st["repairs"] >= limit:')
+    i_stop, i_repair = src.index('self.review("GRADER_DEFECT"'), src.index('if st.get(used, 0) >= cap:')
     assert i_stop < i_repair
 
 
@@ -831,3 +831,128 @@ def test_table_ports_missing_from_header_are_added_only_for_the_top_table():
     sub = [("Input", "1", "clk"), ("Output", "1", "s1"), ("Output", "1", "s2")]
     assert add_table_ports(header, header, table(sub), "t", []) == header
     assert add_table_ports(header, header + "// en_reg", table(top + [("Input", "1", "clk")]), "t", []) == header
+
+
+def test_lint_only_repairs_have_their_own_budget():
+    """A Repair made before any test ran must not use up the Repair of a test failure."""
+    src = (ROOT / "pipeline" / "scheduler" / "run.py").read_text(encoding="utf-8")
+    assert '("repairs", limit) if failed else ("lint_repairs", self.roles.limits.get("lint_repair_per_candidate", 2))' in src
+    assert "st[used] = st.get(used, 0) + 1" in src and 'st["repairs"] -= 1' not in src
+
+
+def test_register_name_numbers_alone_do_not_force_a_latency():
+    prompt = "A fixed-latency pipeline with regs product_1, product_2, product_7."
+    assert ts.latency_hint(prompt)[0] == 7
+    assert ts.latency_hint_errors("# t SPEC\n\n## 6. Timing and performance\n\n- TIM-01 (required) Output 3 cycles after the input.\n", prompt) == []
+
+
+def test_parameter_default_derived_from_other_parameters_is_kept(tmp_path: Path):
+    from experiments.bench.common.schema import BenchItem
+
+    item = BenchItem(benchmark="x", id="x", category="", top="m", prompt_text="p", reference_rtl=[],
+                     header_sv="module m #(parameter A = 16, parameter B = 16, parameter C = A + B) (input [A-1:0] a, input [B-1:0] b, output [C-1:0] y);\nendmodule\n")
+    top, _, _ = ts.extract_header_l1(item, tmp_path / "l1")
+    assert {p["name"]: p["default"] for p in top["params"]} == {"A": "16", "B": "16", "C": "A + B"}
+
+
+def test_cvdp_hookup_picks_the_file_to_write_and_localizes_container_paths(tmp_path: Path):
+    from experiments.bench.adapters import cvdp
+
+    assert cvdp.rtl_targets(["docs/spec.md", "rtl/pulse.v"]) == ["rtl/pulse.v"]
+    sources = ["rtl/wrap.v", "rtl/core.v"]
+    assert cvdp.design_top("wrap", ["rtl/core.v"], sources) == "core"          # the test runs a provided wrapper
+    assert cvdp.design_top("core", ["rtl/core.v"], sources) == "core"
+    assert cvdp.design_top("wrap", ["rtl/wrap.v"], sources) == "wrap"
+    f = tmp_path / "t.py"
+    f.write_text('a = load("/src/code.txt")\n`include "/code/rtl/d.vh"\n# see docs/src/x\n')
+    cvdp.localize_paths([f], tmp_path)
+    assert f.read_text() == f'a = load("{tmp_path}/src/code.txt")\n`include "{tmp_path}/rtl/d.vh"\n# see docs/src/x\n'
+
+
+def test_provided_files_add_the_headers_the_cells_depend_on(tmp_path: Path):
+    from pipeline.agents.task import STUB_DIR, provided_files
+
+    (tmp_path / "inc").mkdir()
+    (tmp_path / "cell.v").write_text('`include "cfg.v"\nmodule cell_a(input [`W-1:0] a);\nendmodule\n')
+    (tmp_path / "inc" / "cfg.v").write_text("`define BASE 8\n")
+    (tmp_path / "inc" / "global.vh").write_text("`define W 8\n")
+    (tmp_path / "inc" / "unrelated.vh").write_text("`define Z 1\n")
+    (tmp_path / "inc" / "tb.v").write_text("`define W 9\nmodule tb; endmodule\n")
+    got = provided_files([tmp_path / "cell.v", *STUB_DIR.glob("*.sv")], [tmp_path / "inc"])
+    assert set(got) == {"cells/cell.v", "cells/cfg.v", "cells/global.vh"}
+    assert provided_files(list(STUB_DIR.glob("*.sv"))) == {}
+
+
+def test_round_badness_orders_rounds_by_closeness_to_passing():
+    from experiments.bench.common.runner import round_badness
+
+    def scored(**e):
+        return {"candidates": {"c0": {"bench_eval": {"ok": False, **e}}}}
+    order = [scored(ok=True), scored(stage="sim", mismatches=2), scored(stage="sim", failed_tests=["a", "b", "c"]),
+             scored(stage="sim"), scored(stage="compile"), scored()]
+    assert [round_badness(x) for x in order] == sorted(round_badness(x) for x in order)
+    assert len({round_badness(x) for x in order}) == len(order)
+
+
+def test_architect_failure_gives_one_round_with_its_reasons():
+    from experiments.bench.common.runner import rejection_feedback
+
+    scored = {"rep": {"candidates": {}, "review": [{"code": "ARCHITECT_FAILED", "message": "the Architect could not build the module tree: [V5] x"}]}}
+    assert rejection_feedback(scored)["failures"] == ["the Architect could not build the module tree: [V5] x"]
+
+
+def test_counterexample_compiles_provided_submodules(tmp_path: Path):
+    from experiments.bench.adapters import chipverilog
+    from experiments.bench.common.schema import BenchItem, EvalSpec
+
+    (tmp_path / "cell.v").write_text("module inv(input a, output y);\n  assign y = ~a;\nendmodule\n")
+    (tmp_path / "ref.v").write_text("module top(input a, output y);\n  inv u(.a(a), .y(y));\nendmodule\n")
+    item = BenchItem(benchmark="chipverilog", id="t", category="", top="top", prompt_text="", header_sv="module top(input a, output y);\nendmodule\n",
+                     reference_rtl=[str(tmp_path / "ref.v")], cells=[str(tmp_path / "cell.v")], eval=EvalSpec(kind="chipverilog"))
+    assert "y" in chipverilog.counterexample(item, "module top(input a, output y);\n  assign y = a;\nendmodule\n", tmp_path / "cex")
+
+
+def test_control_names_with_clk_are_not_clocks_and_a_named_edge_is():
+    assert ts.CTRL_SUFFIX_RE.search("clk_gate_en") and ts.CTRL_SUFFIX_RE.search("baud_clk_tick")
+    assert not ts.CTRL_SUFFIX_RE.search("clk_i") and not ts.CTRL_SUFFIX_RE.search("sd_clk_i_pad")
+    ev = ts.clock_reset_evidence(["history_valid", "sram_valid"], "Updates on every gated rising edge of the `history_valid` clock.\n"
+                                      "At positive edge of `sram_valid`, data is latched.")
+    assert ev["clocks"] == {"history_valid": "pos"}
+
+
+def test_header_keeps_a_parameter_defined_from_others():
+    text = "`NBW_MULT = DATA_WIDTH + COEFF_WIDTH` and `DEPTH = 8`"
+    flat = ts.flattened_parameters(text, {"DATA_WIDTH": "16", "COEFF_WIDTH": "16", "NBW_MULT": "32", "DEPTH": "16"})
+    assert flat == [("NBW_MULT", "DATA_WIDTH + COEFF_WIDTH")]
+    # a formula that does not give the header number is not followed
+    assert not ts.flattened_parameters(text, {"DATA_WIDTH": "8", "COEFF_WIDTH": "16", "NBW_MULT": "32"})
+
+
+def test_provided_cells_of_submodules_are_kept_as_external_modules(tmp_path):
+    cell = tmp_path / "inv.sv"
+    cell.write_text("module inv(input logic a, output logic y);\n  assign y = ~a;\nendmodule\n", encoding="utf-8")
+    from pipeline.scheduler.run import Run
+    sched = Run.__new__(Run)
+    sched.cells, sched.inc_args = [cell], []
+    children = sched.add_cells({"module": "top"}, {"wrap": {"module": "wrap", "role": "module"}})
+    assert children["inv"]["role"] == "external" and children["inv"]["rtl_files"] == [str(cell.resolve())]
+    assert [p["name"] for p in children["inv"]["ports"]] == ["a", "y"]
+
+
+def test_both_clock_edges_named_in_the_text_are_both_used():
+    text = "One pulse on the positive edge of clk, another on the negative edge of clk."
+    assert ts.edges_named(text, "clk") == {"pos", "neg"}
+    assert ts.infer_reset_and_clock_traits(text, "clk", None)[0] == "both"
+    assert ts.edges_named("Registers update on the rising edge of clk.", "clk") == {"pos"}
+    spec = "## 2. Clocks\n| sys | clk | falling |\n## 5. Functional\n- REQ-01 A on the rising edge of clk, B on the falling edge of clk.\n"
+    assert ts.clock_table_errors(spec) and not ts.clock_table_errors(spec.replace("falling |", "falling |\n| p | clk | rising |", 1))
+
+
+def test_review_findings_must_quote_the_original(tmp_path):
+    (tmp_path / "out").mkdir()
+    check = ts.review_check("The counter wraps at 7.")
+    f = tmp_path / ts.REVIEW_OUT
+    f.write_text(json.dumps({"findings": [{"kind": "missing", "original": "wraps at 7", "problem": "no wrap"}]}))
+    assert check(tmp_path) == []
+    f.write_text(json.dumps({"findings": [{"kind": "missing", "original": "wraps at 9", "problem": "no wrap"}]}))
+    assert check(tmp_path)

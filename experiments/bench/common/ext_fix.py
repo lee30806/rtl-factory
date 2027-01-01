@@ -19,7 +19,7 @@ from typing import Any
 from experiments.bench.common.schema import BenchItem
 from experiments.bench.common.to_spec import attachment_inputs, strip_prompt_appendix, with_prompt_appendix
 from pipeline.agents import roles as roles_mod, spec_writer
-from pipeline.agents.task import RUNS, Task, TaskResult, run_task
+from pipeline.agents.task import PROVIDED_NOTE, RUNS, Task, TaskResult, provided_files, run_task
 from pipeline.spec.parse import REVIEW_ALARM, load as load_spec
 
 OUT = "out/spec.md"
@@ -101,7 +101,7 @@ With the fixed SPEC, the pipeline rebuilds the RTL and internal tests from scrat
 
 ## Core principles (full isolation & SPEC-First & no external exploration/web search)
 1. **Accessing the file system outside the working directory and searching for reference RTL are absolutely forbidden (Zero-Leakage Isolation)**:
-   - Apart from the local files provided inside the current working directory (`.`) (`spec.md`, `prompt.txt`, `header.sv`, `tables.md`, `template.md`, `candidates/`, `internal.json`), exploring or reading the parent directory (`..`) or the host file system (e.g. `/Users/...`, `build/datasets/...`, original reference RTL files) is strictly forbidden.
+   - Apart from the local files provided inside the current working directory (`.`) (`spec.md`, `prompt.txt`, `header.sv`, `tables.md`, `template.md`, `candidates/`, `cells/`, `internal.json`), exploring or reading the parent directory (`..`) or the host file system (e.g. `/Users/...`, `build/datasets/...`, original reference RTL files) is strictly forbidden.
    - Infer the expected behavior deductively, based only on `prompt.txt` and the failure reports (`candidates/c<k>/result.json`) provided in the working directory.
 2. **Web search and external reverse engineering are absolutely forbidden (NO WebSearch / NO WebFetch)**:
    - Never call web search or external network tools such as `search_web`, `WebSearch` or `WebFetch`.
@@ -124,6 +124,7 @@ With the fixed SPEC, the pipeline rebuilds the RTL and internal tests from scrat
    or the internal tests read the SPEC differently.
    A `JUDGMENT` review item records a ruling on who is wrong: for `spec_wrong`, fix the requirements it names first; for `code_wrong`, keep the requirements it names;
    for `undetermined`, pick one of the listed assumptions that no earlier `{alarm}` item changed and change it.
+   `changes_that_made_grading_worse` in `internal.json`, if present, lists changes already tried from this same SPEC that moved away from passing: do not make them again.
 3. Starting from `spec.md`, fix or add the relevant requirements, timing, exceptions and scenarios.
    Follow the expected behavior even if it differs from standard practice (latency cycle counts, synchronizer stage counts, toggle phase, values right after reset, etc.).
    Fix sentences the internal tests read differently so they can be read only one way.
@@ -158,6 +159,7 @@ def make_task(item: BenchItem, trigger: str, spec_path: Path, tables: str, heade
         "internal.json": json.dumps(internal, ensure_ascii=False, indent=1),
     }
     inputs.update(attachment_inputs(item.attachments))
+    inputs.update(provided := provided_files(item.cells, item.incdirs))
     for ck, c in candidates.items():
         for f in c["rtl"]:
             inputs[f"candidates/{ck}/rtl/{Path(f).name}"] = Path(f)
@@ -169,6 +171,7 @@ def make_task(item: BenchItem, trigger: str, spec_path: Path, tables: str, heade
             report["trace"] = r["trace"]
         inputs[f"candidates/{ck}/result.json"] = sanitize_log_text(json.dumps(report, ensure_ascii=False, indent=1), item)
     text = TASK.format(top=item.top, situation=SITUATION[trigger], out=OUT, changes=CHANGES, alarm=ALARM)
+    text += PROVIDED_NOTE if provided else ""
     return Task("spec_writer", f"bench_extfix/{item.id}", text, inputs=inputs, outputs=[OUT, CHANGES], write_scope=["out/"])
 
 

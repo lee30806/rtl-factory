@@ -842,6 +842,8 @@ class Extractor:
             ptype = self._param_type(m, body, mod)
             if top and m.name in self.d.inp.params:
                 default = str(self.d.inp.params[m.name])
+            elif top and not m.isLocalParam and (expr := self._derived_default(m, body, mod)) is not None:
+                default = expr   # stays derived, so overriding the parameters it is computed from still works
             elif not m.isLocalParam:
                 # value of the fixed configuration (for child modules, the value elaborated at the instance, to match the unrolled generate structure)
                 default = const_text(m.value)
@@ -862,6 +864,16 @@ class Extractor:
                 continue
             out.append(entry)
         return out
+
+    def _derived_default(self, m, body, mod: str) -> str | None:
+        """The default expression of a parameter computed from other parameters of the module, else None."""
+        init = getattr(m.syntax, "initializer", None) if m.syntax is not None else None
+        if init is None:
+            return None
+        text = self.d.text(init.expr)
+        if not (set(IDENT_RE.findall(text)) & (self._local_names - {m.name})):
+            return None
+        return self._expr(init.expr, body, mod)
 
     def _scan_body_consts(self, inst, body, mod: str) -> None:
         """Numeric macros and package/$unit constants used anywhere in the module source (including behavior) move to localparam too

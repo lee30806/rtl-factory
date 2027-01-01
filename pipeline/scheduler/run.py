@@ -41,7 +41,7 @@ from pathlib import Path
 
 from pipeline.spec.parse import REVIEW_ALARM
 from pipeline.agents import arbiter, architect, author, repair, roles as roles_mod, sim_model, verifier
-from pipeline.agents.task import RUNS, ROOT, QuotaExceeded, TaskResult, run_task
+from pipeline.agents.task import PROVIDED_NOTE, QuotaExceeded, ROOT, RUNS, TaskResult, provided_files, run_task
 from pipeline.classifier.classify import classify_findings
 from pipeline.emitter.sv import emit
 from pipeline.ir.model import Module
@@ -53,6 +53,8 @@ from pipeline.tb.gen import harness_source, pad_top, trace_names
 from pipeline.tb.diffsim import compare, describe, episodes, make_plan, truncate, without
 from pipeline.tb.report import mismatch_report
 from pipeline.validator.checks import errors, validate
+from pipeline.importer.extract import Extractor
+from pipeline.importer.sources import Design, Inputs
 from pipeline.validator.structure import feedthrough_paths, feedthrough_rule, frozen_scope, v11_frozen, v8_domain
 from pipeline.verify import pyequiv
 from pipeline.verify.run import lint, sim, sim_sv
@@ -97,6 +99,7 @@ class Run:
         self.co_verify = co_verify
         self.tb_lang = tb_lang or getattr(roles, "tb_lang", "cocotb")
         self.inc_args = [f"-I{Path(d).resolve()}" for d in (incdirs or [])]
+        self.provided = provided_files(self.cells, incdirs)
         self.directives = directives
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "modules").mkdir(exist_ok=True)
@@ -257,6 +260,9 @@ class Run:
             if self.state["agent_runs"] >= self.roles.limits.get("budget_agent_runs", 10**9):
                 raise BudgetExceeded(f"the agent run budget of {self.roles.limits['budget_agent_runs']} runs is used up")
         task.isolate = self.isolate
+        if self.provided and role in ("architect", "author", "repair", "arbiter"):
+            task.inputs = {**self.provided, **task.inputs}
+            task.text += PROVIDED_NOTE
         work = self.work_dir(task.name)
         res = run_task(self.roles.agents[role], task, work, check=check, retries=self.roles.limits.get("agent_retries", 1),
                        run_root=RUNS if self.isolate else None, cancel=getattr(self._tl, "cancel", None))
@@ -455,7 +461,7 @@ class Run:
             return None
         top_ir, children, assumptions = architect.read_tree(Path(res.workdir), top_l1["module"])
         self.reuse_cells(children)
-        children = authored_children(top_ir, children)
+        children = self.add_cells(top_ir, authored_children(top_ir, children))
         for a in assumptions:
             if architect.needs_review(a):
                 self.review("ASSUMPTION", f"[restructure {rev}] {_assumption(a)}", "architect", "architect")
@@ -506,6 +512,29 @@ class Run:
                                "role": "external", "rtl_files": [str(path)]}
                 self.event("architect", f"{n}: has the same name as a provided cell ({path.name}), so changed to an external that uses the cell")
 
+    def add_cells(self, top_ir: dict, children: dict[str, dict]) -> dict[str, dict]:
+        """A submodule may instantiate a provided cell that the Block Top does not, so every provided module is kept in the tree as an external one
+        (its interface is read from the RTL). The standard cells of the pipeline are used through blocks, not instances, and are left out."""
+        if self.cells is STUB_CELLS:
+            return children
+        paths = cell_modules(self.cells)
+        incdirs = [Path(a[2:]) for a in self.inc_args]
+        for name, path in paths.items():
+            if name in children or name == top_ir["module"]:
+                continue
+            try:
+                found = Extractor(Design(Inputs(list(dict.fromkeys(paths.values())), name, {}, incdirs, {}))).run()["modules"][name].ir
+            except Exception as exc:   # a cell the importer cannot read stays unavailable to instances
+                self.event("architect", f"{name}: the interface of the provided cell cannot be read ({type(exc).__name__}: {exc})"[:300])
+                continue
+            children[name] = {**{k: v for k, v in found.items() if k in ("module", "params", "domains", "ports", "types")},
+                              "role": "external", "rtl_files": [str(path)]}
+        return children
+
+    @staticmethod
+    def externals(tree: dict) -> dict[str, dict]:
+        return {n: c for n, c in tree["children"].items() if c.get("role") == "external"}
+
     def step_architect(self) -> dict | None:
         if (s := self.done("architect")) is not None:
             return s
@@ -522,11 +551,12 @@ class Run:
         res = self.agent("architect", self.add_feedback(architect.make_task("architect", top_l1, self.spec_path, mx, cells=self.cells)),
                          architect.check(top_l1, mx, architect.spec_latency(self.spec_path), cells=self.cells))
         if not res.ok:
+            self.architect_errors = res.errors[:8]
             self.finish_step("architect", None)
             return None
         top_ir, children, assumptions = architect.read_tree(Path(res.workdir), top_l1["module"])
         self.reuse_cells(children)
-        children = authored_children(top_ir, children)
+        children = self.add_cells(top_ir, authored_children(top_ir, children))
         for a in assumptions:   # assumptions that only split work inside a module stay in the Architect record (tree)
             if architect.needs_review(a):
                 self.review("ASSUMPTION", _assumption(a), "architect", "architect")
@@ -620,8 +650,9 @@ class Run:
                 continue
             failure = {"classified": items, "report": None,
                        "source": "external check report. The tests inside the pipeline passed but an external tool flagged this line"}
-            res = self.agent("repair", repair.make_task(f"repair/{m}/c0/external", st["ir"], self.spec_path, failure, []),
-                             repair.check(st["ir"]))
+            cells = self.externals(tree)
+            res = self.agent("repair", with_lib(repair.make_task(f"repair/{m}/c0/external", st["ir"], self.spec_path, failure, []), cells),
+                             repair.check(st["ir"], {n: Module(c) for n, c in cells.items()}))
             st["repairs"] += 1
             if not res.ok:
                 st.update(status="failed", reason=f"Repair for the external report failed: {res.errors[:3]}")
@@ -819,9 +850,10 @@ class Run:
         lang = self.roles.lang_of(c)
         st["lang"] = lang
         contracts = architect.contracts_for(tree.get("contracts", []), tree["top"], mod)
-        res = self.agent("author", self.add_feedback(author.make_task(f"author/{mod}/c{c}{self.arch_tag()}", l1, self.spec_path, lang=lang,
-                                                                      contracts=contracts)),
-                         author.check(l1, lang=lang))
+        cells = self.externals(tree)
+        res = self.agent("author", self.add_feedback(author.make_task(f"author/{mod}/c{c}{self.arch_tag()}", l1, self.spec_path, children=cells,
+                                                                      lang=lang, contracts=contracts)),
+                         author.check(l1, cells, lang=lang))
         if not res.ok:
             st.update(status="failed", reason=f"Author failed: {res.errors[:3]}")
         else:
@@ -1126,11 +1158,13 @@ class Run:
                 break
             pin = sts[mods[0]].get("lead_repair")   # the lead named the module to fix: only its Repair, no sibling hand-over
             mod, tried, claims, stop = pin["module"] if pin else self.culprit(tree, mods, failure, vres["e1"]), [], [], None
+            # a Repair made before any test ran (lint only) has its own limit, so it does not use up the Repair of a test failure
+            used, cap = ("repairs", limit) if failed else ("lint_repairs", self.roles.limits.get("lint_repair_per_candidate", 2))
             while stop is None:
                 st = sts[mod]
                 tried.append(mod)
-                if st["repairs"] >= limit:
-                    stop = dict(status="failed", reason=f"{mod}: Repair limit of {limit} reached")
+                if st.get(used, 0) >= cap:
+                    stop = dict(status="failed", reason=f"{mod}: {'Repair' if failed else 'lint Repair'} limit of {cap} reached")
                     break
                 if cause := env_cause(vres):   # an environment problem, not the design: no Repair count is used
                     self.review("ENV_FAILURE", f"{gname} candidate {c}: the external grading failure is caused by the {cause} environment (the design is not changed)", vres.get("dir", ""))
@@ -1155,12 +1189,15 @@ class Run:
                         break
                     if ruled and ruled["verdict"] == "code_wrong":
                         mod_failure = {**mod_failure, "judgment": ruled}
-                rres = self.agent("repair", repair.make_task(f"repair/{mod}/c{c}/r{n}{self.arch_tag()}", st["ir"],
-                                                             self.spec_path, mod_failure, st["history"], block, lead=pin),
-                                  repair.check(st["ir"], siblings=set(block["siblings"]) if block else None, pinned=bool(pin)))
-                st["repairs"] += 1
+                cells = self.externals(tree)
+                rres = self.agent("repair", with_lib(repair.make_task(f"repair/{mod}/c{c}/r{n}{self.arch_tag()}", st["ir"],
+                                                                      self.spec_path, mod_failure, st["history"], block, lead=pin), cells),
+                                  repair.check(st["ir"], {n: Module(c) for n, c in cells.items()},
+                                               siblings=set(block["siblings"]) if block else None, pinned=bool(pin)))
+                st[used] = st.get(used, 0) + 1
                 st["repair_seq"] = n + 1
-                st["repairs_since_tb"] = st.get("repairs_since_tb", 0) + 1
+                if failed:
+                    st["repairs_since_tb"] = st.get("repairs_since_tb", 0) + 1
                 self.save_mod(keys[mod], st)
                 if not rres.ok:
                     stop = dict(status="failed", reason=f"{mod}: Repair failed: {rres.errors[:3]}")
@@ -1181,7 +1218,7 @@ class Run:
                         st["judged"] = True
                         if judgment and judgment["verdict"] == "code_wrong":
                             st["judgment"] = judgment
-                            st["repairs"] -= 1   # the request changed nothing, so it does not count against the limit
+                            st[used] -= 1   # the request changed nothing, so it does not count against the limit
                             self.save_mod(keys[mod], st)
                             tried.pop()
                             continue
@@ -1193,7 +1230,7 @@ class Run:
                             "fix": "No testbench failed; this is an E1 lint-only failure. Fix the lint issue in the IR "
                                    "(e.g., replace casex with case/if, match bit widths, or sink unused inputs) without requesting an L1 interface change.",
                         }
-                        st["repairs"] -= 1
+                        st[used] -= 1
                         self.save_mod(keys[mod], st)
                         tried.pop()
                         continue
@@ -1542,7 +1579,8 @@ class Run:
             tree = self.step_architect()
             if tree is None:
                 self.state["status"] = "failed"
-                self.review("ARCHITECT_FAILED", "the Architect could not build the module tree")
+                why = "; ".join(getattr(self, "architect_errors", []))[:1500]
+                self.review("ARCHITECT_FAILED", "the Architect could not build the module tree" + (f": {why}" if why else ""))
                 return self.report()
             tbs = self.step_verifiers(tree["top"])
             if tbs:
@@ -1591,6 +1629,15 @@ DIFF_RUNS = [("steady", 1), ("steady", 2), ("reset", 3), ("reset", 4)]
 
 
 MODULE_DEF_RE = re.compile(r"^\s*module\s+([A-Za-z_]\w*)", re.M)
+
+
+def with_lib(task, cells: dict[str, dict]):
+    """Give the interfaces of the provided cells to a task that validates instances of them."""
+    for name, l1 in cells.items():
+        task.inputs[f"lib/{name}.ir.json"] = json.dumps(l1, ensure_ascii=False, indent=1)
+    if cells:
+        task.text += "\n`lib/` holds the interfaces of the provided modules; validate with `--lib lib`.\n"
+    return task
 
 
 def authored_children(top_ir: dict, children: dict[str, dict]) -> dict[str, dict]:
