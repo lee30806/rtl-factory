@@ -37,6 +37,7 @@ class BenchItem:
     prompt_text: str
     header_sv: str                                      # text of an empty module declaring only ports and parameters, or a header file path
     params: dict[str, str] = field(default_factory=dict)
+    header_from_rtl: bool = False                       # the header was cut from existing RTL the task changes, not fixed by the specification
     incdirs: list[str] = field(default_factory=list)
     defines: dict[str, str] = field(default_factory=dict)
     cells: list[str] = field(default_factory=list)
@@ -57,6 +58,7 @@ class BenchItem:
             top=d["top"],
             prompt_text=d["prompt_text"],
             header_sv=d["header_sv"],
+            header_from_rtl=d.get("header_from_rtl", False),
             params=dict(d.get("params", {})),
             incdirs=list(d.get("incdirs", [])),
             defines=dict(d.get("defines", {})),

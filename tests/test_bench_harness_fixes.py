@@ -980,7 +980,11 @@ def test_equivalence_timeout_is_refuted_only_by_a_real_mismatch(tmp_path, monkey
     assert out["status"] == "function_fail" and not out["ok"] and not out["grader_defect"] and "cycle 3" in out["diagnosis"]
 
 
-def test_internal_signals_of_the_candidate_top():
-    code = ("module other;\n  logic x;\nendmodule\nmodule m (\n  input logic clk,\n  output logic y\n);\n  logic [3:0] cnt;\n  logic [7:0] mem [4];\n"
-            "  wire full = cnt[3];\n  function automatic logic f(input logic a);\n    logic t;\n    t = a;\n  endfunction\n  logic y_q;\nendmodule\n")
-    assert rb_adapter.internal_names(code, "m", {"clk", "y"}) == ["cnt", "full", "y_q"]
+def test_internal_signals_are_traced_through_submodules_nearest_first():
+    code = ("module sub (\n  input logic clk,\n  input logic [3:0] a,\n  output logic [3:0] q\n);\n  logic [3:0] stage;\n"
+            "  always_ff @(posedge clk) begin\n    stage <= a;\n    q <= stage;\n  end\nendmodule\n"
+            "module m (\n  input logic clk,\n  input logic [3:0] d,\n  output logic [3:0] y\n);\n  logic [3:0] mid;\n  logic unused_cnt;\n  logic [7:0] mem [4];\n"
+            "  sub u_s (.clk(clk), .a(d), .q(mid));\n  assign y = mid;\nendmodule\n")
+    names, deps = rb_adapter.signal_graph([code], "m")
+    assert names == ["mid", "unused_cnt", "u_s.stage", "u_s.q"]
+    assert rb_adapter.nearest(["y"], names, deps) == ["mid", "u_s.q", "u_s.stage", "unused_cnt"]

@@ -256,10 +256,11 @@ def trace_mismatch(item: BenchItem, cmd: list[str], files: list[str], eval_dir: 
     ins = [n for n in ins if n not in clocks]   # the clock of the sampling edge always has the same value, so it is left out of the table
     fmt = " ".join(["%0t", *["%b"] * len(ins), "|", *["%b"] * (2 * len(outs))])
     args = ", ".join(["$time", *ins, *[f"{o}_ref, {o}_dut" for o in outs]])
-    # registers and wires of the candidate's top module: our own values, which show where inside the design the first mismatch comes from
-    cand = next((Path(f) for f in files if Path(f).name == f"{item.top}.sv"), None)
+    # registers and wires of the candidate (top and submodules): our own values, which show where inside the design the first mismatch comes from
+    codes = [Path(f).read_text(encoding="utf-8", errors="replace") for f in files if Path(f).suffix in (".sv", ".v") and Path(f) != tb_file]
     inst = re.search(rf"^\s*{re.escape(item.top)}\b\s*(?:#\s*\((?:[^()]|\([^()]*\))*\)\s*)?([A-Za-z_]\w*)\s*\(", text, re.M)
-    inner = internal_names(cand.read_text(encoding="utf-8", errors="replace"), item.top, {n for n, _, _ in ports}) if cand and inst else []
+    inner, deps = signal_graph(codes, item.top) if inst else ([], {})
+    inner = [n for n in inner if n not in {p for p, _, _ in ports}]
     if inner:
         fmt += " | " + " ".join(["%b"] * len(inner))
         args += "".join(f", {inst.group(1)}.{n}" for n in inner)
@@ -291,17 +292,66 @@ def trace_mismatch(item: BenchItem, cmd: list[str], files: list[str], eval_dir: 
     out = mismatch_trace.summarize(rows, clock, "official TB stimulus, expected = output of the TB's answer model")
     first = next((k for k, r in enumerate(rows) if any(mismatch_trace.differs(r["exp"][o], r["act"][o]) for o in outs)), None)
     if out and inner and first is not None:
+        wrong = [o for o in outs if mismatch_trace.differs(rows[first]["exp"][o], rows[first]["act"][o])]
+        shown = [inner.index(n) for n in nearest(wrong, inner, deps)]
         out += "\ninternal signals of your design before the first mismatch (cycle: name=value):" + "".join(
-            f"\n{rows[k]['cyc']}: " + " ".join(f"{n}={mismatch_trace.show(v)}" for n, v in zip(inner, internal[k]))
+            f"\n{rows[k]['cyc']}: " + " ".join(f"{inner[j]}={mismatch_trace.show(internal[k][j])}" for j in shown if j < len(internal[k]))
             for k in range(max(0, first - 3), first + 1))
     return out
 
 
-def internal_names(code: str, top: str, ports: set, limit: int = 24) -> list[str]:
-    """Packed signals declared in the body of module `top` (arrays and ports are left out)."""
-    m = re.search(rf"^\s*module\s+{re.escape(top)}\b.*?\)\s*;(.*?)^\s*endmodule", code, re.M | re.S)
-    if not m:
-        return []
-    body = re.sub(r"\b(function|task)\b.*?\bend\1\b", "", m.group(1), flags=re.S)
-    names = re.findall(r"^\s*(?:reg|logic|wire)\b(?:\s+(?:signed|unsigned))?(?:\s*\[[^\]]*\])*\s+([A-Za-z_]\w*)\s*(?:;|=)", body, re.M)
-    return [n for n in dict.fromkeys(names) if n not in ports][:limit]
+_DECL = re.compile(r"^\s*(?:(?:input|output|inout)\s+)?(?:reg|logic|wire)\b(?:\s+(?:signed|unsigned))?(?:\s*\[[^\]]*\])*\s+([A-Za-z_]\w*)\s*(?:;|=|,|$)", re.M)
+_PORT_OUT = re.compile(r"\boutput\b\s*(?:reg|logic|wire)?\s*(?:signed\s*)?(?:\[[^\]]*\]\s*)*([A-Za-z_]\w*)")
+_INST = re.compile(r"^\s*([A-Za-z_]\w*)\s*(?:#\s*\((?:[^()]|\([^()]*\))*\)\s*)?([A-Za-z_]\w*)\s*\(((?:[^;])*)\)\s*;", re.M)
+_CONN = re.compile(r"\.([A-Za-z_]\w*)\s*\(((?:[^()]|\([^()]*\))*)\)")
+
+
+def signal_graph(codes: list[str], top: str, limit: int = 200) -> tuple[list[str], dict[str, set[str]]]:
+    """(packed signals of `top` and the modules below it as hierarchical names, without top's ports; {signal: signals it is computed from}).
+    A text scan of emitted RTL: arrays are left out and a dependency may be counted that a parser would not, which only affects the order."""
+    mods: dict[str, tuple[str, str]] = {}
+    for code in codes:
+        code = re.sub(r"//[^\n]*|/\*.*?\*/", "", code, flags=re.S)
+        for m in re.finditer(r"^\s*module\s+(\w+)(.*?\))\s*;(.*?)^\s*endmodule", code, re.M | re.S):
+            mods.setdefault(m.group(1), (m.group(2), re.sub(r"\b(function|task)\b.*?\bend\1\b", "", m.group(3), flags=re.S)))
+    names: list[str] = []
+    deps: dict[str, set[str]] = {}
+
+    def walk(module: str, prefix: str, depth: int) -> None:
+        header, body = mods[module]
+        declared = _DECL.findall(body)
+        if prefix:
+            declared += _PORT_OUT.findall(header)
+        names.extend(prefix + n for n in dict.fromkeys(declared))
+        for chunk in re.split(r"^(?=\s*(?:always\w*|assign)\b)", body, flags=re.M):
+            if not re.match(r"\s*(always|assign)", chunk):
+                continue
+            used = {prefix + i for i in re.findall(r"(?<![\w'.])[A-Za-z_]\w*", chunk)}
+            for lhs in re.findall(r"\b([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)?(?:<=|(?<![=!<>])=(?!=))", chunk):
+                deps.setdefault(prefix + lhs, set()).update(used - {prefix + lhs})
+        for child, inst, conns in _INST.findall(body):
+            if child not in mods or depth > 4:
+                continue
+            outs = set(_PORT_OUT.findall(mods[child][0]))
+            for port, expr in _CONN.findall(conns):
+                inner, outer = f"{prefix}{inst}.{port}", {prefix + i for i in re.findall(r"(?<![\w'.])[A-Za-z_]\w*", expr)}
+                if port in outs:
+                    for o in outer:
+                        deps.setdefault(o, set()).add(inner)
+                else:
+                    deps.setdefault(inner, set()).update(outer)
+            walk(child, f"{prefix}{inst}.", depth + 1)
+
+    if top in mods:
+        walk(top, "", 0)
+    return names[:limit], deps
+
+
+def nearest(outputs: list[str], names: list[str], deps: dict[str, set[str]], limit: int = 24) -> list[str]:
+    """The traced signals the wrong outputs are computed from, closest first; then the rest in declaration order."""
+    seen, order, front = set(outputs), [], list(outputs)
+    while front:
+        front = [d for n in front for d in sorted(deps.get(n, ())) if d not in seen and not seen.add(d)]
+        order += front
+    known = set(names)
+    return list(dict.fromkeys([n for n in order if n in known] + names))[:limit]

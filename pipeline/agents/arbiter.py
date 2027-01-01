@@ -9,6 +9,7 @@ Failures where Repair requested an L1 change are judged too (`repair_claim`). If
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from pipeline.agents.task import SPEC_GUIDE, Task
@@ -75,6 +76,22 @@ Judge based on SPEC passages and write the JSON below to `{out}`.
 """
 
 
+def unknown_citations(cited: list, known: set, spec_text: str) -> list[str]:
+    """Cited bases that point nowhere in the SPEC. A section number, a heading of the SPEC or its appendix, and a list of known IDs in one string all point somewhere."""
+    headings = {h.strip(" #*`").lower() for h in re.findall(r"^#{2,}\s+(.+)$", spec_text, re.M)} | {"clarifications", "appendix"}
+
+    def found(r: str) -> bool:
+        if r in known or re.search(r"(?i)\bsection\s*\d", r):
+            return True
+        ids = re.findall(r"\b(?:[A-Z]{1,4}(?:-[A-Z]{2,5})?-\d+)\b", r)
+        if ids:
+            return all(i in known for i in ids)
+        low = r.lower()
+        return any(len(h) >= 6 and h in low for h in headings)
+
+    return [f"requirement not in the SPEC: {r}" for r in cited if not found(str(r))]
+
+
 def make_task(name: str, spec: str | Path, mismatch: dict, test_file: Path) -> Task:
     inputs = {"spec.md": Path(spec), "spec_guide.md": SPEC_GUIDE, "mismatch.json": json.dumps(mismatch, ensure_ascii=False, indent=1), "test.py": test_file}
     if Path(test_file).suffix == ".sv":
@@ -84,6 +101,7 @@ def make_task(name: str, spec: str | Path, mismatch: dict, test_file: Path) -> T
 
 def check(spec: str | Path):
     sp = load(spec)
+    text = Path(spec).read_text(encoding="utf-8")
     known = {r.id for r in sp.requirements} | {s["id"] for s in sp.scenarios}
 
     def _check(work: Path) -> list[str]:
@@ -97,7 +115,7 @@ def check(spec: str | Path):
         reqs = v.get("reqs") or []
         if not reqs:
             errs.append("there are no basis requirements (reqs)")
-        errs += [f"requirement not in the SPEC: {r}" for r in reqs if r not in known]
+        errs += unknown_citations(reqs, known, text)
         if not str(v.get("reason", "")).strip():
             errs.append("there is no reason for the verdict")
         if v.get("verdict") in ("test_wrong", "spec_ambiguous") and not str(v.get("proposal", "")).strip():
@@ -156,6 +174,7 @@ def make_judge_task(name: str, spec: str | Path, ir: dict, failure: dict, claim:
 
 def check_judge(spec: str | Path):
     sp = load(spec)
+    text = Path(spec).read_text(encoding="utf-8")
     known = {r.id for r in sp.requirements} | {x["id"] for x in sp.scenarios + sp.questions}
 
     def _check(work: Path) -> list[str]:
@@ -169,7 +188,7 @@ def check_judge(spec: str | Path):
         need = {"spec_wrong": ("reqs", "reason", "prompt_quote"), "code_wrong": ("reqs", "reason", "fix"),
                 "structure_wrong": ("reason", "fix"), "undetermined": ("reason", "assumptions")}
         errs = [f"{verdict} needs {k}" for k in need[verdict] if not v.get(k)]
-        errs += [f"requirement not in the SPEC: {r}" for r in v.get("reqs") or [] if r not in known and not str(r).lower().startswith("section ")]
+        errs += unknown_citations(v.get("reqs") or [], known, text)
         return errs
     return _check
 
@@ -211,6 +230,7 @@ def make_r6_task(name: str, spec: str | Path, r6: dict) -> Task:
 
 def check_r6(spec: str | Path):
     known = {r.id for r in load(spec).requirements}
+    text = Path(spec).read_text(encoding="utf-8")
 
     def _check(work: Path) -> list[str]:
         try:
@@ -223,7 +243,7 @@ def check_r6(spec: str | Path):
         reqs = v.get("reqs") or []
         if v.get("verdict") == "regen_defect" and not reqs:
             errs.append("regen_defect needs basis requirements (reqs)")
-        errs += [f"requirement not in the SPEC: {r}" for r in reqs if r not in known]
+        errs += unknown_citations(reqs, known, text)
         if not str(v.get("reason", "")).strip():
             errs.append("there is no reason for the verdict")
         if v.get("verdict") == "spec_gap" and not str(v.get("proposal", "")).strip():

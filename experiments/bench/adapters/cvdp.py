@@ -302,6 +302,7 @@ def to_item(rec: dict, src_root: Path) -> BenchItem:
     incs = sorted({str((d / rel).parent) for rel in ctx_files if rel.endswith((".svh", ".vh", ".v", ".sv"))})
     tests = sorted(rel for rel in n["files"] if rel.startswith("src/") and rel.endswith(".py"))
     hdr = header_from_prompt(prompt, top)
+    from_rtl = not hdr
     if not hdr:
         for rel in target_rtl_ctx:
             hdr = header_from_prompt(ctx_files[rel], top)
@@ -314,6 +315,7 @@ def to_item(rec: dict, src_root: Path) -> BenchItem:
         top=top,
         prompt_text=prompt,
         header_sv=hdr,
+        header_from_rtl=from_rtl and bool(hdr),
         incdirs=incs,
         cells=cells,
         attachments=attachments,

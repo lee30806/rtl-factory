@@ -266,6 +266,8 @@ Write the 10-section SPEC to `{out}`. Write the SPEC text in English, even when 
     when status flags actually rise and how many items are accepted until then, and write those in sections 6 and 7 as-is. Do not write idealized numbers inconsistent with the structure
     ("the flag rises immediately when N items are full and inputs are ignored then") in section 7. If two sentences are inconsistent, follow the structure, fix the numbers, and record it in section 10 as
     `- Q-xx [SPEC review alarm] ...`. The external reference TB uses the cycle behavior of the stated structure as its expectation.
+- **Assumptions fill gaps only:** an assumption may decide what prompt.txt leaves open. It never adds a condition to a condition prompt.txt states
+  ("X happens when A and B" stays exactly that), and never adds a stop, hold, saturation or ignore rule prompt.txt does not have.
 - Section 6 (`## 6. Timing and performance`): in the form `- TIM-01 (required) ...`, state the output update latency relative to clock edges and the throughput, one sentence per line.
   Count latency as a testbench does: latency N means the result is first read at the Nth rising edge after the edge that takes the input, so the output register loads N-1 edges after that edge (N registers from input to output, counting the one that takes the input). Follow prompt.txt when it states another reference point.
   - **Do not invent latencies, and preserve pipeline stage counts:** do not set exact latency cycle counts, handshake response cycles or cycle numbers not in `prompt.txt`. However, when `prompt.txt` states a concrete pipeline/pointer register organization that determines the latency cycle count, reflect that organization as-is, and do not arbitrarily introduce precomputation (lookahead next-state) that pulls the pipeline latency 1 cycle earlier.
@@ -275,7 +277,7 @@ Write the 10-section SPEC to `{out}`. Write the SPEC text in English, even when 
     into a specific cycle count: an invented value makes correct designs with a different latency fail.
   - **Designs said to have fixed latency get a defined latency (template section 6 rule):** if `prompt.txt` says fixed latency (fixed-latency pipeline),
     do not leave it as "implementation dependent". If a latency number is written, use it; otherwise use as the latency cycle count the largest stage number in a list of stage-numbered registers (`<name>_1` to `<name>_N`) or
-    in "N-stage pipeline" (this value is `stage_depth_hint` in `notes.json`). Per-stage timing prompt.txt states, and the latency of provided modules, override a number guessed from names. A value read from the structure is
+    in "N-stage pipeline" (this value is `stage_depth_hint` in `notes.json`). Per-stage timing prompt.txt states, and the latency of provided modules (measured values in `cells/timing.md` when present), override a number guessed from names. A value read from the structure is
     an estimate, so record it in section 10 as `- Q-xx [LESSON] ...` with its rationale.
   - **Fine timing and edge-detect/pulse output specification (mandatory):** when the original requires an edge detector or "a pulse output asserted for one clock cycle" under some condition, and it is a single-clock-domain design that does not require an explicit multi-stage CDC synchronizer (e.g. 2FF):
     - The standard behavior is a **1-cycle registered pulse**: at the clock edge (Tn) that samples the input signal's transition, the output pulse is asserted to 1 and held for exactly 1 clock cycle until the next clock edge (Tn+1).
@@ -1019,9 +1021,9 @@ def ensure_header(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
                   missing: list[dict] = ()) -> TaskResult | None:
     """For problems without a header (CVDP), the HeaderWriter agent writes one from the prompt alone. A written header is kept in work_dir and not rewritten.
     The testbench (grading criterion) is not used for header writing, following the official setup."""
-    if item.header_sv.strip():
-        return None
     out = Path(work_dir).resolve() / "header_writer" / "header.sv"
+    if item.header_sv.strip() and not (item.header_from_rtl and (out.exists() or missing)):
+        return None
     if out.exists():
         item.header_sv = str(out)
         return None
@@ -1033,8 +1035,10 @@ def ensure_header(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
     text = HEADER_TASK.format(top=item.top, out=HEADER_OUT)
     if missing:
         inputs["missing_ports.json"] = json.dumps(list(missing), ensure_ascii=False, indent=1)
-        text += ("\n## Revision\nAn earlier header lacked the ports listed in `missing_ports.json`. Declare them in addition to the others, "
-                 "with the direction and width the specification gives.\n")
+        if (old := out.with_name("header.first.sv")).exists():
+            inputs["header.first.sv"] = old
+        text += ("\n## Revision\nAn earlier header (`header.first.sv`, when present) lacked the ports listed in `missing_ports.json`. Keep its ports and parameters and "
+                 "declare the missing ones too, with the direction and width the specification gives.\n")
     task = Task("spec_writer", f"bench_header/{item.id}", text, inputs=inputs,
                 outputs=[HEADER_OUT], write_scope=["out/"], tools=False)
     task.isolate = isolate
@@ -1272,18 +1276,23 @@ REVIEW_TASK = """\
 
 `prompt.txt` is the original specification of a hardware block. `spec.md` is a SPEC written from it; an RTL designer implements sections 1-9 of the SPEC.
 `header.sv` is the fixed module header; its ports cannot be added by the designer.
+`cells/timing.md`, when present, holds measured timing of modules the design is built with.
 Go through `prompt.txt` one statement at a time (sentences, list items, table rows, code comments, waveform notes) and check that the SPEC says the same.
 
 Report only:
 - `missing`: behaviour, a condition, a timing or clock edge, a value, a name or a case that the original states and sections 1-9 do not carry.
 - `contradiction`: sections 1-9 say something different from the original, or two places of the SPEC disagree about something the original states
   (for example the requirements use both clock edges and the section 2 table lists one).
+- `added_condition`: the SPEC adds a condition to one the original states, or adds a stop, hold, saturation or ignore rule the original does not have
+  (for example the original says a read happens when A and B, and the SPEC says when A and B and not C). `original` is the original's condition.
+  A choice the SPEC makes where the original says nothing at all is not a finding.
+- `timing`: a latency or a signal duration in the SPEC that disagrees with `cells/timing.md` (`original`: the sentence of prompt.txt about that operation).
 - `port`: a port of the top module that `prompt.txt` requires (also by asking to add an output to an existing design) and `header.sv` does not declare.
   Add `"port": "<port name exactly as prompt.txt writes it>"` to such a finding.
 
-Do not report style, wording, or things the original does not state. Do not read anything outside the current directory and do not use web search.
+Do not report style or wording, and apart from `added_condition` and `timing`, nothing about things the original does not state. Do not read anything outside the current directory and do not use web search.
 
-Write `{out}`: {{"findings": [{{"kind": "missing|contradiction|port", "original": "<text copied verbatim from prompt.txt>", "problem": "<what the SPEC says instead or omits>"}}]}}
+Write `{out}`: {{"findings": [{{"kind": "missing|contradiction|added_condition|timing|port", "original": "<text copied verbatim from prompt.txt>", "problem": "<what the SPEC says instead or omits>"}}]}}
 Write {{"findings": []}} when there is nothing to report. Write at most 15 findings, most important first.
 """
 
@@ -1297,6 +1306,9 @@ def missing_ports(findings: list[dict], header_text: str) -> list[dict]:
     return [f for f in findings if f["kind"] == "port" and not _named(f["port"], header_text)]
 
 
+REVIEW_KINDS = ("missing", "contradiction", "added_condition", "timing", "port")
+
+
 def review_check(prompt_text: str):
     squash = lambda s: " ".join(_strip_md(s).split()).lower()
     original = squash(prompt_text)
@@ -1304,12 +1316,12 @@ def review_check(prompt_text: str):
     def _check(work: Path) -> list[str]:
         try:
             items = json.loads((work / REVIEW_OUT).read_text(encoding="utf-8"))["findings"]
-            bad = [n for n, it in enumerate(items) if it["kind"] not in ("missing", "contradiction", "port") or not str(it["problem"]).strip()
+            bad = [n for n, it in enumerate(items) if it["kind"] not in REVIEW_KINDS or not str(it["problem"]).strip()
                    or it["kind"] == "port" and not _named(str(it.get("port", "")), prompt_text)
                    or not str(it["original"]).strip() or squash(str(it["original"])) not in original]
         except (OSError, json.JSONDecodeError, KeyError, TypeError) as e:
             return [f"cannot read the findings: {e}"]
-        return [f"finding {n}: kind is missing|contradiction|port (a port finding names a `port` that prompt.txt writes), and original must be copied verbatim from prompt.txt"
+        return [f"finding {n}: kind is {'|'.join(REVIEW_KINDS)} (a port finding names a `port` that prompt.txt writes), and original must be copied verbatim from prompt.txt"
                 for n in bad]
     return _check
 
@@ -1317,7 +1329,8 @@ def review_check(prompt_text: str):
 def review_spec(item: BenchItem, draft: str, header_text: str, cfg, agent_work: Path, run_root: Path | None, isolate: bool) -> list[dict]:
     """Statements of the original that the draft omits or contradicts. An unusable review is treated as no findings."""
     task = Task("spec_writer", f"bench_spec_review/{item.id}", REVIEW_TASK.format(out=REVIEW_OUT),
-                inputs={"prompt.txt": item.prompt_text, "spec.md": strip_prompt_appendix(draft), "header.sv": header_text}, outputs=[REVIEW_OUT], write_scope=["out/"], tools=False)
+                inputs={"prompt.txt": item.prompt_text, "spec.md": strip_prompt_appendix(draft), "header.sv": header_text,
+                        **{k: v for k, v in provided_files(item.cells, item.incdirs).items() if k == "cells/timing.md"}}, outputs=[REVIEW_OUT], write_scope=["out/"], tools=False)
     task.isolate = isolate
     res = run_task(cfg, task, agent_work, check=review_check(item.prompt_text), retries=1, run_root=run_root)
     if not res.ok:
@@ -1364,10 +1377,16 @@ def generate_spec(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
         if not findings:
             break
         ports = missing_ports(findings, header_text)
-        written = work_dir / "header_writer" / "header.sv"   # only a header written here can be changed; a benchmark's header is the interface
-        if ports and written.exists() and not (work_dir / "header_writer" / "header.first.sv").exists():
-            written.rename(written.with_name("header.first.sv"))
-            item.header_sv = ""
+        written = work_dir / "header_writer" / "header.sv"   # a header fixed by the benchmark or the specification is the interface and stays
+        first = written.with_name("header.first.sv")
+        if ports and (written.exists() or item.header_from_rtl) and not first.exists():
+            first.parent.mkdir(parents=True, exist_ok=True)
+            if written.exists():
+                written.rename(first)
+            else:
+                first.write_text(_read_header_text(item), encoding="utf-8")
+            if not item.header_from_rtl:
+                item.header_sv = ""
             extra = ensure_header(item, work_dir, roles, isolate=isolate, missing=ports)
             spec_out, errs, again = generate_spec(item, work_dir, roles, isolate=isolate)
             again.attempts += res.attempts + (extra.attempts if extra else [])
@@ -1376,8 +1395,8 @@ def generate_spec(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
         fix.isolate = isolate
         fix.inputs["previous_spec.md"] = draft
         fix.inputs["review.json"] = json.dumps({"findings": findings}, ensure_ascii=False, indent=1)
-        fix.text += ("\n## Revision\n`previous_spec.md` is your earlier draft and `review.json` lists statements of `prompt.txt` that it omits or "
-                     "contradicts. Start from the draft, fix each finding that `prompt.txt` really supports, and keep the rest unchanged.\n")
+        fix.text += ("\n## Revision\n`previous_spec.md` is your earlier draft and `review.json` lists statements of `prompt.txt` that it omits, "
+                     "contradicts or narrows, and timing that disagrees with `cells/timing.md`. Start from the draft, fix each finding that `prompt.txt` really supports, and keep the rest unchanged.\n")
         fixed = run_task(cfg, fix, agent_work.with_name(f"{agent_work.name}-revise{n}"), check=bench_spec_check(top_l1, item.prompt_text, item.top),
                          retries=1, run_root=run_root)
         if not fixed.ok:   # a revision that does not pass the checks is dropped and the checked draft is used

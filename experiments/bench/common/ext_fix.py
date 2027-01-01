@@ -128,6 +128,8 @@ With the fixed SPEC, the pipeline rebuilds the RTL and internal tests from scrat
 3. Starting from `spec.md`, fix or add the relevant requirements, timing, exceptions and scenarios.
    Follow the expected behavior even if it differs from standard practice (latency cycle counts, synchronizer stage counts, toggle phase, values right after reset, etc.).
    Fix sentences the internal tests read differently so they can be read only one way.
+   When you change a requirement, change every other sentence, table row and example that states the same matter, section 9 in particular: a
+   SPEC whose section 9 still asks for the old behavior cannot be implemented.
    For latency, derive the register stage count from the processing steps in `prompt.txt` and check it against the failing cycles; describe clock edges and stage counts
    concretely, not as "next cycle".
 4. In section 10, for each changed requirement add `- Q-xx {alarm} changed <requirement ID> based on the external testbench: <what and how>. Evidence: <failed test or signal, cycle, expected value>`,
@@ -175,7 +177,12 @@ def make_task(item: BenchItem, trigger: str, spec_path: Path, tables: str, heade
     return Task("spec_writer", f"bench_extfix/{item.id}", text, inputs=inputs, outputs=[OUT, CHANGES], write_scope=["out/"])
 
 
-def check(top_l1: dict, prev_text: str, item: BenchItem | None = None):
+def _section9(text: str) -> str:
+    m = re.search(r"^## 9\..*?(?=^## 10\.|\Z)", text, re.M | re.S)
+    return " ".join(m.group(0).split()) if m else ""
+
+
+def check(top_l1: dict, prev_text: str, item: BenchItem | None = None, internal: dict | None = None):
     """SPEC gate, whether the SPEC changed, whether there are reasons (changes.json) and review alarms, and no leak of host dataset paths."""
     spec_check = spec_writer.check(top_l1, prev_text, allow_domain_refine=True)
 
@@ -201,6 +208,10 @@ def check(top_l1: dict, prev_text: str, item: BenchItem | None = None):
                     if str(ref_p) in doc_txt or str(Path(ref_p).resolve()) in doc_txt:
                         errs.append(f"isolation violation (Zero-Leakage): {doc_name} contains an absolute path of the reference RTL")
                         break
+        blames_9 = any(r.get("code") == "JUDGMENT" and re.search(r"(spec|structure)_wrong", r.get("message", "")) and re.search(r"(?i)section 9", r.get("message", ""))
+                       for r in (internal or {}).get("review", []))
+        if blames_9 and _section9(spec_raw) == _section9(prev_text):
+            errs.append("a JUDGMENT names section 9 as part of the cause, but section 9 is unchanged: fix it together with the requirements")
         known = {r.id for r in spec.requirements} | {x["id"] for x in spec.scenarios + spec.questions}
         known |= set(re.findall(r"^###\s+(SC-\d+)\b", spec_raw, re.M))   # scenarios whose title omits normal/corner
         for i, c in enumerate(changes):
@@ -235,7 +246,7 @@ def revise_spec(item: BenchItem, work_dir: Path, trigger: str, spec_path: Path, 
     else:
         agent_work, run_root = work_dir / "agent_work", None
     prev = strip_prompt_appendix(Path(spec_path).read_text(encoding="utf-8"))
-    res = run_task(cfg, task, agent_work, check=check(top_l1, prev, item=item), retries=roles.limits.get("agent_retries", 2), run_root=run_root)
+    res = run_task(cfg, task, agent_work, check=check(top_l1, prev, item=item, internal=internal), retries=roles.limits.get("agent_retries", 2), run_root=run_root)
     if not res.ok:
         return None, [], res.errors, res
     out = work_dir / "spec.md"

@@ -102,6 +102,8 @@ PROVIDED_NOTE = """
 ## Provided RTL and headers (cells/)
 `cells/` holds the RTL and header files the design is built with (read only). Take macro values, port widths, and the behavior and latency of
 provided modules from these files rather than estimating them. Do not rewrite a provided module.
+`cells/timing.md`, when present, holds values measured by simulating the clocked modules alone: the latency a design uses and how long it drives
+each control must agree with it.
 """
 
 
@@ -122,7 +124,12 @@ def provided_files(cells, incdirs=()) -> dict[str, Path]:
             continue
         if f.name in wanted or used & set(re.findall(r"^\s*`define\s+(\w+)", text, re.M)):
             headers.setdefault(f.name, f)
-    return {f"cells/{f.name}": f for f in [*headers.values(), *own]}
+    files = {f"cells/{f.name}": f for f in [*headers.values(), *own]}
+    from pipeline.agents.cell_probe import timing_report
+    if report := timing_report(own, [*dict.fromkeys([*(f.parent for f in [*own, *headers.values()]), *dirs])], RUNS.parent / "cell_timing",
+                                list(headers.values())):
+        files["cells/timing.md"] = report
+    return files
 
 
 def install_tools(work: Path) -> None:

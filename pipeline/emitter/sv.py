@@ -290,6 +290,11 @@ def storage_or_port_type(m: Module, name: str) -> str:
     return p.type if p else "logic"
 
 
+def _stated_two_clock(m: Module, memory: str) -> bool:
+    writers = [b for b in m.blocks if b["kind"] == "seq" and memory in b.get("writes", [])]
+    return len({b["domain"] for b in writers}) > 1 and any(c.get("method") == "stated" for b in writers for c in b.get("crossing", []))
+
+
 def emit(m: Module, library: dict[str, Module] | None = None) -> Emitted:
     if m.role == "external":
         raise EmitError(f"{m.name}: external modules are not emitted. rtl_files are referenced as they are")
@@ -331,7 +336,12 @@ def emit(m: Module, library: dict[str, Module] | None = None) -> Emitted:
             if b["impl"] != "inferred":
                 raise EmitError(f'blocks/{b["id"]}: memory impl {b["impl"]} is emitted after receiving the macro wrapper convention')
             with w.node(f'blocks/{b["id"]}'):
+                stated = _stated_two_clock(m, b["name"])
+                if stated:   # the original specification asks for writes on two clocks (quoted on the writing block)
+                    w.line("  /* verilator lint_off MULTIDRIVEN */")
                 w.line(f'  {b["word_type"]} {b["name"]} [{b["depth"]}];', frag=f'blocks/{b["id"]}')
+                if stated:
+                    w.line("  /* verilator lint_on MULTIDRIVEN */")
                 if b.get("init"):
                     w.line(f'  initial for (int rtlf_i = 0; rtlf_i < {b["depth"]}; rtlf_i++) {b["name"]}[rtlf_i] = {b["init"]};',
                            frag=f'blocks/{b["id"]}')
