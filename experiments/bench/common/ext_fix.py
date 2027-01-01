@@ -145,6 +145,8 @@ With the fixed SPEC, the pipeline rebuilds the RTL and internal tests from scrat
 - Keep the section 3 ports (name, direction, type) and section 4 parameters exactly as in `tables.md`. However, if the failure reports or `prompt.txt` show a different reset synchronicity (`synchronous`/`asynchronous`) or reset polarity (`high`/`low`) than section 2, fix the reset synchronicity/polarity in the section 2 table as well.
 - Write requirements as values and cycles observed at the ports. Do not copy the candidate RTL's code structure. Write internal structure only where `prompt.txt` states it explicitly.
 - Fine timing (edge detection, pulses, flag valid windows): describe a pulse that grading checks right after a particular clock edge (e.g. the falling edge) as a synchronous registered output held for 1 cycle from the clock edge that sampled the input transition, and do not put unnecessary 2-stage shift register delays or glitch-prone combinational outputs into the requirements.
+- An edge of a named signal that `prompt.txt` states stays that edge; do not turn it into sampling by the main clock.
+- A latency or signal duration must agree with `cells/timing.md` when it is present.
 - Do not change requirements unrelated to the failures.
 """
 
@@ -231,6 +233,27 @@ def check(top_l1: dict, prev_text: str, item: BenchItem | None = None, internal:
     return _check
 
 
+def _agree_with_timing(item: BenchItem, task: Task, res: TaskResult, cfg, agent_work: Path, run_root, isolate: bool, header_text: str, gate) -> TaskResult:
+    """One more revision when the revised SPEC states timing that disagrees with the measured timing of the provided modules.
+    Only timing is reviewed: other differences from the original may be what external grading asks for."""
+    from experiments.bench.common.to_spec import review_spec
+    draft = Path(res.outputs[OUT]).read_text(encoding="utf-8")
+    findings = [f for f in review_spec(item, draft, header_text, cfg, agent_work.with_name(f"{agent_work.name}-timing"), run_root, isolate)
+                if f["kind"] == "timing"]
+    if not findings:
+        return res
+    again = Task(task.role, task.name, task.text + "\n## Timing\n`previous_revision.md` is your revision and `review.json` lists where its timing disagrees "
+                 "with `cells/timing.md`. Correct those and keep the rest.\n",
+                 inputs={**task.inputs, "previous_revision.md": draft, "review.json": json.dumps({"findings": findings}, ensure_ascii=False, indent=1)},
+                 outputs=task.outputs, write_scope=task.write_scope)
+    again.isolate = task.isolate
+    fixed = run_task(cfg, again, agent_work.with_name(f"{agent_work.name}-retime"), check=gate, retries=1, run_root=run_root)
+    if not fixed.ok:
+        return res
+    fixed.attempts += res.attempts
+    return fixed
+
+
 def revise_spec(item: BenchItem, work_dir: Path, trigger: str, spec_path: Path, top_l1: dict, tables: str, header_text: str,
                 candidates: dict[str, dict[str, Any]], internal: dict[str, Any], roles: roles_mod.Roles,
                 isolate: bool = True) -> tuple[Path | None, list[dict], list[str], TaskResult]:
@@ -249,6 +272,8 @@ def revise_spec(item: BenchItem, work_dir: Path, trigger: str, spec_path: Path, 
     res = run_task(cfg, task, agent_work, check=check(top_l1, prev, item=item, internal=internal), retries=roles.limits.get("agent_retries", 2), run_root=run_root)
     if not res.ok:
         return None, [], res.errors, res
+    if "cells/timing.md" in task.inputs:
+        res = _agree_with_timing(item, task, res, cfg, agent_work, run_root, isolate, header_text, check(top_l1, prev, item=item, internal=internal))
     out = work_dir / "spec.md"
     out.write_text(with_prompt_appendix(Path(res.outputs[OUT]).read_text(encoding="utf-8"), item.prompt_text), encoding="utf-8")
     changes = json.loads(Path(res.outputs[CHANGES]).read_text(encoding="utf-8"))

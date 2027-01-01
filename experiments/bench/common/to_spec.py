@@ -266,6 +266,8 @@ Write the 10-section SPEC to `{out}`. Write the SPEC text in English, even when 
     when status flags actually rise and how many items are accepted until then, and write those in sections 6 and 7 as-is. Do not write idealized numbers inconsistent with the structure
     ("the flag rises immediately when N items are full and inputs are ignored then") in section 7. If two sentences are inconsistent, follow the structure, fix the numbers, and record it in section 10 as
     `- Q-xx [SPEC review alarm] ...`. The external reference TB uses the cycle behavior of the stated structure as its expectation.
+- **An edge the original names stays:** when prompt.txt says something happens on the edge of a named signal, write that signal's edge. Do not replace it
+  with sampling by the main clock, even when the signal is not a clock.
 - **Assumptions fill gaps only:** an assumption may decide what prompt.txt leaves open. It never adds a condition to a condition prompt.txt states
   ("X happens when A and B" stays exactly that), and never adds a stop, hold, saturation or ignore rule prompt.txt does not have.
 - Section 6 (`## 6. Timing and performance`): in the form `- TIM-01 (required) ...`, state the output update latency relative to clock edges and the throughput, one sentence per line.
@@ -1281,7 +1283,8 @@ Go through `prompt.txt` one statement at a time (sentences, list items, table ro
 
 Report only:
 - `missing`: behaviour, a condition, a timing or clock edge, a value, a name or a case that the original states and sections 1-9 do not carry.
-- `contradiction`: sections 1-9 say something different from the original, or two places of the SPEC disagree about something the original states
+- `contradiction`: sections 1-9 say something different from the original (replacing the edge of a signal the original names with sampling by the clock is one),
+  or two places of the SPEC disagree about something the original states
   (for example the requirements use both clock edges and the section 2 table lists one).
 - `added_condition`: the SPEC adds a condition to one the original states, or adds a stop, hold, saturation or ignore rule the original does not have
   (for example the original says a read happens when A and B, and the SPEC says when A and B and not C). `original` is the original's condition.

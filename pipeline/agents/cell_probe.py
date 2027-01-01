@@ -44,9 +44,11 @@ def _modules(files: list[Path], incdirs: list[Path]) -> dict[str, list[tuple[str
     return out
 
 
-def _testbench(module: str, ports, clock: str, reset: str | None, controls: list[str], data) -> str:
-    low = bool(reset) and reset.lower().rstrip("i").rstrip("_").endswith("n")
-    on, off = ("1'b0", "1'b1") if low else ("1'b1", "1'b0")
+def _testbench(module: str, ports, clocks: list[str], resets: list[str], controls: list[str], data) -> str:
+    level = {r: ("1'b0", "1'b1") if r.lower().rstrip("i").rstrip("_").endswith("n") else ("1'b1", "1'b0") for r in resets}
+    assert_reset = " ".join(f"{r} = {level[r][0]};" for r in resets)
+    release_reset = " ".join(f"{r} = {level[r][1]};" for r in resets)
+    clock = clocks[0]
     decl = "\n".join(f"  {'reg' if d == 'in' else 'wire'} [{w - 1}:0] {n};" for n, d, w in ports)
     conns = ", ".join(f".{n}({n})" for n, _, _ in ports)
     outs = ", ".join(n for n, d, _ in ports if d == "out")
@@ -59,14 +61,14 @@ module rtlf_probe_tb;
 {decl}
   integer v, i, seed;
   {module} dut({conns});
-  initial {clock} = 0;
-  always #5 {clock} = ~{clock};
+  initial begin {" ".join(f"{c} = 0;" for c in clocks)} end
+  always #5 begin {" ".join(f"{c} = ~{c};" for c in clocks)} end
   task run(input integer vec, input integer c, input integer w);
     begin
       @(negedge {clock}); seed = 1000 + vec;
-      {f"{reset} = {on};" if reset else ""} {" ".join(f"{n} = 0;" for n in controls)} {rand}
+      {assert_reset} {" ".join(f"{n} = 0;" for n in controls)} {rand}
       repeat (3) @(negedge {clock});
-      {f"{reset} = {off};" if reset else ""}
+      {release_reset}
       repeat (2) @(negedge {clock});
       for (i = 0; i < {CYCLES}; i = i + 1) begin
         {drive}
@@ -123,12 +125,12 @@ def _probe(module: str, ports, files: list[Path], incdirs: list[Path], work: Pat
     inputs = [(n, w) for n, d, w in ports if d == "in"]
     clocks = [n for n, w in inputs if w == 1 and _CLOCK.search(n)]
     resets = [n for n, w in inputs if w == 1 and _RESET.search(n)]
-    if len(clocks) != 1 or len(resets) > 1 or not any(d == "out" for _, d, _ in ports):
-        return [f"- not measured: {len(clocks)} clock inputs, {len(resets)} reset inputs"]
+    if not clocks or not any(d == "out" for _, d, _ in ports):
+        return ["- not measured: no clock input or no output"]
     controls = [n for n, w in inputs if w == 1 and n not in clocks + resets]
     data = [(n, w) for n, w in inputs if w > 1]
     tb, exe = work / f"tb_{module}.sv", work / f"tb_{module}.vvp"
-    tb.write_text(_testbench(module, ports, clocks[0], resets[0] if resets else None, controls, data), encoding="utf-8")
+    tb.write_text(_testbench(module, ports, clocks, resets, controls, data), encoding="utf-8")
     try:
         comp = subprocess.run(["iverilog", "-g2012", *[f"-I{d}" for d in incdirs], "-o", str(exe), "-s", "rtlf_probe_tb", str(tb), *map(str, files)],
                               capture_output=True, text=True, timeout=60)
@@ -142,7 +144,8 @@ def _probe(module: str, ports, files: list[Path], incdirs: list[Path], work: Pat
         p = ln.split()
         if len(p) == 6 and p[0] == "R":
             rows.setdefault((int(p[1]), int(p[2]), int(p[3])), []).append(p[5])
-    return _describe(controls, rows)
+    note = [f"- {len(clocks)} clock inputs were driven by one clock; with different clock rates the counts differ"] if len(clocks) > 1 else []
+    return note + _describe(controls, rows)
 
 
 @lru_cache(maxsize=64)

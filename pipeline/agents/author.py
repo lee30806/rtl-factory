@@ -90,6 +90,14 @@ def out_rel(module: str) -> str:
     return f"out/{module}.ir.json"
 
 
+TOP_LOGIC = """
+## This module is the Block Top and holds logic of its own
+`l1.json` already has `instances` (keep them exactly, and keep `has_logic`) and may have `connections`. Write the behavior the Block Top itself owns:
+`signals`, `blocks`, and the `connections` that join instance ports to those signals (`self.<signal>`). Every instance input must be driven. Registers, signals
+and names the SPEC states inside this module are declared here, not in a submodule.
+"""
+
+
 def make_task(name: str, l1: dict, spec: str | Path, children: dict[str, dict] | None = None, lang: str = "sv",
               contracts: list[dict] | None = None) -> Task:
     """contracts: contracts of connections between child modules where this module is one end (`architect.contracts_for`)."""
@@ -108,6 +116,8 @@ def make_task(name: str, l1: dict, spec: str | Path, children: dict[str, dict] |
                        contracts=CONTRACTS if contracts else "")
     if contracts:
         inputs["contracts.json"] = json.dumps({"contracts": contracts}, ensure_ascii=False, indent=1)
+    if l1.get("has_logic"):
+        text += TOP_LOGIC
     return Task("author", name, text, inputs=inputs, outputs=[out_rel(module)], write_scope=["out/"])
 
 
@@ -122,6 +132,8 @@ def check(l1: dict, children: dict[str, dict] | None = None, lang: str = "sv", s
         errs = [str(i) for i in errors(validate(Module(raw), lib))] + stated_quote_errors(raw, spec_text)
         mine, frozen = frozen_l1(raw), frozen_l1(l1)
         errs += [f"[frozen] {k}: differs from the frozen L1" for k in frozen if mine.get(k) != frozen.get(k)]
+        if l1.get("has_logic"):
+            errs += [f"[frozen] {k}: differs from the Architect's Block Top" for k in ("instances", "has_logic") if raw.get(k) != l1.get(k)]
         if raw.get("lang", "sv") != lang:
             errs.append(f'[lang] the fragment language of this candidate is "{lang}" (lang of the IR: "{raw.get("lang", "sv")}")')
         return errs

@@ -245,6 +245,15 @@ _TESTBENCH = re.compile(r"(^|/)(verif|tb|testbench)/|(^|/)tb_[^/]*$|_tb\.s?v$|te
 _EXAMPLE_CHARS = 20000
 
 
+def quotes_existing_code(prompt: str, top: str, existing: list[str]) -> bool:
+    """True when the module the prompt shows is the code the task changes (it has logic and the same ports), not an interface the result must have."""
+    shown = re.search(rf"^\s*module\s+{re.escape(top)}\b.*?^\s*endmodule", prompt, re.M | re.S)
+    if not shown or not re.search(r"^\s*(always\w*|assign)\b", shown.group(0), re.M):
+        return False
+    ports = lambda text: re.findall(r"\b(?:input|output|inout)\b[^,;()]*?([A-Za-z_]\w*)\s*(?=[,)\n;]|//)", header_from_prompt(text, top) or "")
+    return any(ports(code) and ports(code) == ports(shown.group(0)) for code in existing)
+
+
 def to_item(rec: dict, src_root: Path) -> BenchItem:
     n = rec if "files" in rec else _norm(rec)
     d = Path(src_root).resolve() / n["id"]
@@ -302,7 +311,7 @@ def to_item(rec: dict, src_root: Path) -> BenchItem:
     incs = sorted({str((d / rel).parent) for rel in ctx_files if rel.endswith((".svh", ".vh", ".v", ".sv"))})
     tests = sorted(rel for rel in n["files"] if rel.startswith("src/") and rel.endswith(".py"))
     hdr = header_from_prompt(prompt, top)
-    from_rtl = not hdr
+    from_rtl = not hdr or quotes_existing_code(prompt, top, [ctx_files[r] for r in target_rtl_ctx])
     if not hdr:
         for rel in target_rtl_ctx:
             hdr = header_from_prompt(ctx_files[rel], top)

@@ -501,7 +501,9 @@ def frozen_scope(library: dict[str, Module]) -> dict[str, str]:
             "instances": m.raw.get("instances", []),
         }
         # signals and types of a single-module design without instances are L2 filled by the Author, so they are not frozen
-        if m.role in ("top", "block_top") and m.raw.get("instances"):
+        if m.role in ("top", "block_top") and m.raw.get("has_logic"):
+            parts["has_logic"] = True   # its nets are written together with its logic, so only L1 and instances are frozen
+        elif m.role in ("top", "block_top") and m.raw.get("instances"):
             parts["connections"] = m.raw.get("connections", [])
             parts["signals"] = m.raw.get("signals", [])
             parts["types"] = m.raw.get("types", [])

@@ -650,7 +650,7 @@ class Run:
                 continue
             failure = {"classified": items, "report": None,
                        "source": "external check report. The tests inside the pipeline passed but an external tool flagged this line"}
-            cells = self.externals(tree)
+            cells = self.library_for(tree, m)
             res = self.agent("repair", with_lib(repair.make_task(f"repair/{m}/c0/external", st["ir"], self.spec_path, failure, []), cells),
                              repair.check(st["ir"], {n: Module(c) for n, c in cells.items()},
                                           spec_text=self.spec_path.read_text(encoding="utf-8")))
@@ -707,7 +707,7 @@ class Run:
             (rtl / f"{n}.sv").write_text(with_directives(e.text, n == top, self.directives), encoding="utf-8")
             files.append(rtl / f"{n}.sv")
             maps[n] = e.sourcemap
-        roles = {n: edit_role(m.role, m.instances) for n, m in mods.items()}
+        roles = {n: edit_role(m.role, m.instances, m.raw.get("has_logic", False)) for n, m in mods.items()}
         e1 = lint(files, top, extra_args=self.inc_args)
         # Icarus errors in files we did not emit (provided cells) are not the design's to fix
         e1c = classify_findings([f for f in e1.findings if f.tool != "iverilog" or Path(f.file).stem in maps], maps, roles)
@@ -850,8 +850,9 @@ class Run:
         l1 = tree["children"][mod]
         lang = self.roles.lang_of(c)
         st["lang"] = lang
-        contracts = architect.contracts_for(tree.get("contracts", []), tree["top"], mod)
-        cells = self.externals(tree)
+        top_logic = mod == tree["top"]["module"] and tree["top"].get("has_logic")
+        contracts = tree.get("contracts", []) if top_logic else architect.contracts_for(tree.get("contracts", []), tree["top"], mod)
+        cells = self.library_for(tree, mod)
         res = self.agent("author", self.add_feedback(author.make_task(f"author/{mod}/c{c}{self.arch_tag()}", l1, self.spec_path, children=cells,
                                                                       lang=lang, contracts=contracts)),
                          author.check(l1, cells, lang=lang, spec_text=self.spec_path.read_text(encoding="utf-8")))
@@ -862,6 +863,12 @@ class Run:
         self.save_mod(key, st)
         return st
 
+    def library_for(self, tree: dict, mod: str) -> dict[str, dict]:
+        """The modules whose L1 a task on `mod` needs: the provided cells, and for a Block Top with logic every module it instantiates."""
+        if mod == tree["top"]["module"] and tree["top"].get("has_logic"):
+            return {n: c for n, c in tree["children"].items() if n != mod}
+        return self.externals(tree)
+
     @staticmethod
     def culprit(tree: dict, mods: list[str], failure: dict, e1: list[dict]) -> str:
         """Suspect module of a failure: the module of the instance driving the mismatched output, else the module with a lint fragment error."""
@@ -869,6 +876,8 @@ class Run:
         for node in ((failure.get("report") or {}).get("fanin") or {}).get("nodes", []):
             if node.startswith("instances/") and inst.get(node.split("/", 1)[1]) in mods:
                 return inst[node.split("/", 1)[1]]
+            if node.startswith("blocks/") and tree["top"]["module"] in mods:
+                return tree["top"]["module"]
         for x in e1:
             if x.get("type") == "lint_fragment" and x.get("module") in mods:
                 return x["module"]
@@ -1190,7 +1199,7 @@ class Run:
                         break
                     if ruled and ruled["verdict"] == "code_wrong":
                         mod_failure = {**mod_failure, "judgment": ruled}
-                cells = self.externals(tree)
+                cells = self.library_for(tree, mod)
                 rres = self.agent("repair", with_lib(repair.make_task(f"repair/{mod}/c{c}/r{n}{self.arch_tag()}", st["ir"],
                                                                       self.spec_path, mod_failure, st["history"], block, lead=pin), cells),
                                   repair.check(st["ir"], {n: Module(c) for n, c in cells.items()},
@@ -1643,7 +1652,10 @@ def with_lib(task, cells: dict[str, dict]):
 
 
 def authored_children(top_ir: dict, children: dict[str, dict]) -> dict[str, dict]:
-    """A single-module design (no submodules or instances) lets the Author write the Block Top itself (only the Block Top L1, role block_top)."""
+    """A single-module design (no submodules or instances) lets the Author write the Block Top itself (only the Block Top L1, role block_top).
+    A Block Top marked has_logic is written by the Author next to its submodules, starting from the Architect's instances."""
+    if top_ir.get("has_logic"):
+        return {**children, top_ir["module"]: top_ir}
     if children or top_ir.get("instances"):
         return children
     return {top_ir["module"]: {k: top_ir[k] for k in ("module", "role", "params", "domains", "ports") if k in top_ir}}

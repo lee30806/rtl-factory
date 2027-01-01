@@ -24,6 +24,10 @@
         "external"
       ]
     },
+    "has_logic": {
+      "description": "Block Top with instances that also holds behavior of its own (set by the Architect; the Author writes it)",
+      "type": "boolean"
+    },
     "lang": {
       "description": "Language of behavior fragments (body, cond). sv (default): SystemVerilog, py: Python fragments (pipeline/ir/pyfrag.py). py modules are lowered to SV fragments when read, and reads/writes are computed and filled",
       "enum": [
@@ -180,7 +184,8 @@
               "instances": {
                 "minItems": 1
               }
-            }
+            },
+            "not": {"required": ["has_logic"], "properties": {"has_logic": {"const": true}}}
           }
         ]
       },

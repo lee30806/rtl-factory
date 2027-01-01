@@ -90,3 +90,48 @@ def test_a_stated_two_clock_memory_passes_lint(tmp_path):
     rtl.write_text(emit(Module(_two_clock(True)), {}).text, encoding="utf-8")
     res = subprocess.run(["verilator", "--lint-only", "-Wall", str(rtl)], capture_output=True, text=True)
     assert res.returncode == 0, res.stderr
+
+
+def test_a_header_quoted_from_the_code_being_changed_is_not_fixed():
+    from experiments.bench.adapters.cvdp import quotes_existing_code
+    head = "module m (\n  input logic clk,\n  output logic y\n);\n"
+    existing = head + "  assign y = clk;\nendmodule\n"
+    assert quotes_existing_code(f"Change this module:\n{existing}", "m", [existing])
+    assert not quotes_existing_code(f"The required interface is:\n{head}endmodule\n", "m", [existing])          # a stub
+    changed = existing.replace("output logic y", "output logic y,\n  output logic z")
+    assert not quotes_existing_code(f"The result must look like:\n{changed}", "m", [existing])                 # new ports: the target interface
+
+
+def test_a_revision_must_change_section_9_when_a_judgment_names_it(tmp_path):
+    from experiments.bench.common import ext_fix
+    from test_bench_adapter import CHANGE, _axis_item_and_l1, _revised_spec
+    from test_bench_adapter import G
+    _, top_l1, _ = _axis_item_and_l1(tmp_path)
+    prev = (G / "block_spec.md").read_text(encoding="utf-8")
+    blamed = {"review": [{"code": "JUDGMENT", "message": "top: structure_wrong (reqs: ['section 9'])"}]}
+    work = tmp_path / "w"
+    (work / "out").mkdir(parents=True)
+    (work / "out" / "changes.json").write_text(json.dumps(CHANGE), encoding="utf-8")
+    text = _revised_spec(tmp_path).read_text(encoding="utf-8")
+    (work / "out" / "spec.md").write_text(text, encoding="utf-8")
+    assert any("section 9 is unchanged" in e for e in ext_fix.check(top_l1, prev, internal=blamed)(work))
+    assert ext_fix.check(top_l1, prev)(work) == []
+    (work / "out" / "spec.md").write_text(text.replace("\n## 10.", "\nKeep the transfer counter in the top module.\n\n## 10."), encoding="utf-8")
+    assert ext_fix.check(top_l1, prev, internal=blamed)(work) == []
+
+
+def test_only_timing_findings_send_a_revised_spec_back(tmp_path, monkeypatch):
+    from experiments.bench.common import ext_fix
+    from pipeline.agents.task import Task, TaskResult
+    draft = tmp_path / "spec.md"
+    draft.write_text("first", encoding="utf-8")
+    task = Task("spec_writer", "t", "text", inputs={}, outputs=[ext_fix.OUT], write_scope=["out/"])
+    result = lambda: TaskResult("t", "spec_writer", "fake", str(tmp_path), True, 1, 0.0, {ext_fix.OUT: str(draft)}, [], [], [])
+    res = result()
+    ran = []
+    monkeypatch.setattr(ts, "review_spec", lambda *a: [{"kind": "missing", "original": "x", "problem": "y"}])
+    monkeypatch.setattr(ext_fix, "run_task", lambda *a, **k: ran.append(a) or result())
+    call = lambda: ext_fix._agree_with_timing(None, task, res, None, tmp_path / "a", None, False, "", None)
+    assert call() is res and not ran
+    monkeypatch.setattr(ts, "review_spec", lambda *a: [{"kind": "timing", "original": "x", "problem": "latency 4, measured 8"}])
+    assert call().attempts == 2 and "review.json" in ran[0][1].inputs

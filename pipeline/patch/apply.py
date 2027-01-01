@@ -56,9 +56,10 @@ def writable(role: str, node: str) -> bool:
     return node.split("/", 1)[0] in WRITABLE.get(role, set())
 
 
-def edit_role(role: str, instances: list) -> str:
-    """Role that determines the modification scope. A Block Top without instances (single-module design) holds behavior written by the Author, so it is the same as module."""
-    return "module" if role == "block_top" and not instances else role
+def edit_role(role: str, instances: list, has_logic: bool = False) -> str:
+    """Role that determines the modification scope. A Block Top that holds behavior written by the Author (a single-module design without instances,
+    or one marked has_logic) is the same as module."""
+    return "module" if role == "block_top" and (not instances or has_logic) else role
 
 
 def ir_hash(raw: dict) -> str:
@@ -116,7 +117,7 @@ def _has_directive(v) -> bool:
 def _apply_one(raw: dict, p: dict) -> None:
     if not isinstance(p, dict) or p.get("op") not in ("set", "add", "remove") or not isinstance(p.get("target"), str):
         raise PatchError("a patch must have the form {op: set|add|remove, target, field, value}")
-    role = edit_role(raw.get("role", ""), raw.get("instances", []))
+    role = edit_role(raw.get("role", ""), raw.get("instances", []), raw.get("has_logic", False))
     if not writable(role, p["target"]):
         raise PatchError(f"outside the write scope: {p['target']} (role {role} can change: "
                          f"{', '.join(sorted(WRITABLE.get(role, ()))) or 'nothing'})")

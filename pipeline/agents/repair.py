@@ -126,6 +126,8 @@ def make_task(name: str, ir: dict, spec: str | Path, failure: dict, history: lis
     elif block:
         inputs["block.json"] = json.dumps(block, ensure_ascii=False, indent=1)
         extra = BLOCK.format(top=block["top"], siblings=", ".join(f"`{n}`" for n in block["siblings"]), out=OUT)
+    if ir.get("has_logic"):
+        extra += "\n`ir.json` is the Block Top itself, which holds logic of its own: its signals, blocks and connections can be fixed, its instances cannot. `lib/` has the instantiated modules.\n"
     if lead:
         inputs["lead.json"] = json.dumps(lead, ensure_ascii=False, indent=1)
         extra += LEAD.format(module=ir["module"])
