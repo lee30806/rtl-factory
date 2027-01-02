@@ -135,3 +135,58 @@ def test_only_timing_findings_send_a_revised_spec_back(tmp_path, monkeypatch):
     assert call() is res and not ran
     monkeypatch.setattr(ts, "review_spec", lambda *a: [{"kind": "timing", "original": "x", "problem": "latency 4, measured 8"}])
     assert call().attempts == 2 and "review.json" in ran[0][1].inputs
+
+
+def test_a_header_taken_from_rtl_is_rewritten_for_missing_ports(tmp_path, monkeypatch):
+    from test_bench_adapter import G, _axis_item_and_l1, _fake_roles
+    item, _, _ = _axis_item_and_l1(tmp_path)
+    item.header_from_rtl = True
+    roles = _fake_roles(tmp_path, {"SpecWriter": {"out/spec.md": f"@{G / 'block_spec.md'}"}})
+    monkeypatch.setattr(ts, "review_spec", lambda *a: [{"kind": "missing", "original": "x", "problem": "y"}])
+    monkeypatch.setattr(ts, "missing_ports", lambda *a: ["extra_o"])
+    asked = []
+    monkeypatch.setattr(ts, "ensure_header", lambda *a, **k: asked.append(k["missing"]) if "missing" in k else None)
+    work = tmp_path / "out"
+    ts.generate_spec(item, work, roles, isolate=False)
+    assert asked == [["extra_o"]]
+    assert "module" in (work / "header_writer" / "header.first.sv").read_text(encoding="utf-8")
+
+
+def test_a_revision_that_mismatches_more_does_not_become_the_base():
+    from experiments.bench.common.runner import not_worse
+    graded = lambda mm: {"candidates": {"c0": {"bench_eval": {"stage": "sim", "mismatches": mm}}}}
+    per_output = lambda *n: graded([{"output": f"o{i}", "mismatches": v} for i, v in enumerate(n)])
+    assert not not_worse(per_output(4000, 152), per_output(2000, 54))
+    assert not_worse(per_output(100), per_output(2000, 54))
+    assert not not_worse(graded(None), graded(None))   # neither can be counted: keep the earlier one
+
+
+def test_an_edge_of_a_data_input_needs_a_clock_domain_row(tmp_path):
+    from pathlib import Path
+    golden = (Path(__file__).parent / "golden" / "axis_adapter" / "block_spec.md").read_text(encoding="utf-8")
+    spec = tmp_path / "spec.md"
+    spec.write_text(golden, encoding="utf-8")
+    assert ts.undeclared_edge_errors(spec) == []
+    edge = golden.replace("\n## 10.", "\nThe table is written on `posedge s_axis_tvalid`.\n\n## 10.")
+    spec.write_text(edge, encoding="utf-8")
+    assert "s_axis_tvalid" in ts.undeclared_edge_errors(spec)[0]
+    row = "| sys | clk | 100 MHz | rst | high | synchronous | single domain | none | none | none |\n"
+    declared = edge.replace(row, row + "| ev | s_axis_tvalid | 1 MHz | none | none | none | asynchronous to sys | none | none | none |\n")
+    spec.write_text(declared, encoding="utf-8")
+    assert ts.undeclared_edge_errors(spec) == []
+
+
+def test_a_comb_block_drives_an_unpacked_array():
+    from pipeline.emitter.sv import emit
+    from pipeline.ir.model import Module
+    from pipeline.validator.checks import validate
+    port = lambda n, d, t: {"name": n, "dir": d, "type": t, "domain": "s"}
+    ir = {"module": "m", "role": "module", "params": [], "domains": [{"name": "s", "clock": "clk", "edge": "pos"}],
+          "ports": [port("sel", "input", "logic"), port("y", "output", "logic [7:0]")],
+          "signals": [{"name": "t", "kind": "wire", "type": "logic [7:0]", "array": 2}],
+          "blocks": [{"id": "k", "kind": "comb", "reads": ["sel", "t"], "writes": ["t", "y"],
+                      "body": "t[0] = sel ? 8'h1 : 8'h2; t[1] = 8'h3; y = t[sel];"}]}
+    assert not [i for i in validate(Module(ir), {}) if i.severity == "error"]
+    assert "logic [7:0] t [2];" in emit(Module(ir), {}).text
+    ir["blocks"][0]["body"] = "t[0] = 8'h1; y = t[sel];"   # one element never assigned
+    assert any("latch risk" in str(i) for i in validate(Module(ir), {}))

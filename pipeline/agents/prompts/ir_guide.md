@@ -62,6 +62,10 @@ Only three things may be changed in a frozen L1:
 | `memory` | `name`, `word_type`, `depth`, `impl: "inferred"`, `ports`, optional `init` (value of every word at start, only if the SPEC states one) | Array `name[addr]`. Only a `seq` in the write port's domain writes it, and a `seq` in the read port's domain reads it (registered read), or a `comb` reads it (asynchronous read; the result belongs to the read port's domain) |
 | `tristate` | `pad`, `o`, `oe`, `i`, `domain`, `style` | Drives the inout port `pad` of a `top` or `block_top`. `push_pull` is `pad = oe ? o : z`, `open_drain` is `pad = oe ? 0 : z` (no `o`; 1 comes from an external pull-up). `i` is a wire receiving the pad value and is treated as a signal of `domain`. `oe` is 1 bit or the same width as `pad` (per bit). An inout port is handled only by this one block and is never read or written in fragments. Submodules use `<name>_o`, `<name>_oe` (outputs) and `<name>_i` (input) ports instead of inout |
 
+A `wire` signal may be an unpacked array: `{"name", "kind": "wire", "type": "logic [7:0]", "array": 2}` declares `logic [7:0] name [2];`. Use it when the SPEC
+states an array that combinational logic drives (a packed `logic [1:0][7:0]` is a different shape to a testbench that indexes it). A `comb` that drives it
+assigns every element. State held across cycles is a `memory` block.
+
 ## functions (function)
 
 Helper functions used only inside the module. `{"name", "kind": "function", "ret", "args": [{"name", "dir": "input", "type"}], "vars": [{"name", "type"}], "body"}`.

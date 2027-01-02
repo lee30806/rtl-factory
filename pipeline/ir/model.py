@@ -43,6 +43,11 @@ class Signal:
     domain: str | None = None
     reset: str | None = None
     origin: str = "signal"   # signal | port | fsm | memory
+    array: str | int | None = None   # unpacked size
+
+    @property
+    def dims(self) -> str:
+        return f" [{self.array}]" if self.array else ""
 
 
 class Module:
@@ -76,7 +81,7 @@ class Module:
         self.connections: list[dict] = raw.get("connections", [])
         self.bundles: dict[str, dict] = {}
         self.ports: list[Port] = self._ports()
-        self.signals: list[Signal] = [Signal(s["name"], s["kind"], s["type"], s.get("domain"), s.get("reset"))
+        self.signals: list[Signal] = [Signal(s["name"], s["kind"], s["type"], s.get("domain"), s.get("reset"), array=s.get("array"))
                                       for s in raw.get("signals", [])]
 
     # -- ports --

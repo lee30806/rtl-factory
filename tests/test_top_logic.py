@@ -87,3 +87,45 @@ def test_the_scheduler_builds_and_repairs_a_top_with_logic(tmp_path: Path):
     top = graded[-1]["axis_adapter.sv"]
     assert "u_inv" in top and "always_ff" in top
     assert len(graded) >= 2 and "// repaired" in top and "// repaired" not in graded[0]["axis_adapter.sv"]
+
+
+@pytest.mark.skipif(not shutil.which("verilator") or not shutil.which("iverilog"), reason="simulators not installed")
+def test_a_revision_round_starts_from_the_best_code(tmp_path: Path):
+    from experiments.bench.common.runner import code_seed
+    planned, done = _designs()
+    fix = next(b for b in done["blocks"] if b["kind"] == "comb")
+    files = {
+        "Architect": {"out/ir/axis_adapter.ir.json": json.dumps(planned), "out/ir/inv.ir.json": json.dumps(INV),
+                      "out/assumptions.json": json.dumps({"assumptions": [{"text": "one inverter", "affects": []}]}),
+                      "out/contracts.json": json.dumps({"contracts": []})},
+        "Author|author__inv": {"out/inv.ir.json": json.dumps(INV_BODY)},
+        "Author|author__axis_adapter": {"out/axis_adapter.ir.json": json.dumps(done)},
+        "Repair|repair__inv": {"out/patches.json": json.dumps([{"op": "suspect_module", "module": "axis_adapter", "reason": "the fault is in the top"}])},
+        "Repair|repair__axis_adapter": {"out/patches.json": json.dumps(
+            [{"op": "set", "target": f"blocks/{fix['id']}", "field": "body", "value": fix["body"] + " // revised"}])},
+    }
+    log = tmp_path / "calls.log"
+    env = {"FAKE_MODE": "roles", "FAKE_FILES": json.dumps(files), "FAKE_LOG": str(log)}
+    cfg = AgentConfig("fake", "Test", "fake", [sys.executable, str(ROOT / "tests" / "fake_agent.py")], "m", env=env, timeout_s=120)
+    roles = Roles({r: cfg for r in ("architect", "author", "verifier", "repair", "arbiter", "spec_writer")}, {"author": 1, "verifier": 1},
+                  {"repair_per_candidate": 1, "agent_retries": 0, "budget_agent_runs": 20})
+    passing = {"on": True}
+    tb = lambda sv_files, top, eval_dir: {"ok": passing["on"] or "// revised" in "".join(Path(f).read_text() for f in sv_files), "stage": "sim"}
+    old = tmp_path / "old.md"
+    old.write_text((G / "block_spec.md").read_text(encoding="utf-8"), encoding="utf-8")
+    Run(tmp_path / "base", old, roles, isolate=False, external_tb=tb, co_verify=False).execute()
+    new = tmp_path / "new.md"
+    new.write_text(old.read_text(encoding="utf-8").replace("ADP-01", "ADP-01 ", 1), encoding="utf-8")
+    base = {"candidates": {"c0": {"pipeline_ok": True, "repairs": 0, "bench_eval": {"stage": "sim"}}}}
+    seed = code_seed(base, tmp_path / "base", old, new, [{"reqs": ["ADP-01"]}])
+    assert seed and seed["candidate"] == 0
+    # a revision of section 9 asks for a new design
+    other = tmp_path / "other.md"
+    other.write_text(old.read_text(encoding="utf-8").replace("\n## 10.", "\nAdd a second stage.\n\n## 10."), encoding="utf-8")
+    assert code_seed(base, tmp_path / "base", old, other, []) is None
+    log.write_text("")
+    passing["on"] = False
+    run = Run(tmp_path / "next", new, roles, isolate=False, external_tb=tb, co_verify=False, seed=seed)
+    run.execute()
+    assert run.state["status"] == "pass", json.dumps(run.state, default=str)[:2000]
+    assert set(log.read_text().split()) <= {"Repair|repair__inv", "Repair|repair__axis_adapter"}   # no Architect or Author: the code was kept and repaired

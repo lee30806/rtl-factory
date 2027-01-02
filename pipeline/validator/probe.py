@@ -59,7 +59,7 @@ def build(m: Module, library: dict[str, Module] | None = None) -> Probe:
     for name in sorted(m.all_reset_ports() | m.stated_clock_reads()):   # comb fragments may read reset ports and stated clock ports
         p.add(f"  logic {name};", "V3", f"domains/{name}")
     for s in m.signals:
-        p.add(f"  {s.type} {s.name};", "V3", f"signals/{s.name}")
+        p.add(f"  {s.type} {s.name}{s.dims};", "V3", f"signals/{s.name}")
     for s in m.state_regs():
         p.add(f"  {s.type} {s.name};", "V3", f"blocks/{s.name}")
     for b in m.blocks:

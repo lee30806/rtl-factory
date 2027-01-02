@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from experiments.bench.common.schema import BenchItem
-from experiments.bench.common.to_spec import attachment_inputs, strip_prompt_appendix, with_prompt_appendix
+from experiments.bench.common.to_spec import attachment_inputs, strip_prompt_appendix, undeclared_edge_errors, with_prompt_appendix
 from pipeline.agents import roles as roles_mod, spec_writer
 from pipeline.agents.task import PROVIDED_NOTE, RUNS, Task, TaskResult, provided_files, run_task
 from pipeline.spec.parse import REVIEW_ALARM, load as load_spec
@@ -145,7 +145,8 @@ With the fixed SPEC, the pipeline rebuilds the RTL and internal tests from scrat
 - Keep the section 3 ports (name, direction, type) and section 4 parameters exactly as in `tables.md`. However, if the failure reports or `prompt.txt` show a different reset synchronicity (`synchronous`/`asynchronous`) or reset polarity (`high`/`low`) than section 2, fix the reset synchronicity/polarity in the section 2 table as well.
 - Write requirements as values and cycles observed at the ports. Do not copy the candidate RTL's code structure. Write internal structure only where `prompt.txt` states it explicitly.
 - Fine timing (edge detection, pulses, flag valid windows): describe a pulse that grading checks right after a particular clock edge (e.g. the falling edge) as a synchronous registered output held for 1 cycle from the clock edge that sampled the input transition, and do not put unnecessary 2-stage shift register delays or glitch-prone combinational outputs into the requirements.
-- An edge of a named signal that `prompt.txt` states stays that edge; do not turn it into sampling by the main clock.
+- An edge of a named signal that `prompt.txt` states stays that edge; do not turn it into sampling by the main clock. When that edge writes state, section 2
+  needs a domain row with that signal as clock port (reset port `none`) and section 3 gives the signal that domain.
 - A latency or signal duration must agree with `cells/timing.md` when it is present.
 - Do not change requirements unrelated to the failures.
 """
@@ -202,6 +203,7 @@ def check(top_l1: dict, prev_text: str, item: BenchItem | None = None, internal:
             spec = load_spec(work / OUT)
         except (OSError, UnicodeDecodeError):
             return errs
+        errs += undeclared_edge_errors(work / OUT)
         for doc_name, doc_txt in ((OUT, spec_raw), (CHANGES, changes_raw)):
             if _HOST_DATASET_PATH_RE.search(doc_txt):
                 errs.append(f"isolation violation (Zero-Leakage): {doc_name} contains a reference to a host dataset or reference RTL path")

@@ -672,6 +672,10 @@
             },
             "type": {
               "$ref": "#/$defs/sv"
+            },
+            "array": {
+              "description": "Unpacked array size (`type name [array]`), for a wire array that combinational logic drives. Storage across cycles is a memory",
+              "anyOf": [{"type": "integer", "minimum": 1}, {"$ref": "#/$defs/sv"}]
             }
           }
         }

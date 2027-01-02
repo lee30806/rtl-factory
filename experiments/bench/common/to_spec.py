@@ -267,7 +267,9 @@ Write the 10-section SPEC to `{out}`. Write the SPEC text in English, even when 
     ("the flag rises immediately when N items are full and inputs are ignored then") in section 7. If two sentences are inconsistent, follow the structure, fix the numbers, and record it in section 10 as
     `- Q-xx [SPEC review alarm] ...`. The external reference TB uses the cycle behavior of the stated structure as its expectation.
 - **An edge the original names stays:** when prompt.txt says something happens on the edge of a named signal, write that signal's edge. Do not replace it
-  with sampling by the main clock, even when the signal is not a clock.
+  with sampling by the main clock, even when the signal is not a clock. State is written on an edge only in a clock domain, so when such a signal writes
+  state, add a row to section 2 (clock port = that signal, reset port `none`, domain relation `asynchronous to <main domain>`) and give the signal that
+  domain in section 3. This is an exception to keeping section 2 as in `tables.md`. Never write that the signal is not a clock domain.
 - **Assumptions fill gaps only:** an assumption may decide what prompt.txt leaves open. It never adds a condition to a condition prompt.txt states
   ("X happens when A and B" stays exactly that), and never adds a stop, hold, saturation or ignore rule prompt.txt does not have.
 - Section 6 (`## 6. Timing and performance`): in the form `- TIM-01 (required) ...`, state the output update latency relative to clock edges and the throughput, one sentence per line.
@@ -867,6 +869,21 @@ def coverage_errors(prompt_text: str, spec_text: str, top: str, minimum: float =
             f"(minimum {minimum:.0%}). Carry the missing items into the section 5 decode tables, section 7 boundary conditions or section 9 required structure: {', '.join(shown)}{more}"]
 
 
+def undeclared_edge_errors(spec_path: Path) -> list[str]:
+    """The SPEC writes `posedge X` / `negedge X` for an input that section 2 does not declare as a clock: nothing downstream can build that edge."""
+    from pipeline.spec.l1 import block_top_l1
+    from pipeline.spec.parse import load as load_spec
+    try:
+        l1, _ = block_top_l1(load_spec(spec_path))   # clock and reset ports come from section 2 and are not in `ports`
+    except Exception:   # unreadable tables are reported by the gate
+        return []
+    inputs = {s["name"] for p in l1.get("ports", []) for s in p.get("signals", [p]) if s.get("dir") == "input"}
+    inputs -= {d["clock"] for d in l1.get("domains", [])}   # a bundle signal stays listed in `ports` even when it is a clock
+    used = {n for _, n in _EDGE_RE.findall(strip_prompt_appendix(spec_path.read_text(encoding="utf-8")))}
+    return [f"[bench check] EDGE_DOMAIN: the SPEC uses the edge of `{n}`, but section 2 declares no clock domain with that clock port. Add a domain row "
+            f"(clock port `{n}`, reset port `none`) to section 2 and give `{n}` that domain in section 3" for n in sorted(used & inputs)]
+
+
 def bench_spec_check(top_l1: dict, prompt_text: str, top: str):
     """SpecWriter exit check: the existing spec_gate (header interface comparison + natural-language domain decision allowed in section 2) + no undefined outputs (always) + original coverage (rewrite only once after the first draft)."""
     base = spec_writer.check(top_l1, allow_domain_refine=True)
@@ -881,7 +898,8 @@ def bench_spec_check(top_l1: dict, prompt_text: str, top: str):
         text = p.read_text(encoding="utf-8")
         errs += undefined_output_errors(text, top_l1, prompt_text)
         errs += clock_table_errors(text)
-        if calls[0] == 1:
+        if calls[0] == 1:   # asked once: a SPEC that still cannot satisfy them is not thrown away
+            errs += undeclared_edge_errors(p)
             errs += coverage_errors(prompt_text, text, top)
             errs += latency_hint_errors(text, prompt_text)
         return errs
@@ -1387,12 +1405,12 @@ def generate_spec(item: BenchItem, work_dir: Path, roles: roles_mod.Roles, isola
             if written.exists():
                 written.rename(first)
             else:
-                first.write_text(_read_header_text(item), encoding="utf-8")
+                first.write_text(_read_header_text(item.header_sv), encoding="utf-8")
             if not item.header_from_rtl:
                 item.header_sv = ""
             extra = ensure_header(item, work_dir, roles, isolate=isolate, missing=ports)
             spec_out, errs, again = generate_spec(item, work_dir, roles, isolate=isolate)
-            again.attempts += res.attempts + (extra.attempts if extra else [])
+            again.attempts += res.attempts + (extra.attempts if extra else 0)
             return spec_out, errs, again
         fix = make_bench_spec_task(item, tables, header_text, notes)
         fix.isolate = isolate

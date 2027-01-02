@@ -169,10 +169,12 @@ def _top_level_items(body: str):
     return t, found
 
 
-def _first_full_writes(body: str, tasks: dict[str, list[str]]) -> dict[str, bool]:
+def _first_full_writes(body: str, tasks: dict[str, list[str]], arrays: dict[str, int] | None = None) -> dict[str, bool]:
     """Signal → whether the first top-level statement writing it is an unconditional full assignment. An output argument (a single name) of a task call is a full assignment too
     (whether the task body first assigns the output argument unconditionally is checked on the task side)."""
+    arrays = arrays or {}   # unpacked array → size: assigning every element by a constant index is a full assignment too
     first: dict[str, bool] = {}
+    elements: dict[str, set[int]] = {}
     tree, items = _top_level_items(body)   # tree stays referenced until the loop ends
     for item in items:
         writes, _, _, _ = _block_usage(item, tasks)
@@ -184,7 +186,17 @@ def _first_full_writes(body: str, tasks: dict[str, list[str]]) -> dict[str, bool
             elif str(e.kind).endswith("InvocationExpression") and hasattr(e.left, "identifier") and e.left.identifier.valueText in tasks:
                 plain = {o.identifier.valueText for o in task_outputs(e, tasks[e.left.identifier.valueText])
                          if str(o.kind).endswith("IdentifierName")}
+        element = None
+        if str(item.kind).endswith("ExpressionStatement") and str(item.expr.kind).endswith("AssignmentExpression"):
+            m = re.fullmatch(r"\s*(\w+)\s*\[\s*(\d+)\s*\]\s*", str(item.expr.left))
+            if m and m.group(1) in arrays:
+                element = (m.group(1), int(m.group(2)))
         for w in writes:
+            if element and w == element[0] and w not in first:
+                elements.setdefault(w, set()).add(element[1])
+                if elements[w] >= set(range(arrays[w])):
+                    first[w] = True
+                continue
             first.setdefault(w, w in plain)
     return first
 
@@ -195,7 +207,8 @@ def v6_latch_loop(m: Module, library: dict[str, Module]) -> list[Issue]:
     for b in m.blocks:
         if b["kind"] != "comb":
             continue
-        first = _first_full_writes(b["body"], tasks)
+        arrays = {s.name: int(s.array) for s in m.signals if str(s.array or "").isdigit()}
+        first = _first_full_writes(b["body"], tasks, arrays)
         for w in b["writes"]:
             if not first.get(w, False):
                 out.append(Issue("V6", f'blocks/{b["id"]}', f"latch risk: {w} needs an unconditional assignment at the top level of the body first"))

@@ -328,7 +328,7 @@ def emit(m: Module, library: dict[str, Module] | None = None) -> Emitted:
                 fields = " ".join(f'{f["type"]} {f["name"]};' for f in t["fields"])
                 w.line(f'  typedef struct packed {{ {fields} }} {t["name"]};', frag=f'types/{t["name"]}')
     for s in m.signals:
-        w.line(f"  {_decl(s.type, s.name)}", frag=f"signals/{s.name}")
+        w.line(f"  {_decl(s.type, s.name + s.dims)}", frag=f"signals/{s.name}")
     for b in m.blocks:
         if b["kind"] == "fsm":
             w.line(f'  {b["state_type"]} {b["state_name"]}_q, {b["state_name"]}_d;')

@@ -22,6 +22,8 @@ from pipeline.agents import roles as roles_mod, spec_writer
 from pipeline.agents.task import RUNS, QuotaExceeded, Task, TaskResult, run_task
 from pipeline.emitter.sdc import emit_sdc
 from pipeline.ir.model import Module
+from pipeline.spec.l1 import SpecTableError, block_top_l1
+from pipeline.spec.parse import load as load_spec
 from pipeline.scheduler import approve
 from pipeline.scheduler.run import STUB_CELLS, Run, emit_lib, load_decisions
 
@@ -604,7 +606,7 @@ def run_bench_item(
     last, last_round = first, None
     prev: dict[str, Any] | None = None
     # the next revision starts from the closest round so far, not from a later one that did worse
-    base, base_spec, regressed = first, spec_path, []
+    base, base_spec, base_run, regressed = first, spec_path, out_dir / "run", []
     if ext_fix_rounds > 0 and not skip_verifier and (k := repair_trigger(item, first)) is not None:
         rdir = out_dir / "ext_repair"
         seed = {"parent": str(out_dir / "run"), "kind": "external_repair", "candidate": k, "failures": {}}
@@ -615,8 +617,8 @@ def run_bench_item(
                        "spec": str(spec_path), "changes": [], "spec_errors": [], **_round_fields(last)})
         if last["rep"].get("status") == "paused_quota":
             status = "paused_quota"
-        elif round_badness(last) <= round_badness(base):
-            base = last
+        elif not_worse(last, base):
+            base, base_run = last, rdir / "run"
     for n in range(1, ext_fix_rounds + 1):
         if status == "paused_quota":
             break
@@ -653,15 +655,19 @@ def run_bench_item(
         if new_spec is None:
             rounds.append({**rnd, "pipeline_status": "spec_failed"})
             break
-        last = run_and_score(item, rdir / "run", rdir / "eval", new_spec, roles, cells, **opts)
+        # a revised SPEC with the same structure: start from the closest code so far and repair it, instead of writing everything again
+        seed = code_seed(base, base_run, base_spec, new_spec, changes) if skip_verifier and not feedback else None
+        if seed:
+            rnd["from_code"] = str(base_run)
+        last = run_and_score(item, rdir / "run", rdir / "eval", new_spec, roles, cells, **opts, **({"seed": seed} if seed else {}))
         agent_runs += int(last["rep"].get("agent_runs", 0))
         last_round = n
         rounds.append({**rnd, **_round_fields(last)})
         if last["rep"].get("status") == "paused_quota":
             status = "paused_quota"
             break
-        if round_badness(last) <= round_badness(base):
-            base, base_spec, regressed = last, new_spec, []
+        if not_worse(last, base):
+            base, base_spec, base_run, regressed = last, new_spec, rdir / "run", []
         else:
             regressed = [*regressed, *changes]
 
@@ -916,6 +922,36 @@ def sim_timed_out(scored: dict[str, Any]) -> bool:
     return bool(evals) and all(e.get("stage") == "sim_timeout" or e.get("status") == "sim_timeout" for e in evals)
 
 
+def code_seed(base: dict[str, Any], base_run: Path, old_spec: Path, new_spec: Path, changes: list) -> dict[str, Any] | None:
+    """Seed of a run that starts from the code of `base`. None when there is no code, or the revision changes ports, parameters, clock domains
+    or section 9 (the module tree must then be designed again)."""
+    k = seed_candidate(base)
+    state = base_run / "state.json"
+    if k is None or not state.exists():
+        return None
+    tree = (json.loads(state.read_text(encoding="utf-8")).get("steps") or {}).get("architect")
+    if not tree or not all((base_run / "modules" / f"{m}__c{k}.json").exists()
+                           and "ir" in json.loads((base_run / "modules" / f"{m}__c{k}.json").read_text(encoding="utf-8"))
+                           for m, ch in tree["children"].items() if ch.get("role") != "external"):
+        return None
+    try:
+        same = block_top_l1(load_spec(old_spec))[0] == block_top_l1(load_spec(new_spec))[0]
+    except SpecTableError:
+        return None
+    if not same or ext_fix._section9(old_spec.read_text(encoding="utf-8")) != ext_fix._section9(new_spec.read_text(encoding="utf-8")):
+        return None
+    return {"parent": str(base_run), "kind": "external_repair", "candidate": k, "failures": {}, "spec_changes": changes}
+
+
+UNKNOWN_COUNT = 10**9   # failed without a count: as bad as any graded failure
+
+
+def not_worse(last: dict[str, Any], base: dict[str, Any]) -> bool:
+    """Whether the next revision starts from `last`. A failure that cannot be counted does not show it is as close as `base`."""
+    new, old = round_badness(last), round_badness(base)
+    return new < old or (new == old and new[1] != UNKNOWN_COUNT)
+
+
 def round_badness(scored: dict[str, Any]) -> tuple[int, int]:
     """How far the best candidate of a round is from passing the external TB, smaller is closer: (how far grading got, number of
     failing tests, outputs or mismatches). Rounds are compared so that a revision that made things worse is not built on."""
@@ -925,9 +961,11 @@ def round_badness(scored: dict[str, Any]) -> tuple[int, int]:
         if e.get("stage") not in ("sim", "equivalence"):
             return (2 if e.get("stage") else 3), 0   # stopped before comparing behaviour, or never graded
         count = e.get("mismatches")
-        if not isinstance(count, int):
+        if isinstance(count, list):   # one entry per output with its number of mismatching samples
+            count = sum(m.get("mismatches", 0) for m in count)
+        if not isinstance(count, int) or not count:
             count = len(e.get("failed_tests") or e.get("unproven_outputs") or [])
-        return 1, count or 10**9   # failed without a count: as bad as any graded failure
+        return 1, count or UNKNOWN_COUNT
     return min((one(c["bench_eval"]) for c in scored["candidates"].values()), default=(3, 0))
 
 

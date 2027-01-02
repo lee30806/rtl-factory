@@ -632,8 +632,10 @@ class Run:
             if ch.get("role") == "external" or m not in chosen:
                 continue
             src = json.loads((parent / "modules" / f"{m}__c{chosen[m]}.json").read_text(encoding="utf-8"))
-            self.save_mod(f"{m}/c0", {"status": "running", "repairs": 0, "hashes": [ir_hash(src["ir"])], "history": [],
-                                      "ir": src["ir"], "from_parent": f"{m}/c{chosen[m]}"})
+            # a candidate that never passed is taken at its best revision, as it was graded
+            ir = (ps.get("status") != "pass" and (ps.get("best") or {}).get("irs", {}).get(m)) or src["ir"]
+            self.save_mod(f"{m}/c0", {"status": "running", "repairs": 0, "hashes": [ir_hash(ir)], "history": [],
+                                      "ir": ir, "from_parent": f"{m}/c{chosen[m]}"})
         self.state["author_count"] = 1
 
     def step_external_repair(self, tree: dict) -> None:
@@ -793,6 +795,14 @@ class Run:
         if path.exists():
             task.inputs["feedback.json"] = path
             task.text += FEEDBACK
+        return task
+
+    def add_spec_changes(self, task):
+        """In a rerun that starts from the previous code after a SPEC revision, tell Repair which requirements changed."""
+        if changes := (self.state.get("seed") or {}).get("spec_changes"):
+            task.inputs["spec_changes.json"] = json.dumps(changes, ensure_ascii=False, indent=1)
+            task.text += ("\n`ir.json` was written for an earlier SPEC. `spec_changes.json` lists the requirements that changed since: make the code follow them, "
+                          "and keep behavior that the changes and the failure report do not concern.\n")
         return task
 
     def external_evidence(self, ext_r: dict) -> dict:
@@ -1200,8 +1210,8 @@ class Run:
                     if ruled and ruled["verdict"] == "code_wrong":
                         mod_failure = {**mod_failure, "judgment": ruled}
                 cells = self.library_for(tree, mod)
-                rres = self.agent("repair", with_lib(repair.make_task(f"repair/{mod}/c{c}/r{n}{self.arch_tag()}", st["ir"],
-                                                                      self.spec_path, mod_failure, st["history"], block, lead=pin), cells),
+                rres = self.agent("repair", self.add_spec_changes(with_lib(repair.make_task(f"repair/{mod}/c{c}/r{n}{self.arch_tag()}", st["ir"],
+                                                                      self.spec_path, mod_failure, st["history"], block, lead=pin), cells)),
                                   repair.check(st["ir"], {n: Module(c) for n, c in cells.items()},
                                                siblings=set(block["siblings"]) if block else None, pinned=bool(pin),
                                                spec_text=self.spec_path.read_text(encoding="utf-8")))
